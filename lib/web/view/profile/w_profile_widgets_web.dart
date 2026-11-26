@@ -81,10 +81,12 @@ class ProfileHeaderWeb extends StatelessWidget {
             url: info?.profileImageUrlUser,
             // 목업(1:4914) — 모바일 아바타 64.
             size: 64,
-            // 프로필 화면에서는 사진을 누르면 확대해서 본다(앱과 동일).
+            // 프로필 화면에서는 사진을 누르면 확대해서 본다(앱과 동일). 확대는 원본.
             onTap: () => showWebPhotoViewer(
               context,
-              url: info?.profileImageUrlUser,
+              url: (info?.profileImageUrlUserOriginal?.isNotEmpty ?? false)
+                  ? info?.profileImageUrlUserOriginal
+                  : info?.profileImageUrlUser,
               title: name,
             ),
           ),
@@ -155,10 +157,12 @@ class ProfileHeaderWeb extends StatelessWidget {
               WebAvatar(
                 url: info?.profileImageUrlUser,
                 size: 48,
-                // 프로필 화면에서는 사진을 누르면 확대해서 본다(앱과 동일).
+                // 프로필 화면에서는 사진을 누르면 확대해서 본다(앱과 동일). 확대는 원본.
                 onTap: () => showWebPhotoViewer(
                   context,
-                  url: info?.profileImageUrlUser,
+                  url: (info?.profileImageUrlUserOriginal?.isNotEmpty ?? false)
+                      ? info?.profileImageUrlUserOriginal
+                      : info?.profileImageUrlUser,
                   title: name,
                 ),
               ),

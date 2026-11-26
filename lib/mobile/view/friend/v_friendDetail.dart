@@ -211,7 +211,10 @@ class _FriendDetailViewState extends State<FriendDetailView> {
                                                   child: Center(
                                                     child: PhotoView(
                                                       imageProvider: ExtendedNetworkImageProvider(
-                                                        _friendDetailViewModel.friendDetailModel.friendUserInfo.profileImageUrlUser, // 이미지 URL 설정
+                                                        // 확대보기는 원본 사용(썸네일 저화질 방지). 원본 없으면 썸네일.
+                                                        (_friendDetailViewModel.friendDetailModel.friendUserInfo.profileImageUrlUserOriginal?.isNotEmpty ?? false)
+                                                            ? _friendDetailViewModel.friendDetailModel.friendUserInfo.profileImageUrlUserOriginal!
+                                                            : (_friendDetailViewModel.friendDetailModel.friendUserInfo.profileImageUrlUser ?? ''), // 이미지 URL 설정
                                                         cache: true, // 캐싱 옵션
                                                       ),
                                                       backgroundDecoration: const BoxDecoration(

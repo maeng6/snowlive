@@ -24,6 +24,8 @@ class FriendUserInfo {
   late int userId;
   late String displayName;
   late String? profileImageUrlUser;
+  // 아바타는 썸네일(profileImageUrlUser)로 빠르게 그리되, 확대보기는 원본을 쓴다.
+  late String? profileImageUrlUserOriginal;
   late String? crewName;
   late int? crewId;
   late String? stateMsg;
@@ -42,6 +44,7 @@ class FriendUserInfo {
     userId = 0;
     displayName = '';
     profileImageUrlUser = '';
+    profileImageUrlUserOriginal = '';
     crewName = '';
     crewId = 0;
     stateMsg = null;
@@ -61,6 +64,10 @@ class FriendUserInfo {
     userId = json['user_id'];
     displayName = json['display_name'];
     profileImageUrlUser = (json['profile_image_url_user_thumb'] ?? json['profile_image_url_user']);
+    // 확대보기용 원본(원본 → 썸네일소스 → 썸네일 순).
+    profileImageUrlUserOriginal = (json['profile_image_url_user'] ??
+        json['profile_image_url_user_thumb_src'] ??
+        json['profile_image_url_user_thumb']);
     crewName = json['crew_name'];
     crewId = json['crew_id'];
     stateMsg = json['state_msg'];
