@@ -631,6 +631,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   List<_P25> _pts = const []; // 라이딩 궤적(아크길이 균일 리샘플)
+  List<bool> _gapAt = const []; // _pts와 1:1 — 해당 점으로 오는 구간이 '갭'(>70m)이면 true(끊음)
   List<_P25> _ring = const []; // 슬로프 면(외곽 폴리곤, 진행축으로 기울임)
   double _maxR = 1, _maxY = 0;
   double _aux = 1, _auz = 0; // 진행축 단위벡터(플라이다운 카메라가 쓴다)
@@ -877,9 +878,18 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       final i3 = (idx + 2).clamp(0, rawN - 1);
       return crc(raw[i0][comp], raw[i1][comp], raw[i2][comp], raw[i3][comp], t);
     }
+    // 실제 경위도 70m 초과 세그먼트 = '갭'(GPS 유실·세션 병합 점프). 이 세그먼트를 지나는
+    // 출력점을 끊어(어드민 2D와 동일) 리본이 직선으로 가로지르지 않게 한다. 멈춤(근거리)은 실선.
+    final gapRawAfter = List<bool>.filled(rawN, false);
+    for (int i = 0; i + 1 < n; i++) {
+      gapRawAfter[i] = RideRoute3DView._havM(
+              s.lng[i], s.lat[i], s.lng[i + 1], s.lat[i + 1]) >
+          70.0;
+    }
     const outN = 500;
     final out = <_P25>[];
     final outSpd = <double>[];
+    final gapAt = <bool>[];
     int seg = 0;
     for (int k = 0; k < outN; k++) {
       final d = total * k / (outN - 1);
@@ -892,8 +902,10 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       final t = yMult <= 0 ? 0.5 : (y / yMult).clamp(0.0, 1.0);
       out.add(_P25(x, y, z, t));
       outSpd.add(rawSpd[seg] + (rawSpd[seg + 1] - rawSpd[seg]) * f);
+      gapAt.add(k > 0 && (seg < rawN ? gapRawAfter[seg] : false));
     }
     _spd = outSpd;
+    _gapAt = gapAt;
     // 계기판 눈금 범위는 0~120 고정.
     _maxSpd = 120.0;
 
@@ -1016,6 +1028,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                               ? _RideFollowPainter(
                                   pts: _pts,
                                   ring: _ring,
+                                  gapAt: _gapAt,
                                   aux: _aux,
                                   auz: _auz,
                                   progress: _ctrl.value,
@@ -1024,6 +1037,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                               : _Ride25DPainter(
                                   pts: _pts,
                                   ring: _ring,
+                                  gapAt: _gapAt,
                                   // 자동 90° 스윕(상호작용 전) 또는 수동 회전(상호작용 후).
                                   rotation: math.atan2(-_aux, _auz) +
                                       (_userRotated
@@ -1179,10 +1193,12 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
 class _Ride25DPainter extends CustomPainter {
   final List<_P25> pts;
   final List<_P25> ring; // 슬로프 면(외곽 폴리곤)
+  final List<bool> gapAt; // pts와 1:1 — 그 점으로 오는 구간이 갭(>70m)이면 true(끊음)
   final double rotation, markerProgress, maxR, maxY;
   _Ride25DPainter({
     required this.pts,
     required this.ring,
+    required this.gapAt,
     required this.rotation,
     required this.markerProgress,
     required this.maxR,
@@ -1264,7 +1280,9 @@ class _Ride25DPainter extends CustomPainter {
     //    (미리 전체 경로를 그려두지 않고, 타는 만큼 그려지도록 점열을 현재 위치에서 끊는다.)
     final mi = (markerProgress * (n - 1)).clamp(0, n - 1).toDouble();
     final i0 = mi.floor(), i1 = math.min(i0 + 1, n - 1);
-    final f = mi - i0;
+    // 다음 점이 갭이면(=끊긴 구간) 마커를 직선비행시키지 않고 현재 점에 머무른다.
+    final markerGap = i1 > i0 && i1 < gapAt.length && gapAt[i1];
+    final f = markerGap ? 0.0 : (mi - i0);
     final mPos = Offset.lerp(top[i0], top[i1], f)!;
     final floor = List<Offset>.generate(n, (i) => proj(pts[i].x, 0, pts[i].z));
     final mFloor = Offset.lerp(floor[i0], floor[i1], f)!;
@@ -1276,6 +1294,11 @@ class _Ride25DPainter extends CustomPainter {
       for (int i = 0; i <= i0; i++) pts[i].t,
       pts[i0].t + (pts[i1].t - pts[i0].t) * f,
     ];
+    // dGap[k]=true → dTop[k-1]→dTop[k] 구간은 갭(그리지 않고 건너뜀). 마지막 원소=마커 구간.
+    final dGap = <bool>[
+      for (int i = 0; i <= i0; i++) (i >= 1 && i < gapAt.length && gapAt[i]),
+      markerGap,
+    ];
 
     // 2-a) 커튼월(PaceFace) — 궤적 리본에서 바닥(y=0)까지 떨어지는 반투명 그라데이션 벽.
     //      위=accent 진함(0.26) → 아래=투명(0)으로 고도 프로파일을 보여준다.
@@ -1283,6 +1306,12 @@ class _Ride25DPainter extends CustomPainter {
     for (int i = cs; i < dn + cs - 1; i += cs) {
       final a = i - cs, b = math.min(i, dn - 1);
       if (a >= b) break;
+      // 구간 (a,b] 안에 갭이 있으면 커튼 쿼드를 건너뛴다(끊긴 리본 위에 벽 안 세움).
+      bool anyGap = false;
+      for (int k = a + 1; k <= b; k++) {
+        if (k < dGap.length && dGap[k]) { anyGap = true; break; }
+      }
+      if (anyGap) continue;
       final path = Path()
         ..moveTo(dTop[a].dx, dTop[a].dy)
         ..lineTo(dTop[b].dx, dTop[b].dy)
@@ -1305,7 +1334,13 @@ class _Ride25DPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6)
       ..color = _accent.withValues(alpha: 0.18);
     final glowPath = Path()..moveTo(dTop.first.dx, dTop.first.dy);
-    for (int i = 1; i < dn; i++) glowPath.lineTo(dTop[i].dx, dTop[i].dy);
+    for (int i = 1; i < dn; i++) {
+      if (i < dGap.length && dGap[i]) {
+        glowPath.moveTo(dTop[i].dx, dTop[i].dy); // 갭: 건너뛰기(선 없음)
+      } else {
+        glowPath.lineTo(dTop[i].dx, dTop[i].dy);
+      }
+    }
     canvas.drawPath(glowPath, glow);
 
     final core = Paint()
@@ -1315,6 +1350,7 @@ class _Ride25DPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
     for (int i = 1; i < dn; i++) {
+      if (i < dGap.length && dGap[i]) continue; // 갭: 이 구간 선 안 그림
       core.color = _elev((dElev[i - 1] + dElev[i]) / 2);
       canvas.drawLine(dTop[i - 1], dTop[i], core);
     }
@@ -1343,10 +1379,12 @@ class _Ride25DPainter extends CustomPainter {
 class _RideFollowPainter extends CustomPainter {
   final List<_P25> pts;
   final List<_P25> ring;
+  final List<bool> gapAt; // pts와 1:1 — 그 점으로 오는 구간이 갭(>70m)이면 true(끊음)
   final double aux, auz, progress, maxY;
   _RideFollowPainter({
     required this.pts,
     required this.ring,
+    required this.gapAt,
     required this.aux,
     required this.auz,
     required this.progress,
@@ -1397,7 +1435,9 @@ class _RideFollowPainter extends CustomPainter {
     // 마커(진행 progress) — 화면 고정 앵커로 두고 월드를 스크롤한다.
     final mi = (progress * (n - 1)).clamp(0, n - 1).toDouble();
     final i0 = mi.floor(), i1 = math.min(i0 + 1, n - 1);
-    final f = mi - i0;
+    // 다음 점이 갭이면 마커를 현재 점에 머무른다(직선비행 방지).
+    final markerGap = i1 > i0 && i1 < gapAt.length && gapAt[i1];
+    final f = markerGap ? 0.0 : (mi - i0);
     final mp = _P25(
       pts[i0].x + (pts[i1].x - pts[i0].x) * f,
       pts[i0].y + (pts[i1].y - pts[i0].y) * f,
@@ -1459,11 +1499,21 @@ class _RideFollowPainter extends CustomPainter {
       for (int i = 0; i <= i0; i++) pts[i].t,
       pts[i0].t + (pts[i1].t - pts[i0].t) * f,
     ];
+    // dGap[k]=true → dTop[k-1]→dTop[k] 구간은 갭(그리지 않고 건너뜀).
+    final dGap = <bool>[
+      for (int i = 0; i <= i0; i++) (i >= 1 && i < gapAt.length && gapAt[i]),
+      markerGap,
+    ];
     // 커튼월 — 성능 위해 세그먼트를 묶어 그라데이션 쿼드 수를 줄인다.
     const cs = 4;
     for (int i = cs; i < dn + cs - 1; i += cs) {
       final a = i - cs, b = math.min(i, dn - 1);
       if (a >= b) break;
+      bool anyGap = false;
+      for (int k = a + 1; k <= b; k++) {
+        if (k < dGap.length && dGap[k]) { anyGap = true; break; }
+      }
+      if (anyGap) continue;
       final path = Path()
         ..moveTo(dTop[a].dx, dTop[a].dy)
         ..lineTo(dTop[b].dx, dTop[b].dy)
@@ -1487,7 +1537,13 @@ class _RideFollowPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7)
       ..color = _accent.withValues(alpha: 0.18);
     final gp = Path()..moveTo(dTop.first.dx, dTop.first.dy);
-    for (int i = 1; i < dn; i++) gp.lineTo(dTop[i].dx, dTop[i].dy);
+    for (int i = 1; i < dn; i++) {
+      if (i < dGap.length && dGap[i]) {
+        gp.moveTo(dTop[i].dx, dTop[i].dy); // 갭: 건너뛰기
+      } else {
+        gp.lineTo(dTop[i].dx, dTop[i].dy);
+      }
+    }
     canvas.drawPath(gp, glow);
     final core = Paint()
       ..style = PaintingStyle.stroke
@@ -1496,6 +1552,7 @@ class _RideFollowPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
     for (int i = 1; i < dn; i++) {
+      if (i < dGap.length && dGap[i]) continue; // 갭: 이 구간 선 안 그림
       core.color = _elev((dElev[i - 1] + dElev[i]) / 2);
       canvas.drawLine(dTop[i - 1], dTop[i], core);
     }
