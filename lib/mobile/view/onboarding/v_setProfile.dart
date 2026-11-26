@@ -10,6 +10,7 @@ import 'package:com.snowlive/mobile/widget/w_sex.dart';
 import 'package:com.snowlive/mobile/widget/w_skiorboard.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_udid/flutter_udid.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -651,13 +652,23 @@ class SetProfileView extends StatelessWidget {
                         print(_setProfileViewModel.selectedSkiOrBoard);
                         print(_setProfileViewModel.selectedSex);
                         await _setProfileViewModel.getImageUrl();
+                        // 가입 시 실제 기기 UDID를 device_id로 저장(교차기기 중복방지 가드 기준값).
+                        // 조회 실패/시뮬레이터면 '1' 폴백 — 다음 앱 시작 때 authcheck가 실제값으로 치유.
+                        String _signupDeviceId = '1';
+                        try {
+                          final _udid = await FlutterUdid.udid;
+                          if (_udid != null &&
+                              _udid.isNotEmpty &&
+                              !_udid.toLowerCase().contains('simulator')) {
+                            _signupDeviceId = _udid;
+                          }
+                        } catch (_) {}
                         bool isSuccess = await _setProfileViewModel.startSnowlive({
                           "uid": FirebaseAuth.instance.currentUser!.uid,
                           "email": "${FirebaseAuth.instance.currentUser!.uid}@1.com",
                           "favorite_resort": _setProfileViewModel.selectedResortIndex + 1,
-                          "device_id": '1',
+                          "device_id": _signupDeviceId,
                           "device_token": '1',
-                          //"device_id": _notificationController.deviceID,
                           //"device_token": _notificationController.deviceToken,
                           "profile_image_url_user": _setProfileViewModel.profileImageUrl,
                           "display_name": _setProfileViewModel.displayName,
@@ -667,9 +678,8 @@ class SetProfileView extends StatelessWidget {
                         if (isSuccess) {
                           _userViewModel.updateUserModel_data(_setProfileViewModel.startSnowliveReturn);
                           await getSecureStorage().write(key: 'localUid', value: FirebaseAuth.instance.currentUser!.uid);
-                          await getSecureStorage().write(key: 'device_id', value: '1');
+                          await getSecureStorage().write(key: 'device_id', value: _signupDeviceId);
                           await getSecureStorage().write(key: 'device_token', value: '1');
-                          //await getSecureStorage().write(key: 'device_id', value: _notificationController.deviceID);
                           //await getSecureStorage().write(key: 'device_token', value: _notificationController.deviceToken);
                           await getSecureStorage().write(key: 'user_id', value: _userViewModel.user.user_id.toString());
                           CustomFullScreenDialog.cancelDialog();

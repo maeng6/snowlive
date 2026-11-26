@@ -140,6 +140,29 @@ class AuthCheckViewModel extends GetxController {
     device_id!.value = await storage.read(key: 'device_id') ?? '';
     device_token!.value = await storage.read(key: 'device_token') ?? '';
 
+    // 앱 시작 시 실제 UDID로 device_id 갱신.
+    // 가입 온보딩이 device_id를 '1'로 하드코딩해 저장하므로, 재로그인을 하지 않은
+    // 유저는 서버·로컬이 계속 '1'로 남아 교차기기 중복방지 가드가 작동하지 않는다.
+    // 물리 기기의 실제 UDID가 저장값과 다르면 그 값으로 교체한다. 이어지는
+    // compareDeviceId(findUser) 호출이 서버 device_id를 실제 UDID로 갱신하고,
+    // 성공 핸들러가 secure storage에도 같은 값을 기록해 서버·로컬이 수렴한다.
+    // (로그인한 당사자 기기에서는 항상 서버=로컬이 되어 정상 유저 오거부가 없다.)
+    if (localUid!.value.isNotEmpty) {
+      try {
+        final realUdid = await FlutterUdid.udid;
+        if (realUdid != null &&
+            realUdid.isNotEmpty &&
+            !realUdid.toLowerCase().contains('simulator') &&
+            realUdid != device_id!.value) {
+          device_id!.value = realUdid;
+          // 서버 갱신 실패(오프라인)에 대비해 로컬에도 선반영.
+          await storage.write(key: 'device_id', value: realUdid);
+        }
+      } catch (_) {
+        // UDID 조회 실패 시 저장값 유지(하위호환, 무영향).
+      }
+    }
+
     // FCM 토큰 가져오기
     await _getFcmToken();
 
