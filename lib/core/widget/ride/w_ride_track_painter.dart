@@ -45,20 +45,28 @@ class RideTrackPainter extends CustomPainter {
   }
 
   /// 말미 저속 꼬리를 뺀 '남길 점 개수'. 마지막 점부터 거꾸로 비라이딩이면 버리고,
-  /// 라이딩(구간속도≥8km/h, t없으면 이동≥6m)점을 만나면 멈춘다. 남는 점<5면 트림 안 함.
-  static int _keepLen(List<List<double>> tr, List<double>? tMs) {
+  /// 라이딩 점을 만나면 멈춘다. 남는 점<5면 트림 안 함.
+  /// 라이딩 판정은 '앱 평활속도(spd)' 우선(≥8km/h). t기반 순간속도는 노이즈로 뻥튀기돼
+  /// 느린 꼬리를 못 자르므로(예 5030) 폴백으로만. spd·t 모두 없으면 이동거리(≥6m).
+  static int _keepLen(
+      List<List<double>> tr, List<double>? tMs, List<double>? spd) {
     final n = tr.length;
     if (n < 6) return n;
+    final hasSpd = spd != null && spd.length == n;
     final hasT = tMs != null && tMs.length == n;
     int last = n - 1;
     while (last >= 1) {
-      final d = _havM(tr[last - 1], tr[last]);
       bool riding;
-      if (hasT) {
-        final dts = (tMs[last] - tMs[last - 1]) / 1000.0;
-        riding = dts > 0 ? (d / dts) * 3.6 >= _tailKmh : d >= _tailM;
+      if (hasSpd) {
+        riding = spd[last] >= _tailKmh;
       } else {
-        riding = d >= _tailM;
+        final d = _havM(tr[last - 1], tr[last]);
+        if (hasT) {
+          final dts = (tMs[last] - tMs[last - 1]) / 1000.0;
+          riding = dts > 0 ? (d / dts) * 3.6 >= _tailKmh : d >= _tailM;
+        } else {
+          riding = d >= _tailM;
+        }
       }
       if (riding) break;
       last--;
@@ -79,8 +87,7 @@ class RideTrackPainter extends CustomPainter {
     // 말미 저속 '꼬리' 트림(렌더 전용, 어드민 riding_browser와 동일 규칙).
     // 리프트 접근/정차 등 비라이딩 끝 구간을 잘라낸다. 데이터·거리·점수는 불변.
     final fullTrack = detail.track;
-    final sTms = detail.samples?.t;
-    final keep = _keepLen(fullTrack, sTms);
+    final keep = _keepLen(fullTrack, detail.samples?.t, detail.samples?.spd);
     final track =
         keep < fullTrack.length ? fullTrack.sublist(0, keep) : fullTrack;
     if (track.isEmpty && ring.isEmpty) return;

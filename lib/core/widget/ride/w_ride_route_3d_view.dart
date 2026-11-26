@@ -84,21 +84,29 @@ class RideRoute3DView extends StatelessWidget {
     return 2 * radius * math.asin(math.min(1.0, math.sqrt(x)));
   }
 
-  /// 말미 저속 꼬리(구간속도<8km/h, t없으면 이동<6m)를 잘라낸 샘플 복사본.
-  /// 남는 점<5면 트림 안 함. 데이터·점수 불변(렌더 전용). 2D painter와 동일 규칙.
+  /// 말미 저속 꼬리를 잘라낸 샘플 복사본. 남는 점<5면 트림 안 함.
+  /// 라이딩 판정은 '앱 평활속도(spd)' 우선(≥8km/h). t기반 순간속도는 노이즈로 뻥튀기돼
+  /// 느린 꼬리를 못 자르므로(예 5030) 폴백으로만. 둘 다 없으면 이동거리(≥6m).
+  /// 데이터·점수 불변(렌더 전용). 2D painter·어드민과 동일 규칙.
   static RideSamples _trimmedSamples(RideSamples s) {
     final n = s.lat.length;
     if (n < 6 || s.lng.length != n) return s;
+    final hasSpd = s.spd.length == n;
     final hasT = s.t.length == n;
     int last = n - 1;
     while (last >= 1) {
-      final d = _havM(s.lng[last - 1], s.lat[last - 1], s.lng[last], s.lat[last]);
       bool riding;
-      if (hasT) {
-        final dts = (s.t[last] - s.t[last - 1]) / 1000.0;
-        riding = dts > 0 ? (d / dts) * 3.6 >= 8.0 : d >= 6.0;
+      if (hasSpd) {
+        riding = s.spd[last] >= 8.0;
       } else {
-        riding = d >= 6.0;
+        final d =
+            _havM(s.lng[last - 1], s.lat[last - 1], s.lng[last], s.lat[last]);
+        if (hasT) {
+          final dts = (s.t[last] - s.t[last - 1]) / 1000.0;
+          riding = dts > 0 ? (d / dts) * 3.6 >= 8.0 : d >= 6.0;
+        } else {
+          riding = d >= 6.0;
+        }
       }
       if (riding) break;
       last--;
