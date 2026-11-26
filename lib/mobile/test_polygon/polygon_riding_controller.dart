@@ -1,6 +1,7 @@
 import 'slope_geometry.dart';
 import 'polygon_session_machine.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
+import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 
 /// 폴리곤 라이딩 통합 컨트롤러 (Phase 3).
 /// check-wb 응답으로 폴리곤/노브를 초기화하고, GPS 점을 세션머신에 흘려
@@ -114,9 +115,18 @@ class PolygonRidingController {
       'track': ev.track.map((p) => [p.lng, p.lat]).toList(),
       if (ev.samples != null) 'samples': ev.samples,
     };
+    // 이 계정에 로그인된 현재 기기 식별자. 서버는 이 값이 계정에 등록된
+    // device_id와 다르면 커밋을 거부한다(한 계정 2기기 동시 라이딩 중복기록 방지).
+    String? deviceId;
+    try {
+      deviceId = await getSecureStorage().read(key: 'device_id');
+    } catch (_) {
+      deviceId = null;
+    }
     try {
       final res = await _api.commitRide({
         'user_id': userId,
+        if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
         'sessions': [session],
       });
       if (!res.success) {
