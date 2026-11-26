@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/service/live_publish_service.dart';
-import 'package:com.snowlive/core/service/app_icon_service.dart';
 import 'package:com.snowlive/core/api/ApiResponse.dart';
 import 'package:com.snowlive/core/api/api_friend.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
@@ -23,7 +22,10 @@ import 'package:com.snowlive/mobile/native/live_activity_service.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/mobile/viewmodel/ranking/vm_snowball.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_liveOnAlarm.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/mobile/service/auto_ride_task.dart' show AutoRideOwnership;
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
+import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 import 'package:com.snowlive/mobile/viewmodel/vm_splashController.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
@@ -50,14 +52,6 @@ import 'package:com.snowlive/main.dart' show backgroundGeolocationHeadlessTask;
 
 final ref = FirebaseFirestore.instance;
 
-// 마지막 액션 타입 (리스폰 로직용)
-enum LastActionType {
-  none,       // 초기 상태
-  checkpoint, // 체크포인트 통과
-  respawn,    // 리스폰 성공
-  reset,      // 리셋 성공
-}
-
 class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   var _resortHomeModel = ResortHomeModel().obs;
   var isLoading = true.obs;
@@ -81,8 +75,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   RxMap _weatherInfo = {}.obs;
   RxList<Map<String, dynamic>> _slope_info = <Map<String, dynamic>>[].obs;
   RxList<Map<String, dynamic>> _snowball_info = <Map<String, dynamic>>[].obs;
-  RxList<Map<String, dynamic>> _reset_point = <Map<String, dynamic>>[].obs;
-  RxList<Map<String, dynamic>> _respawn_point = <Map<String, dynamic>>[].obs;
   RxList<FriendListModel> _bestFriendList = <FriendListModel>[].obs;
   RxBool _isSnackbarShown = false.obs;
   RxBool _isWeatherInfoExpanded = false.obs;
@@ -129,8 +121,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
   // Live Activity 상태 관리 변수
   int _sessionRideCount = 0;          // 현재 세션 라이딩 횟수
-  String _lastSlopeName = '';          // 마지막 라이딩 슬로프명 (체크포인트에서 저장)
-  LastActionType _lastActionType = LastActionType.none; // 마지막 액션 타입 (리스폰 조건 판별용)
+  String _lastSlopeName = '';          // 마지막 라이딩 슬로프명
   DateTime? _lastRideAt;               // 마지막 라이딩 시간
 
   // GPS 튐 탐지용 변수 (정확도/속도 필터링)
@@ -186,14 +177,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _bannerSub_ranking;
 
   StreamSubscription<Position>? _positionStreamSubscription;
-  DateTime? _lastCountMethodCall;
-  DateTime? _lastResetMethodCall;
-  DateTime? _lastRespawnMethodCall;
   // 🟦 눈송이 수집: 한 세션 안에서 '같은 좌표(snowball_id)' 1회만. 세트 순환으로 새 좌표(다른 id)가
   // 활성화되면 그건 또 수집 가능. 같은 좌표 왕복은 1개.
   final Set<int> _collectedSnowballIds = <int>{};
   String? _snowballSessionKey;   // = liveOn 시작시각 ms (세션 식별, 서버 dedup 키)
-  bool _respawnSkipLogSent = false; // 스킵 로그 중복 전송 방지
+  String? _deviceId;             // 현재 로그인 기기 식별(눈송이 교차기기 중복수집 방지)
 
   // 로그 버퍼링 관련 변수
   final List<Map<String, dynamic>> _logBuffer = [];
@@ -215,8 +203,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   bool get isWeatherInfoExpanded => _isWeatherInfoExpanded.value;
   List<Map<String, dynamic>> get slope_info => _slope_info;
   List<Map<String, dynamic>> get snowball_info => _snowball_info;
-  List<Map<String, dynamic>> get reset_point => _reset_point;
-  List<Map<String, dynamic>> get respawn_point => _respawn_point;
   List<FriendListModel> get bestFriendList => _bestFriendList;
   List<TreasureRecord> get treasureRecordList => _treasureRecordList;
   bool get isVisible_resortHome_openchat  => _isVisible_resortHome_openchat .value;
@@ -236,6 +222,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     super.onInit();
     // 앱 lifecycle 감지를 위한 observer 등록
     WidgetsBinding.instance.addObserver(this);
+
+    // 현재 로그인 기기 id 캐시(눈송이 커밋 교차기기 중복수집 방지용)
+    try {
+      _deviceId = await getSecureStorage().read(key: 'device_id');
+    } catch (_) {
+      _deviceId = null;
+    }
 
     // 🧹 앱 시작 시 이전 세션에서 남은 라이브 액티비티 정리 (강제 종료 대응)
     // 라이브 복구나 자동 라이브온 시 새로 시작하므로 먼저 정리
@@ -903,6 +896,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (foregroundSuccess) {
         print('포그라운드 서비스 실행 성공, 백그라운드 서비스 시작');
 
+        // 🟣 기록 소유권을 UI로 선점(핸드오프 상태머신). bg 헤드리스 기록기가
+        //    돌고 있었다면 정지하고(이중기록 방지), 이후 지오펜스가 깨워도 owner=='ui'면 포기한다.
+        await AutoRideOwnership.claimForUi();
+
         // 🔥 liveOn 성공 후에만 타이머 시작 (실패 시 heartbeat 방지)
         _startHeartbeatTimer();
         _startLogFlushTimer();
@@ -1011,8 +1008,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
 
       // "항상 허용" 권한 체크 - 백그라운드 위치 추적에 필수
+      // (팝업으로 안내하고 return false하는 정상 가드이므로 에러 로그는 남기지 않는다)
       if (permission == LocationPermission.whileInUse) {
-        _sendLiveLog(userId: user_id, requestType: 'foreground_error', error: 'Location permission is whileInUse, not always');
         await showSettingsPopup(
           title: '위치 권한 설정 필요',
           message: '라이브 기능을 사용하려면 위치 권한을\n"항상 허용"으로 설정해주세요.',
@@ -1025,7 +1022,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (Platform.isIOS) {
         final accuracyStatus = await Geolocator.getLocationAccuracy();
         if (accuracyStatus == LocationAccuracyStatus.reduced) {
-          _sendLiveLog(userId: user_id, requestType: 'foreground_error', error: 'Location accuracy is reduced, not precise');
+          // 팝업으로 안내하고 return false하는 정상 가드이므로 에러 로그는 남기지 않는다
           await showSettingsPopup(
             title: '정확한 위치 설정 필요',
             message: '라이브 기능을 사용하려면 \n"정확한 위치" 옵션을 켜주세요.\n설정 > 스노우라이브 >\n위치 > 정확한 위치 활성화',
@@ -1207,88 +1204,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                       slopeId: _polygonRiding?.currentSlopeId, isRiding: true);
                 }
 
-                // 현재 위치에서 영역 체크 (보간 제거).
-                // 구방식(레거시) 판별은 write_legacy가 켜져 있을 때만 수행한다.
-                // write_legacy=off(폴리곤 단독)면 레거시 respawn/checkpoint API 호출과
-                // fg_respawn/fg_checkpoint 로그가 불필요하게 나가므로 통째로 건너뛴다.
-                // (백엔드는 이미 write_legacy=off면 레거시 기록을 건너뛰지만, 호출·로그 자체를 막는다.)
-                List<Map<String, dynamic>> passPointInfos =
-                    (_polygonRiding?.writeLegacy ?? true)
-                        ? checkPositionInAreas(
-                            position,
-                            _slope_info,
-                            _snowball_info,
-                            _reset_point,
-                            _respawn_point,
-                          )
-                        : <Map<String, dynamic>>[];
-
-                // 🔍 디버깅: 영역 데이터가 비어있으면 경고
-                if (_slope_info.isEmpty && _respawn_point.isEmpty) {
-                  _sendLiveLog(
-                    userId: user_id,
-                    requestType: 'fg_area_data_empty',
-                    lat: position.latitude,
-                    lon: position.longitude,
-                    error: 'slope: ${_slope_info.length}, reset: ${_reset_point.length}, respawn: ${_respawn_point.length}',
-                  );
-                }
+                // 눈송이 수집(레거시 체크포인트/리스폰/리셋 제거). write_legacy와 무관하게 항상 스캔.
+                List<Map<String, dynamic>> passPointInfos = _snowballAreas(position);
 
                 // 병렬 처리를 위한 Future 리스트
                 List<Future<void>> futures = [];
 
                 for (var passPointInfo in passPointInfos) {
-                  // 체크포인트 처리
-                  if (passPointInfo['type'] == 'slope_info') {
-                    if (_lastCountMethodCall == null || DateTime.now().difference(_lastCountMethodCall!).inSeconds > 5) {
-                      final slopeId = passPointInfo['id'];
-                      final slopeFullname = passPointInfo['fullname'] ?? '';
-                      // 📍 보간점 정보 (error 필드에 추가용)
-                      final detectedLat = passPointInfo['detected_lat'];
-                      final detectedLon = passPointInfo['detected_lon'];
-                      final detectedInfo = (detectedLat != null && detectedLon != null)
-                          ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                          : '';
-                      final callTime = DateTime.now(); // 🔥 요청 생성 시간 캡처
-                      futures.add(() async {
-                        // 🔥 타임아웃 후 지연 실행 방지 (5초 이상 지연된 요청은 스킵)
-                        final elapsed = DateTime.now().difference(callTime).inSeconds;
-                        if (elapsed > _staleRequestThresholdSeconds) {
-                          print('⚠️ [FG] 체크포인트 스킵: ${elapsed}초 지연');
-                          _sendLiveLog(userId: user_id, requestType: 'fg_checkpoint_stale', error: 'skipped: ${elapsed}s delay$detectedInfo', lat: position.latitude, lon: position.longitude);
-                          return;
-                        }
-                        // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                        for (int attempt = 1; attempt <= 3; attempt++) {
-                          try {
-                            final response = await RankingAPI().addCheckPoint({
-                              "user_id": user_id,
-                              "slope_id": slopeId,
-                              "coordinates": "${position.latitude}, ${position.longitude}"
-                            });
-                            final isSuccess = response.statusCode == 201 || response.statusCode == 416;
-                            if (isSuccess) {
-                              print('포그라운드 체크포인트 업데이트 성공: $slopeFullname (시도 $attempt)');
-                              _lastCountMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                              _lastActionType = LastActionType.checkpoint;
-                            } else {
-                              print('포그라운드 체크포인트 업데이트 실패: ${response.statusCode}');
-                            }
-                            _sendLiveLog(userId: user_id, requestType: 'fg_checkpoint', error: (isSuccess ? 'success (attempt $attempt)' : 'statusCode: ${response.statusCode}') + detectedInfo, lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                            break; // API 호출 완료 시 루프 종료
-                          } catch (e) {
-                            print('포그라운드 체크포인트 오류 (시도 $attempt/3): $e');
-                            if (attempt < 3) {
-                              await Future.delayed(const Duration(seconds: 1));
-                            } else {
-                              _sendLiveLog(userId: user_id, requestType: 'fg_checkpoint_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                            }
-                          }
-                        }
-                      }());
-                    }
-                  }
-
                   // 눈송이 처리
                   if (passPointInfo['type'] == 'snowball_info') {
                     if (resort_info['snowball'] == true) {
@@ -1308,6 +1230,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                               "coordinates": "POINT (${position.longitude} ${position.latitude})",
                               "event_date": _snowballShopViewModel.eventDate.value,
                               "session_key": _snowballSessionKey,
+                              if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                             });
                             if (response.success) {
                               print('포그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
@@ -1325,146 +1248,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                     }
                   }
 
-                  // 리셋 처리
-                  if (passPointInfo['type'] == 'reset_point') {
-                    if (_lastResetMethodCall == null || DateTime.now().difference(_lastResetMethodCall!).inSeconds > 180) {
-                      // 📍 보간점 정보 (error 필드에 추가용)
-                      final detectedLat = passPointInfo['detected_lat'];
-                      final detectedLon = passPointInfo['detected_lon'];
-                      final detectedInfo = (detectedLat != null && detectedLon != null)
-                          ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                          : '';
-                      // 📌 실제 GPS 측정 시간 사용 (타임아웃 후 지연 실행 방지)
-                      final positionCapturedAt = position.timestamp;
-                      futures.add(() async {
-                        // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                        for (int attempt = 1; attempt <= 3; attempt++) {
-                          // 🕐 위치 데이터 신선도 체크 (5초 이상 지나면 스킵)
-                          final positionAge = DateTime.now().difference(positionCapturedAt).inSeconds;
-                          if (positionAge > _staleRequestThresholdSeconds) {
-                            print('⏰ 리셋 스킵: 위치 데이터가 ${positionAge}초 경과 (stale)');
-                            _sendLiveLog(userId: user_id, requestType: 'fg_reset_stale', error: 'position age ${positionAge}s > ${_staleRequestThresholdSeconds}s, skipped$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                            break; // 오래된 데이터는 재시도하지 않고 종료
-                          }
-                          try {
-                            final resetResponse = await RankingAPI().reset({"user_id": user_id});
-                            if (resetResponse.success) {
-                              print('리셋 성공 (시도 $attempt)');
-                              _lastResetMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                              _lastActionType = LastActionType.reset;
-                            }
-                            _sendLiveLog(userId: user_id, requestType: 'fg_reset', error: (resetResponse.success ? 'success (attempt $attempt)' : resetResponse.error.toString()) + detectedInfo, lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                            break; // API 호출 완료 시 루프 종료
-                          } catch (e) {
-                            print('포그라운드 리셋 오류 (시도 $attempt/3): $e');
-                            if (attempt < 3) {
-                              await Future.delayed(const Duration(seconds: 1));
-                            } else {
-                              _sendLiveLog(userId: user_id, requestType: 'fg_reset_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                            }
-                          }
-                        }
-                      }());
-                    }
-                  }
-
-                  // 리스폰 처리 (새로운 액션 기반 로직)
-                  if (passPointInfo['type'] == 'respawn_point') {
-                    print('========== 리스폰 디버깅 시작 (액션 기반) ==========');
-                    print('📍 마지막 액션 타입: $_lastActionType');
-
-                    bool canRespawn = false;
-                    String respawnReason = '';
-
-                    // 액션 타입에 따라 리스폰 가능 여부 판단
-                    if (_lastActionType == LastActionType.checkpoint) {
-                      // 직전 액션이 체크포인트 통과 → 무조건 리스폰 성공
-                      canRespawn = true;
-                      respawnReason = '직전 액션이 체크포인트 통과 → 무조건 성공';
-                    } else if (_lastActionType == LastActionType.respawn) {
-                      // 직전 액션이 리스폰 → 60초 쿨다운 체크
-                      final secondsSinceLastRespawn = _lastRespawnMethodCall != null
-                          ? DateTime.now().difference(_lastRespawnMethodCall!).inSeconds
-                          : 999;
-
-                      if (secondsSinceLastRespawn > 60) {
-                        canRespawn = true;
-                        respawnReason = '직전 액션이 리스폰, 60초 경과 (${secondsSinceLastRespawn}초)';
-                      } else {
-                        canRespawn = false;
-                        respawnReason = '직전 액션이 리스폰, 60초 미경과 (${secondsSinceLastRespawn}초)';
-                      }
-                    } else {
-                      // 첫 리스폰 (none 또는 reset) → 무조건 성공
-                      canRespawn = true;
-                      respawnReason = '첫 리스폰 또는 리셋 후 → 무조건 성공';
-                    }
-
-                    print('✅ 리스폰 가능 여부: $canRespawn ($respawnReason)');
-
-                    // 📍 보간점 정보 (error 필드에 추가용)
-                    final detectedLat = passPointInfo['detected_lat'];
-                    final detectedLon = passPointInfo['detected_lon'];
-                    final detectedInfo = (detectedLat != null && detectedLon != null)
-                        ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                        : '';
-
-                    if (canRespawn) {
-                      print('🚀 리스폰 실행!');
-                      _respawnSkipLogSent = false;
-                      // 📌 실제 GPS 측정 시간 사용 (타임아웃 후 지연 실행 방지)
-                      final positionCapturedAt = position.timestamp;
-                      futures.add(() async {
-                        // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                        for (int attempt = 1; attempt <= 3; attempt++) {
-                          // 🕐 위치 데이터 신선도 체크 (5초 이상 지나면 스킵)
-                          final positionAge = DateTime.now().difference(positionCapturedAt).inSeconds;
-                          if (positionAge > _staleRequestThresholdSeconds) {
-                            print('⏰ 리스폰 스킵: 위치 데이터가 ${positionAge}초 경과 (stale)');
-                            _sendLiveLog(userId: user_id, requestType: 'fg_respawn_stale', error: 'position age ${positionAge}s > ${_staleRequestThresholdSeconds}s, skipped$detectedInfo', lat: position.latitude, lon: position.longitude);
-                            break; // 오래된 데이터는 재시도하지 않고 종료
-                          }
-                          try {
-                            final respawnResponse = await RankingAPI().respawn({"user_id": user_id});
-                            if (respawnResponse.success) {
-                              print('✅ 리스폰 성공 (시도 $attempt)');
-                              _lastRespawnMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                              _lastActionType = LastActionType.respawn;
-
-                              int insertedCount = respawnResponse.data['inserted_count'] ?? 0;
-                              print('📊 추가된 라이딩 수: $insertedCount');
-                              _sessionRideCount += insertedCount;
-                              String? latestSlopeFullname = respawnResponse.data['latest_slope_fullname'];
-                              if (latestSlopeFullname != null && latestSlopeFullname.isNotEmpty) {
-                                _lastSlopeName = latestSlopeFullname;
-                              }
-                              if (insertedCount > 0) {
-                                _lastRideAt = DateTime.now();
-                              }
-                              // 서버에서 최신 dailyTotalCount 받아오기 (Live Activity 업데이트용)
-                              await fetchResortHome(user_id);
-                              _updateLiveActivity();
-                            }
-                            _sendLiveLog(userId: user_id, requestType: 'fg_respawn', error: (respawnResponse.success ? 'success (attempt $attempt): $respawnReason' : respawnResponse.error.toString()) + detectedInfo, lat: position.latitude, lon: position.longitude);
-                            break; // API 호출 완료 시 루프 종료
-                          } catch (e) {
-                            print('포그라운드 리스폰 오류 (시도 $attempt/3): $e');
-                            if (attempt < 3) {
-                              await Future.delayed(const Duration(seconds: 1));
-                            } else {
-                              _sendLiveLog(userId: user_id, requestType: 'fg_respawn_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude);
-                            }
-                          }
-                        }
-                      }());
-                    } else {
-                      if (!_respawnSkipLogSent) {
-                        _respawnSkipLogSent = true;
-                        _sendLiveLog(userId: user_id, requestType: 'fg_respawn_skipped', error: respawnReason + detectedInfo, lat: position.latitude, lon: position.longitude);
-                      }
-                      print('⏭️  리스폰 스킵: $respawnReason');
-                    }
-                  }
                 }
 
                 // 모든 API 호출 병렬 실행 (타임아웃 적용으로 데드락 방지)
@@ -1775,76 +1558,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
           _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
 
-          // 현재 위치에서 영역 체크 (보간 제거).
-          // 구방식(레거시) 판별은 write_legacy가 켜져 있을 때만 수행한다
-          // (포그라운드와 동일 정책 — write_legacy=off면 레거시 호출·로그를 막는다).
-          List<Map<String, dynamic>> passPointInfos =
-              (_polygonRiding?.writeLegacy ?? true)
-                  ? checkPositionInAreas(
-                      position,
-                      _slope_info,
-                      _snowball_info,
-                      _reset_point,
-                      _respawn_point,
-                    )
-                  : <Map<String, dynamic>>[];
+          // 눈송이 수집(레거시 체크포인트/리스폰/리셋 제거). write_legacy와 무관하게 항상 스캔.
+          List<Map<String, dynamic>> passPointInfos = _snowballAreas(position);
 
           // 병렬 처리를 위한 Future 리스트
           List<Future<void>> futures = [];
 
           for (var passPointInfo in passPointInfos) {
-            // 체크포인트 처리
-            if (passPointInfo['type'] == 'slope_info') {
-              if (_lastCountMethodCall == null || DateTime.now().difference(_lastCountMethodCall!).inSeconds > 5) {
-                final slopeId = passPointInfo['id'];
-                final slopeFullname = passPointInfo['fullname'] ?? '';
-                // 📍 보간점 정보 (error 필드에 추가용)
-                final detectedLat = passPointInfo['detected_lat'];
-                final detectedLon = passPointInfo['detected_lon'];
-                final detectedInfo = (detectedLat != null && detectedLon != null)
-                    ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                    : '';
-                // 📌 실제 GPS 측정 시간 사용 (타임아웃 후 지연 실행 방지)
-                final positionCapturedAt = position.timestamp;
-                futures.add(() async {
-                  // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                  for (int attempt = 1; attempt <= 3; attempt++) {
-                    // 🕐 위치 데이터 신선도 체크 (5초 이상 지나면 스킵)
-                    final positionAge = DateTime.now().difference(positionCapturedAt).inSeconds;
-                    if (positionAge > _staleRequestThresholdSeconds) {
-                      print('⏰ 백그라운드 체크포인트 스킵: 위치 데이터가 ${positionAge}초 경과 (stale)');
-                      _sendLiveLog(userId: user_id, requestType: 'bg_checkpoint_stale', error: 'position age ${positionAge}s > ${_staleRequestThresholdSeconds}s, skipped$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break;
-                    }
-                    try {
-                      final response = await RankingAPI().addCheckPoint({
-                        "user_id": user_id,
-                        "slope_id": slopeId,
-                        "coordinates": "${position.latitude}, ${position.longitude}"
-                      });
-                      final isSuccess = response.statusCode == 201 || response.statusCode == 416;
-                      if (isSuccess) {
-                        print('백그라운드 체크포인트 업데이트 성공: $slopeFullname (시도 $attempt)');
-                        _lastCountMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                        _lastActionType = LastActionType.checkpoint;
-                      } else {
-                        print('백그라운드 체크포인트 업데이트 실패: ${response.statusCode}');
-                      }
-                      _sendLiveLog(userId: user_id, requestType: 'bg_checkpoint', error: (isSuccess ? 'success (attempt $attempt)' : 'statusCode: ${response.statusCode}') + detectedInfo, lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break; // API 호출 완료 시 루프 종료
-                    } catch (e) {
-                      print('백그라운드 체크포인트 오류 (시도 $attempt/3): $e');
-                      if (attempt < 3) {
-                        await Future.delayed(const Duration(seconds: 1));
-                      } else {
-                        _sendLiveLog(userId: user_id, requestType: 'bg_checkpoint_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      }
-                    }
-                  }
-                }());
-              }
-            }
-
             // 눈송이 처리
             if (passPointInfo['type'] == 'snowball_info') {
               if (resort_info['snowball'] == true) {
@@ -1864,6 +1584,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                         "coordinates": "POINT (${position.longitude} ${position.latitude})",
                         "event_date": _snowballShopViewModel.eventDate.value,
                         "session_key": _snowballSessionKey,
+                        if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                       });
                       if (response.success) {
                         print('백그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
@@ -1881,150 +1602,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               }
             }
 
-            // 리셋 처리
-            if (passPointInfo['type'] == 'reset_point') {
-              if (_lastResetMethodCall == null || DateTime.now().difference(_lastResetMethodCall!).inSeconds > 180) {
-                // 📍 보간점 정보 (error 필드에 추가용)
-                final detectedLat = passPointInfo['detected_lat'];
-                final detectedLon = passPointInfo['detected_lon'];
-                final detectedInfo = (detectedLat != null && detectedLon != null)
-                    ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                    : '';
-                // 📌 실제 GPS 측정 시간 사용 (타임아웃 후 지연 실행 방지)
-                final positionCapturedAt = position.timestamp;
-                futures.add(() async {
-                  // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                  for (int attempt = 1; attempt <= 3; attempt++) {
-                    // 🕐 위치 데이터 신선도 체크 (5초 이상 지나면 스킵)
-                    final positionAge = DateTime.now().difference(positionCapturedAt).inSeconds;
-                    if (positionAge > _staleRequestThresholdSeconds) {
-                      print('⏰ 백그라운드 리셋 스킵: 위치 데이터가 ${positionAge}초 경과 (stale)');
-                      _sendLiveLog(userId: user_id, requestType: 'bg_reset_stale', error: 'position age ${positionAge}s > ${_staleRequestThresholdSeconds}s, skipped$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break; // 오래된 데이터는 재시도하지 않고 종료
-                    }
-                    try {
-                      final resetResponse = await RankingAPI().reset({"user_id": user_id});
-                      if (resetResponse.success) {
-                        print('리셋 성공 (시도 $attempt)');
-                        _lastResetMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                        _lastActionType = LastActionType.reset;
-                      }
-                      _sendLiveLog(userId: user_id, requestType: 'bg_reset', error: (resetResponse.success ? 'success (attempt $attempt)' : resetResponse.error.toString()) + detectedInfo, lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break; // API 호출 완료 시 루프 종료
-                    } catch (e) {
-                      print('백그라운드 리셋 오류 (시도 $attempt/3): $e');
-                      if (attempt < 3) {
-                        await Future.delayed(const Duration(seconds: 1));
-                      } else {
-                        _sendLiveLog(userId: user_id, requestType: 'bg_reset_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      }
-                    }
-                  }
-                }());
-              }
-            }
-
-            // 리스폰 처리 - persistMode: PERSIST_MODE_NONE으로 캐시 문제 해결됨, 백그라운드에서도 활성화
-            if (passPointInfo['type'] == 'respawn_point') {
-              // 리스폰 조건 판별 (포그라운드와 동일한 로직)
-              bool canRespawn = false;
-              String respawnReason = '';
-
-              if (_lastActionType == LastActionType.checkpoint) {
-                // 직전 액션이 체크포인트 통과 → 무조건 리스폰 성공
-                canRespawn = true;
-                respawnReason = '직전 액션이 체크포인트 통과 → 무조건 성공';
-              } else if (_lastActionType == LastActionType.respawn) {
-                // 직전 액션이 리스폰 → 60초 쿨다운 체크
-                final secondsSinceLastRespawn = _lastRespawnMethodCall != null
-                    ? DateTime.now().difference(_lastRespawnMethodCall!).inSeconds
-                    : 999;
-                if (secondsSinceLastRespawn > 60) {
-                  canRespawn = true;
-                  respawnReason = '직전 액션이 리스폰, 60초 경과 (${secondsSinceLastRespawn}초)';
-                } else {
-                  canRespawn = false;
-                  respawnReason = '직전 액션이 리스폰, 60초 미경과 (${secondsSinceLastRespawn}초)';
-                }
-              } else {
-                // 첫 리스폰 (none 또는 reset) → 무조건 성공
-                canRespawn = true;
-                respawnReason = '첫 리스폰 또는 리셋 후 → 무조건 성공';
-              }
-
-              // 📍 보간점 정보 (error 필드에 추가용)
-              final detectedLat = passPointInfo['detected_lat'];
-              final detectedLon = passPointInfo['detected_lon'];
-              final detectedInfo = (detectedLat != null && detectedLon != null)
-                  ? ', detected: ${detectedLat.toStringAsFixed(6)},${detectedLon.toStringAsFixed(6)}'
-                  : '';
-
-              if (!canRespawn) {
-                if (!_respawnSkipLogSent) {
-                  _sendLiveLog(
-                    userId: user_id,
-                    requestType: 'bg_respawn_skip',
-                    lat: position.latitude,
-                    lon: position.longitude,
-                    error: respawnReason + detectedInfo,
-                  );
-                  _respawnSkipLogSent = true;
-                }
-              } else if (_lastRespawnMethodCall == null || DateTime.now().difference(_lastRespawnMethodCall!).inSeconds > 10) {
-                _respawnSkipLogSent = false;
-                final respawnId = passPointInfo['id'];
-                // 📌 실제 GPS 측정 시간 사용 (타임아웃 후 지연 실행 방지)
-                final positionCapturedAt = position.timestamp;
-                futures.add(() async {
-                  // 🔄 네트워크 재시도 로직 (최대 3회, 1초 간격)
-                  for (int attempt = 1; attempt <= 3; attempt++) {
-                    // 🕐 위치 데이터 신선도 체크 (5초 이상 지나면 스킵)
-                    final positionAge = DateTime.now().difference(positionCapturedAt).inSeconds;
-                    if (positionAge > _staleRequestThresholdSeconds) {
-                      print('⏰ 백그라운드 리스폰 스킵: 위치 데이터가 ${positionAge}초 경과 (stale)');
-                      _sendLiveLog(userId: user_id, requestType: 'bg_respawn_stale', error: 'position age ${positionAge}s > ${_staleRequestThresholdSeconds}s, skipped$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break; // 오래된 데이터는 재시도하지 않고 종료
-                    }
-                    try {
-                      final respawnResponse = await RankingAPI().respawn({
-                        "user_id": user_id,
-                        "respawn_id": respawnId,
-                        "coordinates": "${position.latitude}, ${position.longitude}"
-                      });
-                      if (respawnResponse.success) {
-                        print('백그라운드 리스폰 성공 (시도 $attempt)');
-                        _lastRespawnMethodCall = DateTime.now(); // ✅ 성공 시에만 쿨다운 설정
-                        _lastActionType = LastActionType.respawn;
-
-                        // 라이브 액티비티 업데이트 (포그라운드와 동일하게 처리)
-                        int insertedCount = respawnResponse.data['inserted_count'] ?? 0;
-                        print('📊 [BG] 추가된 라이딩 수: $insertedCount');
-                        _sessionRideCount += insertedCount;
-                        String? latestSlopeFullname = respawnResponse.data['latest_slope_fullname'];
-                        if (latestSlopeFullname != null && latestSlopeFullname.isNotEmpty) {
-                          _lastSlopeName = latestSlopeFullname;
-                        }
-                        if (insertedCount > 0) {
-                          _lastRideAt = DateTime.now();
-                        }
-                        // 서버에서 최신 dailyTotalCount 받아오기 (Live Activity 업데이트용)
-                        await fetchResortHome(user_id);
-                        _updateLiveActivity();
-                      }
-                      _sendLiveLog(userId: user_id, requestType: 'bg_respawn', error: (respawnResponse.success ? 'success (attempt $attempt): $respawnReason' : respawnResponse.error.toString()) + detectedInfo, lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      break; // API 호출 완료 시 루프 종료
-                    } catch (e) {
-                      print('백그라운드 리스폰 오류 (시도 $attempt/3): $e');
-                      if (attempt < 3) {
-                        await Future.delayed(const Duration(seconds: 1));
-                      } else {
-                        _sendLiveLog(userId: user_id, requestType: 'bg_respawn_error', error: 'all retries failed: $e$detectedInfo', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
-                      }
-                    }
-                  }
-                }());
-              }
-            }
           }
 
           // 모든 API 호출 병렬 실행 (타임아웃 적용으로 데드락 방지)
@@ -2127,7 +1704,29 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   bool _checkPositionWithinBoundary(lat, lon, lat_resort_info, lon_resort_info, radius) {
-    // 🔍 디버그: 리조트 정보가 null이면 경계 내부로 간주 (오류 방지)
+    // ① 경계 폴리곤이 있으면 point-in-polygon 우선(자동 라이브온 진입판정과 동일 기준).
+    //    지오펜스 반경(작은 입구 원)과 무관하게, 스키장 전체 폴리곤을 벗어나야만 '밖'으로 본다.
+    try {
+      final b = _resort_info['boundary'];
+      if (b is Map && b['coordinates'] is List && (b['coordinates'] as List).isNotEmpty) {
+        final ringRaw = (b['coordinates'] as List)[0];
+        if (ringRaw is List && ringRaw.length >= 3) {
+          final ring = ringRaw
+              .map<List<double>>((p) => [(p[0] as num).toDouble(), (p[1] as num).toDouble()])
+              .toList();
+          final inside = pointInPolygonRing(
+              (lat as num).toDouble(), (lon as num).toDouble(), ring);
+          if (!inside) {
+            print('📍 [경계체크-폴리곤] 폴리곤 밖! count=$_outOfBoundaryCount');
+          }
+          return inside;
+        }
+      }
+    } catch (e) {
+      print('⚠️ [경계체크-폴리곤] 판정 실패, 반경으로 폴백: $e');
+    }
+
+    // ② 폴리곤이 없으면 기존 리조트 반경(원)으로 판정(하위호환).
     if (lat_resort_info == null || lon_resort_info == null || radius == null) {
       print('⚠️ [경계체크] 리조트 정보 누락! lat_resort=$lat_resort_info, lon_resort=$lon_resort_info, radius=$radius');
       return true; // 데이터 없으면 일단 경계 내부로 처리
@@ -2144,49 +1743,19 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     return isWithin;
   }
 
-  List<Map<String, dynamic>> checkPositionInAreas(
-      Position position,
-      List<Map<String, dynamic>> slopeInfo,
-      List<Map<String, dynamic>> treasureHuntInfo,
-      List<Map<String, dynamic>> resetPoint,
-      List<Map<String, dynamic>> respawnPoint,
-      ) {
-    List<Map<String, dynamic>> detectedAreas = [];
-
-    // 슬로프 영역 검사
-    for (var slope in slopeInfo) {
-      if (_isWithinRadius(position, slope['coordinates'], slope['radius'])) {
-        detectedAreas.add({
-          'type': 'slope_info',
-          'id': slope['slope_id'],
-          'fullname': slope['fullname'],
-        });
+  /// 눈송이 수집 영역 스캔(레거시 체크포인트/리스폰/리셋 제거 후 눈송이 전용).
+  /// 현재 위치가 활성 눈송이 반경에 드는 것만 반환한다. write_legacy와 무관.
+  List<Map<String, dynamic>> _snowballAreas(Position position) {
+    final List<Map<String, dynamic>> hits = [];
+    for (var sb in _snowball_info) {
+      final coords = sb['coordinates'];
+      final radius = sb['radius'];
+      if (coords == null || radius == null) continue;
+      if (_isWithinRadius(position, coords, (radius as num).toDouble())) {
+        hits.add({'type': 'snowball_info', 'id': sb['snowball_id'], 'set_num': sb['set_num']});
       }
     }
-
-    // 트레저 헌트 영역 검사
-    for (var treasure in treasureHuntInfo) {
-      if (_isWithinRadius(position, treasure['coordinates'], treasure['radius'])) {
-        detectedAreas.add({'type': 'snowball_info', 'id': treasure['snowball_id'],'set_num':treasure['set_num']});
-      }
-    }
-
-    // 리셋 포인트 영역 검사
-    for (var reset in resetPoint) {
-      if (_isWithinRadius(position, reset['coordinates'], reset['radius'])) {
-        detectedAreas.add({'type': 'reset_point', 'id': reset['reset_point_id']});
-      }
-    }
-
-    // 리스폰 포인트 영역 검사
-    for (var respawn in respawnPoint) {
-
-      if (_isWithinRadius(position, respawn['coordinates'], respawn['radius'])) {
-        detectedAreas.add({'type': 'respawn_point', 'id': respawn['respawn_point_id']});
-      }
-    }
-    print('지나간 구간 : ${detectedAreas}');
-    return detectedAreas; // 모든 감지된 영역 정보를 반환
+    return hits;
   }
 
 
@@ -2239,19 +1808,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (response.success) {
         _slope_info.value = List<Map<String, dynamic>>.from(response.data['slope_info']);
         _snowball_info.value = List<Map<String, dynamic>>.from(response.data['snowball_info']);
-        _reset_point.value = List<Map<String, dynamic>>.from(response.data['reset_point']);
-        _respawn_point.value = List<Map<String, dynamic>>.from(response.data['respawn_point']);
 
         // 🟦 폴리곤 라이딩 재초기화 (영역 데이터 재로드 시)
         _configurePolygonRiding(userId, response.data);
 
-        print('✅ [AreaData] 재로드 성공: slope=${_slope_info.length}, respawn=${_respawn_point.length}');
+        print('✅ [AreaData] 재로드 성공: slope=${_slope_info.length}');
         _sendLiveLog(
           userId: userId,
           requestType: 'area_data_reloaded',
           lat: lat,
           lon: lon,
-          error: 'slope: ${_slope_info.length}, reset: ${_reset_point.length}, respawn: ${_respawn_point.length}',
+          error: 'slope: ${_slope_info.length}',
         );
         return true;
       } else {
@@ -2503,6 +2070,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       ]);
       print('🛑 위치 추적 서비스 종료 완료');
 
+      // 🟣 기록 소유권 해제(핸드오프 상태머신). 위치 추적이 멈췄으므로 API 성공/실패와 무관하게 내려놓는다.
+      await AutoRideOwnership.release();
+
       final ApiResponse response_off = await RankingAPI().liveOff(body);
 
       if (response_off.success) {
@@ -2522,13 +2092,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _sessionRideCount = 0;
         _lastSlopeName = '';
         _lastRideAt = null;
-        _lastActionType = LastActionType.none;
-        _lastCountMethodCall = null;
-        _lastRespawnMethodCall = null;
         _collectedSnowballIds.clear();
         _snowballSessionKey = null;
-        _lastResetMethodCall = null;
-        _respawnSkipLogSent = false;
         _previousValidPosition = null;
         _outOfBoundaryCount = 0;
         _lastOutOfBoundaryTime = null;
@@ -2623,17 +2188,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _resort_info.value   = resortInfo;
         _slope_info.value    = List<Map<String, dynamic>>.from(response.data['slope_info']);
         _snowball_info.value = List<Map<String, dynamic>>.from(response.data['snowball_info']);
-        _reset_point.value   = List<Map<String, dynamic>>.from(response.data['reset_point']);
-        _respawn_point.value = List<Map<String, dynamic>>.from(response.data['respawn_point']);
 
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
-
-        // 🔍 디버그: respawn_point 데이터 확인
-        //print('🔍 [liveOn] respawn_point count: ${_respawn_point.length}');
-        for (var rp in _respawn_point) {
-          print('🔍 [liveOn] respawn_point: $rp');
-        }
 
         // 🔍 디버그: resort_info 확인
         final resortFullname = resortInfo['fullname'] ?? '';
@@ -2855,14 +2412,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     if(response.success) {
       _resortHomeModel.value = ResortHomeModel.fromJson(response.data);
-      // 🟦 앱 아이콘 변형 적용(서버 app_icon_variant). 앱 시작 시 리조트인포와 함께 수신.
-      // 내부에서 모든 예외 삼킴 — 아이콘 전환 실패가 앱 동작에 영향 없음.
-      AppIconService.applyFromResponse(response.data);
     }
     print('리조트홈 패치 완료');
     if(!response.success)
       Get.snackbar('Error', '데이터 로딩 실패');
     isLoading(false);
+    // 자동 라이브온(지오펜스) 설정 동기화 — 로그인·홈 진입 후. 예외는 내부에서 삼킴.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        AutoLiveOnService.to.refreshFromServer();
+      }
+    } catch (_) {}
   }
 
   Future<void> fetchWeatherModel() async {
