@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:flutter/material.dart';
 
@@ -28,6 +30,43 @@ class RideTrackPainter extends CustomPainter {
   static const Color _start = Color(0xFF22C55E);
   static const Color _end = Color(0xFFEF4444);
 
+  // 궤적 렌더 규칙(어드민 riding_browser.html와 동일 유지).
+  static const double _gapM = 70.0; // 점선 임계 직선거리(m)
+  static const double _tailKmh = 8.0; // 말미 트림: 라이딩 판정 속도
+  static const double _tailM = 6.0; // 말미 트림: t 없을 때 이동거리(m)
+
+  /// 두 경위도점([lng,lat]) 사이 직선거리(m, haversine).
+  static double _havM(List<double> a, List<double> b) {
+    const r = math.pi / 180, radius = 6371000.0;
+    final d1 = (b[1] - a[1]) * r, d2 = (b[0] - a[0]) * r;
+    final x = math.sin(d1 / 2) * math.sin(d1 / 2) +
+        math.cos(a[1] * r) * math.cos(b[1] * r) * math.sin(d2 / 2) * math.sin(d2 / 2);
+    return 2 * radius * math.asin(math.min(1.0, math.sqrt(x)));
+  }
+
+  /// 말미 저속 꼬리를 뺀 '남길 점 개수'. 마지막 점부터 거꾸로 비라이딩이면 버리고,
+  /// 라이딩(구간속도≥8km/h, t없으면 이동≥6m)점을 만나면 멈춘다. 남는 점<5면 트림 안 함.
+  static int _keepLen(List<List<double>> tr, List<double>? tMs) {
+    final n = tr.length;
+    if (n < 6) return n;
+    final hasT = tMs != null && tMs.length == n;
+    int last = n - 1;
+    while (last >= 1) {
+      final d = _havM(tr[last - 1], tr[last]);
+      bool riding;
+      if (hasT) {
+        final dts = (tMs[last] - tMs[last - 1]) / 1000.0;
+        riding = dts > 0 ? (d / dts) * 3.6 >= _tailKmh : d >= _tailM;
+      } else {
+        riding = d >= _tailM;
+      }
+      if (riding) break;
+      last--;
+    }
+    if (last < 4) return n; // 전체가 느린 기록 → 트림 안 함
+    return last + 1;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
@@ -37,7 +76,13 @@ class RideTrackPainter extends CustomPainter {
     final slope = detail.slope;
     final ring = slope?.area ?? const <List<double>>[];
     final axis = slope?.axis ?? const <List<double>>[];
-    final track = detail.track;
+    // 말미 저속 '꼬리' 트림(렌더 전용, 어드민 riding_browser와 동일 규칙).
+    // 리프트 접근/정차 등 비라이딩 끝 구간을 잘라낸다. 데이터·거리·점수는 불변.
+    final fullTrack = detail.track;
+    final sTms = detail.samples?.t;
+    final keep = _keepLen(fullTrack, sTms);
+    final track =
+        keep < fullTrack.length ? fullTrack.sublist(0, keep) : fullTrack;
     if (track.isEmpty && ring.isEmpty) return;
 
     final proj = RideProjection.build(ring: ring, axis: axis, track: track);
@@ -85,20 +130,15 @@ class RideTrackPainter extends CustomPainter {
       final raw = trackS.map(map).toList();
       final rawN = raw.length;
 
-      // 큰 점프(= 리프트로 다시 올라간 구간: GPS 공백)에서 '끊는다' → 연속 구간(run)들로 분리.
-      final segLen = <double>[];
-      for (int k = 1; k < rawN; k++) {
-        segLen.add((raw[k] - raw[k - 1]).distance);
-      }
-      final sorted = [...segLen]..sort();
-      final median = sorted.isEmpty ? 0.0 : sorted[sorted.length ~/ 2];
-      final gapThreshold = (median * 6).clamp(40.0, double.infinity).toDouble();
+      // 궤적 '빈 구간' 판정 = '거리 기준'(어드민 riding_browser와 동일 규칙).
+      // 멈춤(근거리 연속점)은 실선, 실제좌표 직선거리 70m 초과(GPS 유실·세션 병합 점프)만 점선.
+      bool isGapAt(int k) => _havM(track[k - 1], track[k]) > _gapM;
 
       // 연속 구간들로 분리(공백 세그먼트에서 끊음).
       final runs = <List<Offset>>[];
       var cur = <Offset>[raw.first];
       for (int k = 1; k < rawN; k++) {
-        if (segLen[k - 1] > gapThreshold) {
+        if (isGapAt(k)) {
           runs.add(cur);
           cur = <Offset>[raw[k]];
         } else {
@@ -130,10 +170,12 @@ class RideTrackPainter extends CustomPainter {
           ? pts[n - 1]
           : (isRunStart(i + 1) ? pts[i] : Offset.lerp(pts[i], pts[i + 1], frac)!);
 
-      // 지나온 경로: run 경계에서는 선을 잇지 않고 새로 시작(moveTo).
+      // 지나온 경로: run 경계(=빈 구간)에서는 실선을 끊고, 그 공백은 연한 점선으로 이어준다.
       final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      final gapSegs = <List<Offset>>[]; // 공백 구간 [이전 run 끝, 다음 run 시작]
       for (int k = 1; k <= i; k++) {
         if (isRunStart(k)) {
+          gapSegs.add([pts[k - 1], pts[k]]);
           path.moveTo(pts[k].dx, pts[k].dy);
         } else {
           path.lineTo(pts[k].dx, pts[k].dy);
@@ -148,6 +190,14 @@ class RideTrackPainter extends CustomPainter {
             ..strokeWidth = 3
             ..strokeJoin = StrokeJoin.round
             ..strokeCap = StrokeCap.round);
+      // 빈 구간: 연한 점선으로 연결(GPS 유실·세션 병합 조인)
+      final gapPaint = Paint()
+        ..color = _line.withValues(alpha: 0.35)
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      for (final seg in gapSegs) {
+        _dashedLine(canvas, seg[0], seg[1], gapPaint);
+      }
 
       if (showGpsPoints) {
         final dotPaint = Paint()..color = Colors.white.withValues(alpha: 0.32);

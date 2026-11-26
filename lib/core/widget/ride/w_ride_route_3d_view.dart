@@ -64,13 +64,55 @@ class RideRoute3DView extends StatelessWidget {
     // 웹·앱 공통으로 네이티브 CustomPainter 2.5D를 쓴다 — 슬로프 경계+면, 궤적 리본,
     // 발광 마커, 회전까지 양 플랫폼에서 "완전히 동일한 그림"을 보장한다. (three_js는
     // 웹에서 렌더가 불안정하고 슬로프 면도 없어 제외)
+    // 말미 저속 '꼬리' 트림(어드민 riding_browser·2D painter와 동일 규칙) — 리프트 접근/정차
+    // 꼬리를 3D에서도 그리지 않도록 샘플 단계에서 잘라 넘긴다.
     return RideRoute25DView(
-        samples: samples,
+        samples: _trimmedSamples(samples),
         slope: slope,
         height: height,
         follow: follow,
         score: score,
         distance: distance);
+  }
+
+  /// 두 경위도점 사이 직선거리(m, haversine).
+  static double _havM(double lng1, double lat1, double lng2, double lat2) {
+    const r = math.pi / 180, radius = 6371000.0;
+    final d1 = (lat2 - lat1) * r, d2 = (lng2 - lng1) * r;
+    final x = math.sin(d1 / 2) * math.sin(d1 / 2) +
+        math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin(d2 / 2) * math.sin(d2 / 2);
+    return 2 * radius * math.asin(math.min(1.0, math.sqrt(x)));
+  }
+
+  /// 말미 저속 꼬리(구간속도<8km/h, t없으면 이동<6m)를 잘라낸 샘플 복사본.
+  /// 남는 점<5면 트림 안 함. 데이터·점수 불변(렌더 전용). 2D painter와 동일 규칙.
+  static RideSamples _trimmedSamples(RideSamples s) {
+    final n = s.lat.length;
+    if (n < 6 || s.lng.length != n) return s;
+    final hasT = s.t.length == n;
+    int last = n - 1;
+    while (last >= 1) {
+      final d = _havM(s.lng[last - 1], s.lat[last - 1], s.lng[last], s.lat[last]);
+      bool riding;
+      if (hasT) {
+        final dts = (s.t[last] - s.t[last - 1]) / 1000.0;
+        riding = dts > 0 ? (d / dts) * 3.6 >= 8.0 : d >= 6.0;
+      } else {
+        riding = d >= 6.0;
+      }
+      if (riding) break;
+      last--;
+    }
+    if (last < 4) return s; // 전체가 느린 기록 → 트림 안 함
+    final keep = last + 1;
+    List<T> cut<T>(List<T> a) => a.length >= keep ? a.sublist(0, keep) : a;
+    return RideSamples(
+      t: cut(s.t),
+      lat: cut(s.lat),
+      lng: cut(s.lng),
+      alt: cut(s.alt),
+      spd: cut(s.spd),
+    );
   }
 }
 
