@@ -10,6 +10,7 @@ class DailyRidingCard {
   String? mostRiddenSlope;
   int? mostRiddenCount;
   double? topSpeed;
+  double? avgSpeed; // 하루 평균 활강속도(km/h) — 카드 표시용(최고속도 대체)
   double? avgSlope;
   String? riderTitle;
 
@@ -30,6 +31,7 @@ class DailyRidingCard {
     this.mostRiddenSlope,
     this.mostRiddenCount,
     this.topSpeed,
+    this.avgSpeed,
     this.avgSlope,
     this.riderTitle,
     this.resorts,
@@ -54,6 +56,7 @@ class DailyRidingCard {
     mostRiddenSlope = json['most_ridden_slope'];
     mostRiddenCount = json['most_ridden_count'];
     topSpeed = json['top_speed']?.toDouble();
+    avgSpeed = json['avg_speed']?.toDouble();
     avgSlope = json['avg_slope']?.toDouble();
     riderTitle = json['rider_title']; // 칭호는 서버에서 임시로 빈 값 발송 중(재정비 전까지 숨김).
     resorts = json['resorts'] == null
@@ -75,6 +78,7 @@ class DailyRidingCard {
       'most_ridden_slope': mostRiddenSlope,
       'most_ridden_count': mostRiddenCount,
       'top_speed': topSpeed,
+      'avg_speed': avgSpeed,
       'avg_slope': avgSlope,
       'rider_title': riderTitle,
       'resorts': resorts,

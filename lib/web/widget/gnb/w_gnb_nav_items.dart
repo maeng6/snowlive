@@ -7,6 +7,8 @@ import 'package:com.snowlive/web/viewmodel/alarm/vm_alarmCenter_web.dart';
 import 'package:com.snowlive/web/viewmodel/fleamarket/vm_fleamarketPagination_web.dart';
 import 'package:com.snowlive/web/viewmodel/home/vm_home_web.dart';
 import 'package:com.snowlive/web/viewmodel/liveTalk/vm_liveTalkBadge_web.dart';
+import 'package:com.snowlive/web/viewmodel/paid/vm_paidVisibility_web.dart';
+import 'package:com.snowlive/web/viewmodel/ranking/vm_snowball_gate_web.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_current_route_web.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -122,6 +124,7 @@ const List<GnbNavItemData> kGnbPrimaryItems = [
 /// 2차 그룹: 친구 / 알림 / 설정(목업 순서). 사이드바·드로어가 같은 목록을 쓴다.
 /// 목업대로 **아이콘 없이 텍스트만** 쓴다(1차 그룹만 아이콘을 갖는다).
 const List<GnbNavItemData> kGnbSecondaryItems = [
+  GnbNavItemData(label: '눈송이 상점', routePrefix: WebRoutes.snowballMarket),
   GnbNavItemData(label: '데이터랩', routePrefix: WebRoutes.seasonPass),
   GnbNavItemData(label: '친구', routePrefix: WebRoutes.friend),
   GnbNavItemData(
@@ -131,6 +134,21 @@ const List<GnbNavItemData> kGnbSecondaryItems = [
   ),
   GnbNavItemData(label: '설정', routePrefix: WebRoutes.settings),
 ];
+
+/// 2차(텍스트) 그룹 항목의 노출 여부. Rx를 읽으므로 **반드시 Obx 안에서** 호출한다.
+/// - 데이터랩(seasonPass): 유료기능 출시 전엔 테스트 대상에게만.
+/// - 눈송이 상점(snowballMarket): 상점 공개 게이트(open+전체/크루/유저)를 통과한
+///   계정에만. 어드민이 "테스트계정만"으로 켜두면 테스트계정에만 메뉴가 뜬다.
+bool gnbSecondaryVisible(GnbNavItemData item) {
+  if (item.routePrefix == WebRoutes.seasonPass) {
+    return PaidVisibilityControllerWeb.isVisible;
+  }
+  if (item.routePrefix == WebRoutes.snowballMarket) {
+    return Get.isRegistered<SnowballGateWeb>() &&
+        Get.find<SnowballGateWeb>().canEnterShop;
+  }
+  return true;
+}
 
 bool gnbItemIsActive(GnbNavItemData item, String currentRoute) {
   if (item.routePrefix == null) return false;

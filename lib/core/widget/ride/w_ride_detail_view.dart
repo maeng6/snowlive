@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/ride_image_save.dart';
 import 'package:com.snowlive/core/widget/ride/ride_video_export.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_charts_painter.dart';
@@ -255,6 +256,17 @@ class _RideDetailViewState extends State<RideDetailView>
               follow: true,
               score: d.record?.score,
               distance: d.record?.distance),
+          const SizedBox(height: 14),
+        ],
+        // 카카오 지도 궤적(웹 전용) — 실제 지도 위, 폴리곤 라인 없음. 정적 + 재생 2종.
+        if (kIsWeb && d.track.length >= 2) ...[
+          _label('카카오 지도 · 궤적'),
+          KakaoRideMapView(
+              track: d.track, axis: d.slope?.axis ?? const [], animate: false),
+          const SizedBox(height: 14),
+          _label('카카오 지도 · 궤적 재생'),
+          KakaoRideMapView(
+              track: d.track, axis: d.slope?.axis ?? const [], animate: true),
           const SizedBox(height: 14),
         ],
         // 궤적 이미지(캡처 대상) — 탭하면 전체화면에서 핀치/스크롤로 확대.

@@ -6,6 +6,9 @@ import 'package:com.snowlive/mobile/view/moreTab/v_licenseListPage.dart';
 import 'package:com.snowlive/mobile/view/ride/v_rideListPage.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_notificationSetting_moreTab.dart';
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/mobile/service/field_log.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:com.snowlive/mobile/view/v_webPage.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_authcheck.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_login.dart';
@@ -39,6 +42,13 @@ class Setting_moreTabView extends StatelessWidget {
     }
   }
 
+  /// '로그 전송' 메뉴 노출 여부 — 어드민 로그수집 대상 계정에게만 노출(일반 유저 숨김).
+  Future<bool> _logTargetVisible() async {
+    final uid = _userViewModel.user.user_id;
+    if (uid is! int) return false;
+    return RideLogRecorder.instance.isLogTarget(uid);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -57,11 +67,13 @@ class Setting_moreTabView extends StatelessWidget {
         surfaceTintColor: Colors.transparent,
       ),
       body: SafeArea(
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ListView(
               shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
               children: [
                 // 데이터랩(유료 라이딩 데이터) — 웹과 동일하게 테스트 대상에게만 노출.
                 FutureBuilder<bool>(
@@ -184,35 +196,129 @@ class Setting_moreTabView extends StatelessWidget {
                     width: 24,
                   ),
                 ),
+                // 자동 라이브온 — 어드민 '앱 설정'에서 이 유저에게 열어준 경우에만 노출.
+                // 켜면 스키장 지오펜스 진입 시 자동으로 라이브가 시작된다('항상 위치 허용' 필요).
+                Obx(() {
+                  final svc = AutoLiveOnService.to;
+                  if (!svc.available.value) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('자동 라이브온',
+                                    style: SDSTextStyle.bold.copyWith(
+                                        fontSize: 15, color: SDSColor.gray900)),
+                                const SizedBox(height: 4),
+                                Text('스키장에 도착하면 자동으로 라이브가 켜집니다',
+                                    style: SDSTextStyle.regular.copyWith(
+                                        fontSize: 12, color: SDSColor.gray500)),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: svc.enabled.value,
+                            activeColor: SDSColor.snowliveBlue,
+                            onChanged: (v) async {
+                              if (v) {
+                                // 설정에서 직접 켤 때는 '항상 허용 + 배터리 제외'를 먼저 보장.
+                                // (미충족이면 안내 팝업 후 토글 원복 — Obx가 enabled로 되돌림)
+                                final ok = await _resortHomeViewModel
+                                    .ensureAutoLiveOnPrereqs();
+                                if (!ok) return;
+                                await svc.setEnabled(true);
+                              } else {
+                                await svc.setEnabled(false);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
                 // (라이딩 궤적·친구 실시간 위치 메뉴 제거: 친구 바텀시트 탭으로 이동)
-                // [개발자] 로그 전송 — 어드민 로그수집 대상 계정만 실제 전송(온디바이스 롤링 로그).
-                ListTile(
-                  contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                  minVerticalPadding: 20,
-                  onTap: () async {
-                    final user = Get.find<UserViewModel>().user;
-                    final uid = user.user_id;
-                    if (uid is! int) return;
-                    final isTarget = await RideLogRecorder.instance.isLogTarget(uid);
-                    if (!isTarget) {
-                      Get.snackbar('로그 전송', '로그 수집 대상 계정이 아닙니다.');
-                      return;
-                    }
-                    final ok = await RideLogRecorder.instance.uploadLatest(
-                        userId: uid, displayName: user.display_name ?? '');
-                    Get.snackbar('로그 전송', ok ? '전송 완료' : '전송 실패(로그 없음 또는 네트워크 오류)');
+                // [개발자] 로그 전송 — 어드민 로그수집 대상 계정에게만 노출(일반 유저 숨김).
+                // isLogTarget(서버 /debug/is-log-target/)로 판정해 대상이 아니면 항목 자체를 숨긴다.
+                FutureBuilder<bool>(
+                  future: _logTargetVisible(),
+                  builder: (context, snap) {
+                    if (snap.data != true) return const SizedBox.shrink();
+                    return ListTile(
+                      contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                      minVerticalPadding: 20,
+                      onTap: () async {
+                        final user = Get.find<UserViewModel>().user;
+                        final uid = user.user_id;
+                        if (uid is! int) return;
+                        final ok = await RideLogRecorder.instance.uploadLatest(
+                            userId: uid, displayName: user.display_name ?? '');
+                        Get.snackbar('로그 전송', ok ? '전송 완료' : '전송 실패(로그 없음 또는 네트워크 오류)');
+                      },
+                      title: Text(
+                        '로그 전송',
+                        style: SDSTextStyle.bold.copyWith(
+                            fontSize: 15, color: SDSColor.gray900),
+                      ),
+                      trailing: Image.asset(
+                        'assets/imgs/icons/icon_arrow_g.png',
+                        height: 24,
+                        width: 24,
+                      ),
+                    );
                   },
-                  title: Text(
-                    '로그 전송',
-                    style: SDSTextStyle.bold.copyWith(
-                        fontSize: 15, color: SDSColor.gray900),
-                  ),
-                  trailing: Image.asset(
-                    'assets/imgs/icons/icon_arrow_g.png',
-                    height: 24,
-                    width: 24,
-                  ),
                 ),
+                // [필드테스트] 자동 라이브온/백그라운드 기록 영구 로그 공유·초기화.
+                // 자동 라이브온을 어드민이 열어준 유저(테스터)에게만 노출. FieldLog.enabled=false면 완전 숨김.
+                if (FieldLog.enabled && AutoLiveOnService.to.available.value) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                    minVerticalPadding: 20,
+                    onTap: () async {
+                      final path = await FieldLog.buildCombined();
+                      if (path == null) {
+                        Get.snackbar('필드로그', '남은 로그가 없습니다.');
+                        return;
+                      }
+                      final box = context.findRenderObject() as RenderBox?;
+                      await Share.shareXFiles(
+                        [XFile(path)],
+                        text: '스노우라이브 자동 라이브온 필드테스트 로그',
+                        sharePositionOrigin: box != null
+                            ? box.localToGlobal(Offset.zero) & box.size
+                            : null,
+                      );
+                    },
+                    title: Text(
+                      '필드테스트 로그 공유',
+                      style: SDSTextStyle.bold
+                          .copyWith(fontSize: 15, color: SDSColor.gray900),
+                    ),
+                    trailing: Image.asset(
+                      'assets/imgs/icons/icon_arrow_g.png',
+                      height: 24,
+                      width: 24,
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                    minVerticalPadding: 20,
+                    onTap: () async {
+                      await FieldLog.clear();
+                      Get.snackbar('필드로그', '초기화 완료 — 새 테스트를 시작하세요.');
+                    },
+                    title: Text(
+                      '필드테스트 로그 초기화',
+                      style: SDSTextStyle.bold
+                          .copyWith(fontSize: 15, color: SDSColor.gray500),
+                    ),
+                  ),
+                ],
                 Divider(height: 50, color: SDSColor.gray100),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
@@ -463,6 +569,7 @@ class Setting_moreTabView extends StatelessWidget {
               ),
             )
           ],
+        ),
         ),
       ),
     );

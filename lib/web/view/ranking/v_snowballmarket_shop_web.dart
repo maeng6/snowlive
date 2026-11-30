@@ -23,8 +23,9 @@ class _SnowballMarketShopViewWebState extends State<SnowballMarketShopViewWeb> {
   final SnowballShopViewModelWeb vm = Get.find<SnowballShopViewModelWeb>();
   final ScrollController _scroll = ScrollController();
 
-  Color get _bg => widget.isPremium ? const Color(0xFF1D242E) : const Color(0xFF0C7519);
-  Color get _accent => widget.isPremium ? const Color(0xFF3D83ED) : const Color(0xFF86ED3D);
+  // 앱 일반/프리미엄 상점과 동일: 네이비 배경 + 파란 액센트(초록은 브랜드전용 모드에만).
+  Color get _bg => const Color(0xFF1D242E);
+  Color get _accent => const Color(0xFF3D83ED);
   String get _title => widget.isPremium ? '프리미엄 눈송이 상점' : '일반 눈송이 상점';
 
   @override

@@ -37,19 +37,6 @@ struct LiveOnLockScreenView: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
 
-                    // 눈송이 수(눈송이 진행 리조트에서만, snowballCount >= 0)
-                    if context.state.snowballCount >= 0 {
-                        HStack(spacing: 4) {
-                            Image("img_liveactivity_snowball")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 16, height: 16)
-                            Text("\(context.state.snowballCount)")
-                                .font(.system(size: 12, weight: .bold))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-
                     // 리조트명
                     HStack(spacing: 2) {
                         Image("img_liveactivity_pin")
@@ -117,8 +104,47 @@ struct LiveOnLockScreenView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 26)
+
+            // 눈송이 하단 2단(좌우) 표시: [황금 아이콘 갯수] | [하얀 아이콘 갯수]
+            if context.state.snowballCount >= 0 {
+                HStack(spacing: 0) {
+                    Spacer()
+                    snowballCell(image: "img_liveactivity_snowball_gold",
+                                 count: goldSnowballCount)
+                    Spacer()
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.25))
+                        .frame(width: 1, height: 18)
+                    Spacer()
+                    snowballCell(image: "img_liveactivity_snowball_white",
+                                 count: whiteSnowballCount)
+                    Spacer()
+                }
+                .padding(.horizontal, 26)
+            }
         }
         .padding(.vertical, 18)
+    }
+
+    // MARK: - 눈송이 집계
+    private var goldSnowballCount: Int {
+        max(0, context.state.goldSnowballCount)
+    }
+    private var whiteSnowballCount: Int {
+        // 하얀 = 전체 - 황금 (음수 방지)
+        max(0, context.state.snowballCount - goldSnowballCount)
+    }
+
+    // 눈송이 셀(아이콘 + 갯수, 가로 배치)
+    private func snowballCell(image: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+            Text("\(count)")
+                .font(.system(size: 18, weight: .bold))
+        }
     }
 
     // MARK: - Apple Watch Small View

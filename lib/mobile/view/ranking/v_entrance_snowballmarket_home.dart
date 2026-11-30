@@ -39,14 +39,19 @@ class _Entrance_snowballMarket_HomeState extends State<Entrance_snowballMarket_H
 
       bool isOpen = data['open'] ?? false;
       bool isToEveryone = data['to_everyone'] ?? false;
-      bool isBrandOnly = data['brand_only'] ?? false;
+      bool isBrandOnly = false; // brand_only 폐지 — 단일 UI(항상 일반 상점)
       List<dynamic> crewList = data['crew_list'] ?? [];
       bool isUserInCrewList = _userViewModel.user.crew_id != null && crewList.contains(_userViewModel.user.crew_id);
       List<dynamic> userList = data['user_list'] ?? [];
       bool isUserInUserList = userList.contains(_userViewModel.user.user_id);
-      String entranceImage = data['mainImage'] ?? '';
+      // 어드민 '앱 진입점 관리'의 홈 진입점 토글(기본 OFF). 켜야 홈에 배너가 뜬다.
+      bool epHomeOn = data['ep_home_on'] ?? false;
+      // 홈 진입점 전용 이미지(있으면 우선). 없으면 기존 mainImage 사용.
+      final epHomeImg = data['ep_home_img'];
+      final bool hasEpHomeImg = epHomeImg is String && epHomeImg.isNotEmpty;
+      String entranceImage = hasEpHomeImg ? epHomeImg : (data['mainImage'] ?? '');
 
-          if (isOpen == true && (isToEveryone || isUserInCrewList || isUserInUserList) && isBrandOnly == false) {
+          if (isOpen == true && epHomeOn && (isToEveryone || isUserInCrewList || isUserInUserList) && isBrandOnly == false) {
             return GestureDetector(
               onTap: () async {
                 _snowballShopViewModel.loadingEntrance = true;

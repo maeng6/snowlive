@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -67,7 +68,7 @@ class RideRoute3DView extends StatelessWidget {
     // 말미 저속 '꼬리' 트림(어드민 riding_browser·2D painter와 동일 규칙) — 리프트 접근/정차
     // 꼬리를 3D에서도 그리지 않도록 샘플 단계에서 잘라 넘긴다.
     return RideRoute25DView(
-        samples: _trimmedSamples(samples),
+        samples: _trimmedSamples(samples, slope),
         slope: slope,
         height: height,
         follow: follow,
@@ -88,31 +89,41 @@ class RideRoute3DView extends StatelessWidget {
   /// 라이딩 판정은 '앱 평활속도(spd)' 우선(≥8km/h). t기반 순간속도는 노이즈로 뻥튀기돼
   /// 느린 꼬리를 못 자르므로(예 5030) 폴백으로만. 둘 다 없으면 이동거리(≥6m).
   /// 데이터·점수 불변(렌더 전용). 2D painter·어드민과 동일 규칙.
-  static RideSamples _trimmedSamples(RideSamples s) {
+  static RideSamples _trimmedSamples(RideSamples s, RideSlope? slope) {
     final n = s.lat.length;
     if (n < 6 || s.lng.length != n) return s;
     final hasSpd = s.spd.length == n;
     final hasT = s.t.length == n;
     int last = n - 1;
     while (last >= 1) {
+      // '완전 정지'만 트림(2km/h). 바닥까지 느린 활강은 유지 → 폴리곤 끝까지 표시. 2.5D·어드민 동일.
+      const tailKmh = 2.0, tailM = 2.0;
       bool riding;
       if (hasSpd) {
-        riding = s.spd[last] >= 8.0;
+        riding = s.spd[last] >= tailKmh;
       } else {
         final d =
             _havM(s.lng[last - 1], s.lat[last - 1], s.lng[last], s.lat[last]);
         if (hasT) {
           final dts = (s.t[last] - s.t[last - 1]) / 1000.0;
-          riding = dts > 0 ? (d / dts) * 3.6 >= 8.0 : d >= 6.0;
+          riding = dts > 0 ? (d / dts) * 3.6 >= tailKmh : d >= tailM;
         } else {
-          riding = d >= 6.0;
+          riding = d >= tailM;
         }
       }
       if (riding) break;
       last--;
     }
     if (last < 4) return s; // 전체가 느린 기록 → 트림 안 함
-    final keep = last + 1;
+    int keep = last + 1;
+    // 역행 꼬리(바닥 드리프트·리프트접근=축 진행률 역행) 추가 컷. 둘 중 더 짧게.
+    final axis = slope?.axis;
+    if (axis != null && axis.length >= 2) {
+      final track = <List<double>>[for (int i = 0; i < n; i++) [s.lng[i], s.lat[i]]];
+      final keepRetreat = rideTailKeepLenByRetreat(track, axis);
+      if (keepRetreat < keep) keep = keepRetreat;
+    }
+    if (keep < 2) return s;
     List<T> cut<T>(List<T> a) => a.length >= keep ? a.sublist(0, keep) : a;
     return RideSamples(
       t: cut(s.t),

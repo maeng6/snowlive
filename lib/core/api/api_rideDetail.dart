@@ -28,4 +28,18 @@ class RideDetailAPI {
     }
     return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
   }
+
+  /// 선택한 다수 기록의 궤적 좌표(누적 궤적용). ids=ranking_id 목록.
+  Future<ApiResponse> fetchRideTracks(
+      {required int userId, required List<int> ids}) async {
+    final uri = Uri.parse('$baseUrl/ride-tracks/').replace(queryParameters: {
+      'user_id': userId.toString(),
+      'ids': ids.join(','),
+    });
+    final response = await http.get(uri);
+    if (response.statusCode == 200) {
+      return ApiResponse.success(json.decode(utf8.decode(response.bodyBytes)));
+    }
+    return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
+  }
 }

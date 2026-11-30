@@ -1,6 +1,5 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_nav_items.dart';
-import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/viewmodel/paid/vm_paidVisibility_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -65,8 +64,7 @@ class WebGnbSidebar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final item in kGnbSecondaryItems)
-                        if (item.routePrefix != WebRoutes.seasonPass ||
-                            PaidVisibilityControllerWeb.isVisible)
+                        if (gnbSecondaryVisible(item))
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             child: GnbNavRow(item: item),

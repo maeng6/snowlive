@@ -46,6 +46,20 @@ class SnowballAPI {
   }
 
   // -----------------------
+  // 함께 하는 브랜드(스폰서) 공개 목록
+  // GET /snowball-sponsors/  → { sponsor:[{name,logo_url,landing_url,badge_url}] }
+  // 로그인/게스트 무관. 웹 브랜드 섹션용.
+  // -----------------------
+  Future<ApiResponse> fetchSnowballSponsors() async {
+    final r = await http.get(
+      Uri.parse('$baseUrl/snowball-sponsors/'),
+      headers: _headers,
+    );
+    final data = _decodeBody(r);
+    return (r.statusCode == 200) ? ApiResponse.success(data) : ApiResponse.error(data);
+  }
+
+  // -----------------------
   // 상점 목록 (GET 방식 + Pagination)
   // GET /snowball-shop/?user_id=2715&event_date=1&is_tier_only=false&is_for_mission=false
   // resp: { summary:[...], items:{count,next,previous,results:[]}, brand_items:[...] }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
 import 'package:flutter/material.dart';
 
 /// 슬로프 폴리곤 경계 + 궤적을 진행방향(위→아래)으로 그리는 페인터.
@@ -32,8 +33,10 @@ class RideTrackPainter extends CustomPainter {
 
   // 궤적 렌더 규칙(어드민 riding_browser.html와 동일 유지).
   static const double _gapM = 70.0; // 점선 임계 직선거리(m)
-  static const double _tailKmh = 8.0; // 말미 트림: 라이딩 판정 속도
-  static const double _tailM = 6.0; // 말미 트림: t 없을 때 이동거리(m)
+  // 말미 트림은 '완전 정지(리프트대기·정차)'만 잘라낸다. 바닥까지 느리게 활강하는
+  // 구간은 유지해 폴리곤 끝까지 궤적이 닿게 한다(8→2km/h 완화). 2.5D·3D·어드민 동일.
+  static const double _tailKmh = 2.0; // 말미 트림: 정지 판정 속도(이 미만 꼬리만 절단)
+  static const double _tailM = 2.0; // 말미 트림: t 없을 때 이동거리(m)
 
   /// 두 경위도점([lng,lat]) 사이 직선거리(m, haversine).
   static double _havM(List<double> a, List<double> b) {
@@ -84,10 +87,13 @@ class RideTrackPainter extends CustomPainter {
     final slope = detail.slope;
     final ring = slope?.area ?? const <List<double>>[];
     final axis = slope?.axis ?? const <List<double>>[];
-    // 말미 저속 '꼬리' 트림(렌더 전용, 어드민 riding_browser와 동일 규칙).
-    // 리프트 접근/정차 등 비라이딩 끝 구간을 잘라낸다. 데이터·거리·점수는 불변.
+    // 말미 꼬리 트림(렌더 전용, 어드민 riding_browser와 동일 규칙). 데이터·거리·점수 불변.
+    // ① 역행 꼬리(바닥 드리프트·리프트접근=축 진행률 역행) 컷 → 바닥까지는 유지, 되돌아가는 건 컷.
+    // ② 완전 정지(<2km/h) 꼬리 컷. 둘 중 더 짧게(min).
     final fullTrack = detail.track;
-    final keep = _keepLen(fullTrack, detail.samples?.t, detail.samples?.spd);
+    final keepStop = _keepLen(fullTrack, detail.samples?.t, detail.samples?.spd);
+    final keepRetreat = rideTailKeepLenByRetreat(fullTrack, axis);
+    final keep = math.min(keepStop, keepRetreat);
     final track =
         keep < fullTrack.length ? fullTrack.sublist(0, keep) : fullTrack;
     if (track.isEmpty && ring.isEmpty) return;

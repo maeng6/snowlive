@@ -44,17 +44,21 @@ class _Entrance_snowballMarket_brandonly_HomeState extends State<Entrance_snowba
           // to_everyone 필드가 true인지 확인
           bool isToEveryone = data?['to_everyone'] ?? false;
 
-          // brand_only 필드가 true인지 확인
-          bool isBrandOnly = data?['brand_only'] ?? false;
+          // brand_only 폐지 — 단일 UI. 이 브랜드전용 진입점은 항상 비활성(아래 게이트에서 false).
+          bool isBrandOnly = false;
 
           // crew_list 필드가 리스트인지 확인하고, 유저의 크루가 리스트에 포함되어 있는지 확인
           List<dynamic> crewList = data?['crew_list'] ?? [];
           bool isUserInCrewList = _userViewModel.user.crew_id != null && crewList.contains(_userViewModel.user.crew_id);
           List<dynamic> userList = data?['user_list'] ?? [];
           bool isUserInUserList = userList.contains(_userViewModel.user.user_id);
-          String entranceImage = data?['mainImage_brand'] ?? '';
+          // 어드민 '앱 진입점 관리'의 홈 진입점 토글(기본 OFF). 브랜드 전용 홈 배너도 동일하게 제어.
+          bool epHomeOn = data?['ep_home_on'] ?? false;
+          final epHomeImg = data?['ep_home_img'];
+          final bool hasEpHomeImg = epHomeImg is String && epHomeImg.isNotEmpty;
+          String entranceImage = hasEpHomeImg ? epHomeImg : (data?['mainImage_brand'] ?? '');
 
-          if (isOpen == true && (isToEveryone || isUserInCrewList || isUserInUserList) && isBrandOnly == true) {
+          if (isOpen == true && epHomeOn && (isToEveryone || isUserInCrewList || isUserInUserList) && isBrandOnly == true) {
             return GestureDetector(
               onTap: () async {
                 _snowballShopViewModel.loadingEntrance = true;

@@ -1138,7 +1138,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
             Expanded(
               child: Column(
                 children: [
-                  (card.topSpeed ?? 0) == 0
+                  (card.avgSpeed ?? 0) == 0
                       ? Text(
                           '-',
                           style: SDSTextStyle.extraBold.copyWith(
@@ -1152,7 +1152,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              (card.topSpeed ?? 0).toStringAsFixed(0),
+                              (card.avgSpeed ?? 0).toStringAsFixed(1),
                               style: SDSTextStyle.extraBold.copyWith(
                                 fontSize: 22,
                                 color: Colors.white,
@@ -1170,7 +1170,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                         ),
                   const SizedBox(height: 2),
                   Text(
-                    '최고 속도',
+                    '평균 속도',
                     style: SDSTextStyle.regular.copyWith(
                       fontSize: 12,
                       color: Colors.white.withOpacity(0.7),
@@ -1508,13 +1508,13 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          (card.topSpeed ?? 0) == 0 ? '-' : (card.topSpeed ?? 0).toStringAsFixed(0),
+                          (card.avgSpeed ?? 0) == 0 ? '-' : (card.avgSpeed ?? 0).toStringAsFixed(1),
                           style: SDSTextStyle.extraBold.copyWith(
                             fontSize: 9,
                             color: Colors.white,
                           ),
                         ),
-                        if ((card.topSpeed ?? 0) != 0)
+                        if ((card.avgSpeed ?? 0) != 0)
                           Padding(
                             padding: const EdgeInsets.only(left: 1, top: 3),
                             child: Text(
@@ -1528,7 +1528,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                       ],
                     ),
                     Text(
-                      '최고속도',
+                      '평균속도',
                       style: SDSTextStyle.regular.copyWith(
                         fontSize: 5,
                         color: Colors.white.withValues(alpha: 0.7),

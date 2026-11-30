@@ -11,6 +11,7 @@ import 'package:com.snowlive/web/util/social_oauth_popup.dart';
 import 'package:com.snowlive/web/util/web_page_title.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/viewmodel/paid/vm_paidVisibility_web.dart';
+import 'package:com.snowlive/web/viewmodel/ranking/vm_snowball_gate_web.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_current_route_web.dart';
 import 'package:com.snowlive/web/widget/w_top_loading_bar_web.dart';
 import 'package:com.snowlive/web/widget/gnb/w_web_shell.dart';
@@ -82,6 +83,8 @@ void main() async {
   Get.put(AuthCheckViewModelWeb(), permanent: true);
   // 유료기능 진입점 노출 여부(어드민 출시 토글 OR 테스트대상) — GNB·친구 화면이 구독.
   Get.put(PaidVisibilityControllerWeb(), permanent: true);
+  // 눈송이 상점 공개 게이트(open + 전체/크루/유저). GNB '눈송이 상점' 메뉴 노출 판정용.
+  Get.put(SnowballGateWeb(), permanent: true);
 
   runApp(const SnowliveWebApp());
 }

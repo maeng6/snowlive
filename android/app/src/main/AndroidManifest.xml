@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- 배터리 최적화 제외 요청 권한 (백그라운드 위치 서비스 안정적 실행) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 자동 라이브온(지오펜스): 재부팅 후 지오펜스 재등록용 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 카카오톡/네이버앱 설치 확인(Android 11+ 패키지 가시성) -->
     <queries>
@@ -76,9 +78,11 @@
                 android:name="io.flutter.embedding.android.NormalTheme"
                 android:resource="@style/NormalTheme" />
 
-            <!-- 앱 실행(MAIN/LAUNCHER) 필터는 아래 activity-alias(DefaultAlias)로 이동.
-                 → 대체 아이콘 전환을 위해 '런처 역할'을 alias에 두고, 변형별 alias를
-                 enable/disable로 교체한다. (MainActivity 자체는 항상 enabled=target) -->
+            <!-- 앱 실행(MAIN/LAUNCHER) -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
 
             <!-- Flutter 푸시 알림 클릭 인텐트 필터 -->
             <intent-filter>
@@ -95,49 +99,6 @@
             </intent-filter>
         </activity>
 
-        <!-- ── 대체 런처 아이콘(activity-alias) ──
-             홈화면 아이콘은 '빌드에 미리 번들된' 아이콘 중에서만 전환 가능.
-             DefaultAlias(기본)만 enabled=true로 시작하고, 변형(Xmas/Opening)은
-             enabled=false. 서버(check-wb)의 app_icon_variant → MainActivity의
-             'app_icon' 채널이 선택 alias만 enable, 나머지 disable(항상 1개만 켜짐).
-             변형 아이콘(@mipmap/launcher_icon_xmas 등)은 현재 플레이스홀더이며
-             디자이너 아트로 교체 예정. -->
-        <activity-alias
-            android:name=".DefaultAlias"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/launcher_icon"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".XmasAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/launcher_icon_xmas"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".NewyearAlias"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/launcher_icon_newyear"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
         <!-- 알림 관련 메타 데이터 -->
         <meta-data
             android:name="flutterEmbedding"
@@ -151,17 +112,29 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.AppCompat.Light.NoActionBar"/>
 
-        <!-- 포어그라운드 서비스 설정 -->
-        <service
-            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
-            android:permission="android.permission.BIND_JOB_SERVICE"
-            android:foregroundServiceType="location" />
-
         <!-- 라이브 액티비티 서비스 (라이브온 상태 알림 표시) -->
         <service
             android:name=".LiveActivityService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- 자동 라이브온(지오펜스) — ENTER 수신 리시버 + 처리 포그라운드 서비스 + 부팅 재등록 -->
+        <receiver
+            android:name=".GeofenceBroadcastReceiver"
+            android:exported="false" />
+        <service
+            android:name=".GeofenceForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+        <receiver
+            android:name=".GeofenceBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <!-- 알림 채널 설정 (포어그라운드 서비스용) -->
         <meta-data

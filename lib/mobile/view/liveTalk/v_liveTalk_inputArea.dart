@@ -727,7 +727,7 @@ class LiveTalkPreviewLayer extends StatelessWidget {
             Expanded(
               child: Column(
                 children: [
-                  (card.topSpeed ?? 0) == 0
+                  (card.avgSpeed ?? 0) == 0
                       ? Text('-', style: SDSTextStyle.extraBold.copyWith(fontSize: 5, color: Colors.white))
                       : Row(
                           mainAxisSize: MainAxisSize.min,
@@ -735,13 +735,13 @@ class LiveTalkPreviewLayer extends StatelessWidget {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              (card.topSpeed ?? 0).toStringAsFixed(0),
+                              (card.avgSpeed ?? 0).toStringAsFixed(1),
                               style: SDSTextStyle.extraBold.copyWith(fontSize: 5, color: Colors.white),
                             ),
                             Text('km/h', style: SDSTextStyle.regular.copyWith(fontSize: 3, color: Colors.white)),
                           ],
                         ),
-                  Text('최고 속도', style: SDSTextStyle.regular.copyWith(fontSize: 3, color: Colors.white.withOpacity(0.7))),
+                  Text('평균 속도', style: SDSTextStyle.regular.copyWith(fontSize: 3, color: Colors.white.withOpacity(0.7))),
                 ],
               ),
             ),

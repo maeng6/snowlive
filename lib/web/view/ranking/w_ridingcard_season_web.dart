@@ -164,10 +164,10 @@ class RidingCardSeasonWeb extends StatelessWidget {
             ),
             Expanded(
               child: _SeasonStat(
-                value: card.topSpeed,
-                digits: 0,
+                value: card.avgSpeed,
+                digits: 1,
                 unit: 'km/h',
-                label: '최고 속도',
+                label: '평균 속도',
                 scale: _s,
               ),
             ),

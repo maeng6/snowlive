@@ -11,6 +11,7 @@ class LiveOffSummaryModel {
   late String mostRiddenSlope;
   late int mostRiddenCount;
   late double topSpeed;
+  late double avgSpeed; // 평균 활강속도(km/h) — 카드 표시용(최고속도 대체)
   late double totalDistance;
   late double avgSlope;
   late String riderTitle;
@@ -28,6 +29,7 @@ class LiveOffSummaryModel {
     this.mostRiddenSlope = '',
     this.mostRiddenCount = 0,
     this.topSpeed = 0,
+    this.avgSpeed = 0,
     this.totalDistance = 0,
     this.avgSlope = 0,
     this.riderTitle = '',
@@ -57,6 +59,7 @@ class LiveOffSummaryModel {
     mostRiddenSlope = json['most_ridden_slope'] ?? '';
     mostRiddenCount = json['most_ridden_count'] ?? 0;
     topSpeed = (json['top_speed'] ?? 0).toDouble();
+    avgSpeed = (json['avg_speed'] ?? 0).toDouble();
     totalDistance = (json['total_distance'] ?? 0).toDouble();
     avgSlope = (json['avg_slope'] ?? 0).toDouble();
     riderTitle = json['rider_title'] ?? '';
@@ -76,6 +79,7 @@ class LiveOffSummaryModel {
       'most_ridden_slope': mostRiddenSlope,
       'most_ridden_count': mostRiddenCount,
       'top_speed': topSpeed,
+      'avg_speed': avgSpeed,
       'total_distance': totalDistance,
       'avg_slope': avgSlope,
       'rider_title': riderTitle,

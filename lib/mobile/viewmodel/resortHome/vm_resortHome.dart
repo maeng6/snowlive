@@ -73,7 +73,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   RxDouble _initialHeightFriend = 0.0.obs;
   RxMap _resort_info = {}.obs;
   RxMap _weatherInfo = {}.obs;
-  RxList<Map<String, dynamic>> _slope_info = <Map<String, dynamic>>[].obs;
   RxList<Map<String, dynamic>> _snowball_info = <Map<String, dynamic>>[].obs;
   RxList<FriendListModel> _bestFriendList = <FriendListModel>[].obs;
   RxBool _isSnackbarShown = false.obs;
@@ -180,6 +179,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   // 🟦 눈송이 수집: 한 세션 안에서 '같은 좌표(snowball_id)' 1회만. 세트 순환으로 새 좌표(다른 id)가
   // 활성화되면 그건 또 수집 가능. 같은 좌표 왕복은 1개.
   final Set<int> _collectedSnowballIds = <int>{};
+  // 황금 눈송이(set_num>=91) 전용 집합 — 라이브액티비티 하얀/황금 2단 표시용.
+  final Set<int> _collectedGoldSnowballIds = <int>{};
   String? _snowballSessionKey;   // = liveOn 시작시각 ms (세션 식별, 서버 dedup 키)
   String? _deviceId;             // 현재 로그인 기기 식별(눈송이 교차기기 중복수집 방지)
 
@@ -201,7 +202,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Map get weatherInfo => _weatherInfo;
   bool get isSnackbarShown => _isSnackbarShown.value;
   bool get isWeatherInfoExpanded => _isWeatherInfoExpanded.value;
-  List<Map<String, dynamic>> get slope_info => _slope_info;
   List<Map<String, dynamic>> get snowball_info => _snowball_info;
   List<FriendListModel> get bestFriendList => _bestFriendList;
   List<TreasureRecord> get treasureRecordList => _treasureRecordList;
@@ -244,6 +244,19 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       return;
     }
 
+    // 🟦 iOS Live Activity push 토큰(네이티브→Dart) 수신 → 백엔드 등록.
+    //    완전종료 자동라이브온에서 LA를 '띄우려면'(push-to-start) 이 토큰이 서버에 있어야 한다.
+    if (Platform.isIOS) {
+      LiveActivityService.onPushToStartToken = (t) {
+        RankingAPI().laRegisterToken({'user_id': userId, 'pts_token': t});
+      };
+      LiveActivityService.onUpdateToken = (actId, t) {
+        RankingAPI().laRegisterToken(
+            {'user_id': userId, 'update_token': t, 'activity_id': actId});
+      };
+      LiveActivityService.ensureTokenListener();
+    }
+
     // 독립적인 작업들 병렬 처리 (약 60% 시간 단축)
     // 에러가 발생해도 다른 작업은 계속 진행
     await Future.wait([
@@ -284,6 +297,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       // 🔥 백그라운드에서 지연된 Live Activity 시작
       _startPendingLiveActivity();
+
+      // 🔄 포그라운드 복귀 시 라이브 상태 재조정.
+      //    자동 라이브온(지오펜스)은 UI 루프 밖에서 켜질 수 있어, 서버는 라이브인데
+      //    로컬 within_boundary/스트림이 안 맞을 수 있다 → 여기서 UI와 일치시킨다.
+      _reconcileLiveStateOnResume();
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _isAppInForeground = false;
       print('📱 앱 상태: 백그라운드');
@@ -292,6 +310,44 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && _isWaitingForBatteryOptimization) {
       _isWaitingForBatteryOptimization = false;
       _checkBatteryOptimizationAndStartLive();
+    }
+  }
+
+  /// 포그라운드 복귀 시 라이브 상태 재조정.
+  ///
+  /// 문제: iOS 자동 라이브온(지오펜스)은 앱이 백그라운드(생존)일 때 `startLiveLocationService`로
+  /// 서버를 라이브(within_boundary=true)로 만들지만, 로컬 `_userViewModel.user.within_boundary`를
+  /// 갱신하지 않는다. 홈 UI는 이 로컬 값으로 라이브 표시를 판정하므로 앱을 켜도 "라이브 중"이
+  /// 안 뜬다. 또 백그라운드에서 위치 스트림이 끊겼으면 UI가 그 세션을 종료할 수도 없다.
+  ///
+  /// 해결: resume마다 서버 기준으로 로컬 유저모델을 최신화한다(= UI가 자동 라이브온 반영).
+  /// 서버는 라이브인데 이 VM이 추적 중이 아니면(스트림 비활성) 포그라운드 라이브 루프를
+  /// 조용히 이어받아, 화면도 켜지고 수동 종료로도 끌 수 있게 한다.
+  bool _reconcilingLive = false;
+  Future<void> _reconcileLiveStateOnResume() async {
+    if (_reconcilingLive) return;
+    _reconcilingLive = true;
+    try {
+      final userId = _userViewModel.user.user_id;
+      if (userId == null) return;
+
+      // 1) 서버 기준 라이브 상태를 로컬에 최신화 → UI(within_boundary 기반) 즉시 반영.
+      await _userViewModel.updateUserModel_api(userId);
+      final serverLive = _userViewModel.user.within_boundary == true;
+      if (!serverLive) return;
+
+      // 2) 서버는 라이브인데 이 VM이 위치추적을 안 하고 있으면(백그라운드 자동 라이브온이
+      //    UI 루프 밖에서 시작됨) 포그라운드 루프를 조용히 이어받는다.
+      //    (iOS 전용: Android의 bg 헤드리스 기록기는 AutoLiveOnService가 owner='bg'로 인계)
+      if (Platform.isIOS && !isPositionStreamActive && !_isLiveOffInProgress) {
+        print('🔄 [resume 재조정] 서버 live & 스트림 비활성 → UI 라이브 루프 인계');
+        await startLiveLocationService(user_id: userId, isRestart: true);
+        await _userViewModel.updateUserModel_api(userId);
+      }
+    } catch (e) {
+      print('❌ [resume 재조정] 오류: $e');
+    } finally {
+      _reconcilingLive = false;
     }
   }
 
@@ -318,7 +374,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         resortName: data['resortName'] as String,
         liveFriendCount: data['liveFriendCount'] as int,
         snowballCount: _snowballCountForLA(),
+        goldSnowballCount: _goldSnowballCountForLA(),
       );
+      await AutoRideOwnership.setLiveActivityId(_liveActivityId);
       print('📱 [LA] 지연된 Live Activity 시작 완료: $_liveActivityId');
     } catch (e) {
       print('❌ [LA] 지연된 Live Activity 시작 실패: $e');
@@ -436,10 +494,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 라이브 다시 시작 (liveOff → startLiveLocationService)
       await restoreLiveOn(userId);
     } else {
-      // 종료하기 선택 → liveOff 호출
+      // 종료하기 선택 → liveOff 호출(사용자가 직접 종료 → 자동 재점화 억제)
       CustomFullScreenDialog.showDialog();
       try {
-        await liveOff({"user_id": userId}, userId);
+        await liveOff({"user_id": userId}, userId, manualByUser: true);
         await _userViewModel.updateUserModel_api(userId);
         print('✅ [복구] 라이브 종료 완료');
       } catch (e) {
@@ -494,6 +552,34 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     'poly_config_error',
   };
 
+  /// 서버 로그로 남길 가치가 없는 '노이즈' 에러인지 판정(앱 버그 아님).
+  ///  ① 위치 권한/정확도 상태 — showSettingsPopup으로 별도 안내(사용자 설정 문제)
+  ///  ② 일시적 네트워크/GPS 오류 — 타임아웃·소켓·주소할당실패·연결끊김·LOCATION_ERROR.
+  ///     commit-ride는 재시도+오프라인 큐로, 영역데이터는 다음 틱에 자동 복구되므로
+  ///     매번 올리면 어드민 로그만 더럽힌다.
+  bool _isNoiseError(String? error) {
+    if (error == null) return false;
+    final e = error.toLowerCase();
+    // ① 권한/정확도 상태
+    if (e.contains('whileinuse') ||
+        e.contains('not always') ||
+        e.contains('permission') ||       // denied / permanently denied 포함
+        e.contains('location services are disabled') ||
+        e.contains('accuracy is reduced') ||
+        e.contains('not precise')) {
+      return true;
+    }
+    // ② 일시적 네트워크/GPS 오류(자동 복구됨)
+    return e.contains('timeoutexception') ||
+        e.contains('socketexception') ||
+        e.contains("can't assign requested address") ||
+        e.contains('operation timed out') ||
+        e.contains('connection closed') ||
+        e.contains('clientexception') ||
+        e.contains('location_error') ||   // bg geolocation 일시 GPS 불가
+        e.contains('future not completed');
+  }
+
   /// 서버로 라이브온 로그 전송 (버퍼에 추가 후 1분마다 일괄 전송)
   void _sendLiveLog({
     required int userId,
@@ -510,6 +596,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 중요 로그는 _isLoggingOn 상태와 관계없이 항상 기록
     final isCritical = _criticalLogTypes.contains(requestType);
     if (!isCritical && !_isLoggingOn) return;
+
+    // 🔇 노이즈 차단: 위치 '권한/정확도' 상태(whileInUse·권한거부·위치서비스 꺼짐·정확도 낮음)는
+    //    앱 버그가 아니라 사용자 설정 안내 대상이다(팝업으로 별도 안내). GPS 로그(Error_log)
+    //    적재도, 기기 로그 업로드(RideDebugLog)도 하지 않아 어드민 로그를 깨끗하게 유지한다.
+    if ((requestType.contains('error') || requestType.contains('fail')) &&
+        _isNoiseError(error)) {
+      print('🔇 노이즈 로그 생략(권한/일시 네트워크·GPS): $requestType / $error');
+      return;
+    }
 
     final coordinates = (lat != null && lon != null)
         ? 'POINT($lon $lat)'
@@ -828,13 +923,21 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       lastRideAt: rideAt,
       liveFriendCount: liveFriends,
       snowballCount: _snowballCountForLA(),
+      goldSnowballCount: _goldSnowballCountForLA(),
     );
   }
 
-  /// 라이브액티비티용 눈송이 수. 눈송이 리조트가 아니면 -1(표시 안함).
+  /// 라이브액티비티용 눈송이 수(전체). 눈송이 리조트가 아니면 -1(표시 안함).
   int _snowballCountForLA() {
     final isSnowballResort = _resort_info.value['snowball'] == true;
     return isSnowballResort ? _collectedSnowballIds.length : -1;
+  }
+
+  /// 라이브액티비티용 황금 눈송이 수(set_num>=91). 눈송이 리조트가 아니면 -1.
+  /// 하얀 눈송이 수 = 전체 - 황금 (위젯에서 계산).
+  int _goldSnowballCountForLA() {
+    final isSnowballResort = _resort_info.value['snowball'] == true;
+    return isSnowballResort ? _collectedGoldSnowballIds.length : -1;
   }
 
   Future<void> _endLiveActivity(String reason) async {
@@ -846,12 +949,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // Android: activityId 없어도 서비스 종료 시도 (항상 종료)
       if (_liveActivityId != null || Platform.isAndroid) {
         await LiveActivityService.end(activityId: _liveActivityId ?? 'android_live_activity');
-        print('✅ [LA] end completed ($reason)');
-        _liveActivityId = null;
-        _liveOnStartedAt = null;
-      } else {
-        print('⚠️ [LA] end skipped (no id)');
       }
+      // iOS: 자동 라이브온/푸시(push-to-start)로 시작돼 _liveActivityId를 앱이 모르는
+      //      Live Activity가 남아있을 수 있다(수동 라이브오프 후에도 다이나믹아일랜드 잔류).
+      //      → 라이브오프 시 기기에 떠 있는 모든 LA를 즉시 종료(Activity.activities 전수).
+      if (Platform.isIOS) {
+        await LiveActivityService.endAll();
+      }
+      _liveActivityId = null;
+      _liveOnStartedAt = null;
+      await AutoRideOwnership.setLiveActivityId(null); // bg 공유 id 비움
+      print('✅ [LA] end completed ($reason)');
     } catch (e) {
       print('❌ [LA] end error ($reason): $e');
     }
@@ -1100,6 +1208,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         }
 
         _lastStreamAltitude = null; // position stream 시작 시 초기화
+        // 🛡️ 고아 스트림 방지(근본 수정): 기존 위치 스트림이 남아 있으면 재할당 전에 반드시 취소한다.
+        //    취소 없이 _positionStreamSubscription에 새 스트림을 덮어쓰면, 이전 geolocator
+        //    CLLocationManager가 핸들을 잃은 채 백그라운드에서 계속 돌아간다(라이브오프의 단일
+        //    cancel로는 못 끔). → 앱 완전 종료 전까지 백그라운드 위치 표시(파란 화살표)가 잔류.
+        //    자동 라이브온+재조정/재진입 등으로 start가 2회 불릴 수 있으므로 항상 선취소.
+        await _positionStreamSubscription?.cancel();
+        _positionStreamSubscription = null;
         _positionStreamSubscription = Geolocator.getPositionStream(
           locationSettings: locationSettings,
         ).listen(
@@ -1222,6 +1337,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                       // 세션 내 같은 좌표(snowball_id) 1회만. (세트 순환으로 다른 좌표가 뜨면 그건 또 가능)
                       if (snowballId != null && !_collectedSnowballIds.contains(snowballId)) {
                         _collectedSnowballIds.add(snowballId); // 중복 호출 방지(먼저 선점)
+                        if (isGoldenSnowball) _collectedGoldSnowballIds.add(snowballId);
                         futures.add(() async {
                           try {
                             final response = await SnowballAPI().createSnowballRecord({
@@ -1237,11 +1353,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                               _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                             } else {
                               print('포그라운드 눈송이 기록 실패: ${response.error}');
-                              _collectedSnowballIds.remove(snowballId); // 실패 시 재시도 허용
+                              _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId); // 실패 시 재시도 허용
                             }
                           } catch (e) {
                             print('포그라운드 눈송이 오류: $e');
-                            _collectedSnowballIds.remove(snowballId);
+                            _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                           }
                         }());
                       }
@@ -1576,6 +1692,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 // 세션 내 같은 좌표(snowball_id) 1회만.
                 if (snowballId != null && !_collectedSnowballIds.contains(snowballId)) {
                   _collectedSnowballIds.add(snowballId);
+                  if (isGoldenSnowball) _collectedGoldSnowballIds.add(snowballId);
                   futures.add(() async {
                     try {
                       final response = await SnowballAPI().createSnowballRecord({
@@ -1591,11 +1708,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                         _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                       } else {
                         print('백그라운드 눈송이 기록 실패: ${response.error}');
-                        _collectedSnowballIds.remove(snowballId);
+                        _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                       }
                     } catch (e) {
                       print('백그라운드 눈송이 오류: $e');
-                      _collectedSnowballIds.remove(snowballId);
+                      _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                     }
                   }());
                 }
@@ -1700,6 +1817,25 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> stopBackgroundLocationService() async {
     await bg.BackgroundGeolocation.stop();
     bg.BackgroundGeolocation.removeListeners();
+    // iOS: 라이브 추적 config의 showsBackgroundLocationIndicator=true가 bg_geo 싱글톤에
+    //      잔존하면, 라이브오프 후 자동 라이브온 지오펜스 감시(저전력)가 백그라운드 위치를
+    //      쓸 때도 파란 화살표가 뜬다. 라이브 종료 시 표시 플래그를 꺼둔다.
+    if (Platform.isIOS) {
+      try {
+        await bg.BackgroundGeolocation.setConfig(bg.Config(
+          showsBackgroundLocationIndicator: false,
+          geofenceModeHighAccuracy: false,
+        ));
+      } catch (_) {}
+    }
+    // 🔴 iOS 자동 라이브온 지오펜스 재무장: 위 stop()이 지오펜스 감시를, removeListeners()가
+    //    onGeofence 콜백을 날렸다. 재무장하지 않으면 라이브를 한 번 끈 뒤로 자동 라이브온이
+    //    영영 안 뜬다(완전먹통의 핵심 원인). enabled일 때만 다시 세운다.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        await AutoLiveOnService.to.reArmGeofencesAfterLiveStop();
+      }
+    } catch (_) {}
     print('stopBackgroundLocationService 완료');
   }
 
@@ -1778,8 +1914,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   /// 영역 데이터가 비어있으면 재로드 (메모리 압박 대응)
   /// 반환값: true = 데이터 정상, false = 재로드 실패
   Future<bool> _reloadAreaDataIfNeeded(int userId, double lat, double lon) async {
-    // 데이터가 있으면 바로 통과
-    if (_slope_info.isNotEmpty) return true;
+    // 폴리곤 슬로프가 로드되어 있으면 바로 통과
+    if ((_polygonRiding?.slopeCount ?? 0) > 0) return true;
 
     // 이미 재로드 중이면 스킵
     if (_isReloadingAreaData) {
@@ -1806,19 +1942,22 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }).timeout(_apiTimeout);
 
       if (response.success) {
-        _slope_info.value = List<Map<String, dynamic>>.from(response.data['slope_info']);
-        _snowball_info.value = List<Map<String, dynamic>>.from(response.data['snowball_info']);
+        final rawSnowball = response.data['snowball_info'];
+        _snowball_info.value = (rawSnowball is List)
+            ? List<Map<String, dynamic>>.from(rawSnowball)
+            : <Map<String, dynamic>>[];
 
         // 🟦 폴리곤 라이딩 재초기화 (영역 데이터 재로드 시)
         _configurePolygonRiding(userId, response.data);
 
-        print('✅ [AreaData] 재로드 성공: slope=${_slope_info.length}');
+        final slopeCount = _polygonRiding?.slopeCount ?? 0;
+        print('✅ [AreaData] 재로드 성공: slope=$slopeCount');
         _sendLiveLog(
           userId: userId,
           requestType: 'area_data_reloaded',
           lat: lat,
           lon: lon,
-          error: 'slope: ${_slope_info.length}',
+          error: 'slope: $slopeCount',
         );
         return true;
       } else {
@@ -2047,13 +2186,24 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<void> liveOff(Map<String, dynamic> body, user_id, {bool showSummary = true}) async {
+  Future<void> liveOff(Map<String, dynamic> body, user_id, {bool showSummary = true, bool manualByUser = false}) async {
     // 🔥 중복 실행 방지
     if (_isLiveOffInProgress) {
       print('⚠️ liveOff 이미 진행 중, 중복 호출 무시');
       return;
     }
     _isLiveOffInProgress = true;
+
+    // 🟣 사용자가 '직접' 라이브를 끈 경우: 자동 라이브온이 현재 스키장을 벗어났다
+    //    재진입하기 전까지 자동 재점화되지 않도록 억제한다(경계 근처 GPS 깜빡임/재등록 ENTER 방어).
+    //    경계 이탈 자동오프(manualByUser=false)에는 적용하지 않는다.
+    if (manualByUser) {
+      try {
+        if (Get.isRegistered<AutoLiveOnService>()) {
+          await AutoLiveOnService.to.suppressAfterManualOff();
+        }
+      } catch (_) {}
+    }
 
     // 🟦 폴리곤 라이딩: 라이브오프 시 남은 세션 정산 → commit-ride 전송
     try {
@@ -2092,7 +2242,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _sessionRideCount = 0;
         _lastSlopeName = '';
         _lastRideAt = null;
-        _collectedSnowballIds.clear();
+        _collectedSnowballIds.clear(); _collectedGoldSnowballIds.clear();
         _snowballSessionKey = null;
         _previousValidPosition = null;
         _outOfBoundaryCount = 0;
@@ -2151,6 +2301,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     } finally {
       // 🔥 liveOff 완료 후 플래그 리셋 (성공/실패 모두)
       _isLiveOffInProgress = false;
+      // 🔼 세션 종료 시 error_log 버퍼를 마지막으로 1회 flush.
+      //    (세션 기록 자체는 commit-ride payload로 완전하지만, '커밋 유실 세션' 백필 안전망의
+      //     마지막 최대 60초 raw 손실을 막아 안전망을 완결한다. 네트워크 실패해도 버퍼는 보존됨.)
+      try { await _flushLogBuffer(); } catch (_) {}
       // [임시] 사용자 종료(showSummary=true)일 때만 로그 파일 마감 + 공유 안내.
       // 내부 재시작/백그라운드 자동종료(showSummary=false)는 세션 유지.
       if (showSummary) {
@@ -2184,10 +2338,23 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       isLoading(true);
       final ApiResponse response = await RankingAPI().check_wb(body);
       if (response.success) {
-        final resortInfo = response.data['resort_info'] as Map<String, dynamic>;
+        // 🛡️ 서버는 경계(폴리곤/반경) 밖이면 success=true(HTTP200)라도 resort_info를
+        //    비워서 내려준다. 과거엔 이걸 as-cast 하다 'Null is not a subtype of Map'
+        //    예외가 터져 catch로 빠지고, 모든 걸 '불가 지역'으로 뭉뚱그렸다(진짜 파싱
+        //    에러까지 함께 삼킴). 이제 명시적으로 '경계 밖'으로 깔끔히 반환한다.
+        final rawResort = response.data['resort_info'];
+        if (rawResort is! Map) {
+          await stopForegroundLocationService();
+          CustomFullScreenDialog.cancelDialog();
+          print('ℹ️ [liveOn] resort_info 없음 → 경계 밖(서비스 불가 지역)으로 처리');
+          return ApiResponse.error('not_in_resort');
+        }
+        final resortInfo = Map<String, dynamic>.from(rawResort);
         _resort_info.value   = resortInfo;
-        _slope_info.value    = List<Map<String, dynamic>>.from(response.data['slope_info']);
-        _snowball_info.value = List<Map<String, dynamic>>.from(response.data['snowball_info']);
+        final rawSnowball = response.data['snowball_info'];
+        _snowball_info.value = (rawSnowball is List)
+            ? List<Map<String, dynamic>>.from(rawSnowball)
+            : <Map<String, dynamic>>[];
 
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
@@ -2206,7 +2373,19 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _previousValidPosition = null; // GPS 보간용 이전 위치 초기화
         // 🟦 눈송이 세션키/수집집합 초기화 — 이 세션 동안 좌표별 1회 수집.
         _snowballSessionKey = _liveOnStartedAt!.millisecondsSinceEpoch.toString();
-        _collectedSnowballIds.clear();
+        _collectedSnowballIds.clear(); _collectedGoldSnowballIds.clear();
+        // 🟦 백그라운드(자동 라이브온) 눈송이 수집 컨텍스트 미러링 — bg는 GetX/Firebase 접근불가.
+        await AutoRideOwnership.mirrorSnowballContext(
+            eventDate: _snowballShopViewModel.eventDate.value, deviceId: _deviceId);
+        // 🟦 bg가 백그라운드에서 이미 모은 눈송이가 있으면(자동라이브온→앱 복귀 인계) 이어받아 카운트 연속.
+        try {
+          final bgSb = await AutoRideOwnership.takeBgCollectedSnowballs();
+          if (bgSb.$1.isNotEmpty) {
+            _collectedSnowballIds.addAll(bgSb.$1);
+            _collectedGoldSnowballIds.addAll(bgSb.$2);
+            print('🟦 [liveOn] bg 수집 눈송이 인계: ${bgSb.$1.length}개(황금 ${bgSb.$2.length})');
+          }
+        } catch (_) {}
 
         // 🔥 플랫폼별 Live Activity 시작 처리
         // - Android: 지오펜스 이벤트에서 ForegroundService 시작 허용 → 항상 시도
@@ -2222,8 +2401,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             resortName: resortFullname,
             liveFriendCount: _getLiveFriendCount(),
             snowballCount: _snowballCountForLA(),
+            goldSnowballCount: _goldSnowballCountForLA(),
           );
           _pendingLiveActivityData = null;
+          // 🟦 bg isolate(자동라이브온)가 iOS에서 이 LA를 갱신할 수 있게 id 공유.
+          await AutoRideOwnership.setLiveActivityId(_liveActivityId);
           print('📱 [liveOn] Live Activity 시작 시도 (${Platform.isAndroid ? "Android" : "iOS"})');
         } else {
           // iOS 백그라운드 상태: Live Activity 데이터 저장 (포그라운드 복귀 시 시작)
@@ -2274,7 +2456,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 2. 현재 위치에서 liveOn 시도
       // startLiveLocationService → startForegroundLocationService 내부에서:
       // - 현재 GPS 위치 가져오기
-      // - liveOn API 호출 (서버에서 경계 내부 확인 + slope_info 로드)
+      // - liveOn API 호출 (서버에서 경계 내부 확인 + slope_info_2627 폴리곤 로드)
       // - 경계 내부면 위치 스트림 시작, 외부면 중단
       print('🔄 [restoreLiveOn] liveOn 시도');
       await startLiveLocationService(user_id: userId);
@@ -2337,6 +2519,67 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
     }
     return true; // iOS는 해당 없음
+  }
+
+  /// '위치 권한 항목'으로 바로 이동한다(앱 설정 루트가 아니라).
+  /// - Android 11+: locationAlways 요청 시 OS가 앱의 위치 권한 화면('항상 허용' 선택)으로 안내.
+  /// - iOS: '항상 허용'으로 업그레이드하는 시스템 프롬프트. 둘 다 실패하면 앱 설정으로 폴백.
+  Future<void> _openLocationAlwaysSettings() async {
+    try {
+      final st = await Permission.locationAlways.request();
+      if (st.isGranted) return;
+    } catch (_) {}
+    try {
+      await openAppSettings();
+    } catch (_) {}
+  }
+
+  /// 자동 라이브온(지오펜스)을 '더보기>설정에서 직접 켤 때'의 전제조건 보장.
+  /// '항상 위치 허용' + (iOS)정확한 위치 + (Android)배터리 최적화 제외.
+  /// 수동 라이브온과 달리 이 경로는 기존에 가드가 없어 콜드-인에이블 시 조용히 실패하던
+  /// 문제를 막는다. 반환 true=모두 충족(켜도 됨), false=미충족(안내 팝업 띄움, 켜지 말 것).
+  Future<bool> ensureAutoLiveOnPrereqs() async {
+    // 1) 위치 권한 '항상 허용'
+    LocationPermission perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm != LocationPermission.always) {
+      await showSettingsPopup(
+        title: '위치 권한 설정 필요',
+        message: '자동 라이브온을 사용하려면\n위치 권한을 "항상 허용"으로 설정해주세요.',
+        // 앱 설정 루트가 아니라 '위치 권한 항목'으로 바로 유도한다.
+        action: () { _openLocationAlwaysSettings(); },
+      );
+      return false;
+    }
+    // 2) iOS 정확한 위치
+    if (Platform.isIOS) {
+      final acc = await Geolocator.getLocationAccuracy();
+      if (acc == LocationAccuracyStatus.reduced) {
+        await showSettingsPopup(
+          title: '정확한 위치 설정 필요',
+          message: '자동 라이브온을 사용하려면\n"정확한 위치"를 켜주세요.',
+          action: () => openAppSettings(),
+        );
+        return false;
+      }
+    }
+    // 3) Android 배터리 최적화 제외
+    if (Platform.isAndroid) {
+      if (!await isIgnoringBatteryOptimizations()) {
+        await requestIgnoreBatteryOptimizations(); // 시스템 다이얼로그
+        if (!await isIgnoringBatteryOptimizations()) {
+          await showSettingsPopup(
+            title: '배터리 최적화 제외 필요',
+            message: '앱을 꺼도 스키장 진입 시 자동으로 켜지려면\n배터리 최적화를 제외해주세요.',
+            action: () => navigateToBatterySettings(),
+          );
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   /// 배터리 최적화 제외 요청 (시스템 다이얼로그 표시)
@@ -2474,8 +2717,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       } catch (e) {
         print('Error parsing friend list: $e');
       }
-    } else {
-      print('친구없는놈');
     }
 
     isLoading_bestFriend(false);

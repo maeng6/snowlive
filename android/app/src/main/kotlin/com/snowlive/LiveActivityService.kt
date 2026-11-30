@@ -37,7 +37,8 @@ class LiveActivityService : Service() {
         private var liveFriendCount: Int = 0
         private var lastRideAtMs: Long? = null
         private var resortName: String = "-"
-        private var snowballCount: Int = -1   // -1 = 눈송이 리조트 아님(표시 안함)
+        private var snowballCount: Int = -1   // -1 = 눈송이 리조트 아님(표시 안함) / 전체 눈송이 수
+        private var goldSnowballCount: Int = -1 // 황금 눈송이 수(하얀 = 전체 - 황금)
 
         fun isServiceRunning(): Boolean = isRunning
     }
@@ -58,6 +59,7 @@ class LiveActivityService : Service() {
                 lastSlopeName = intent.getStringExtra("lastSlopeName") ?: "-"
                 liveFriendCount = intent.getIntExtra("liveFriendCount", 0)
                 snowballCount = intent.getIntExtra("snowballCount", -1)
+                goldSnowballCount = intent.getIntExtra("goldSnowballCount", -1)
                 lastRideAtMs = if (intent.hasExtra("lastRideAtMs")) intent.getLongExtra("lastRideAtMs", 0) else null
                 resortName = intent.getStringExtra("resortName") ?: "-"
 
@@ -80,6 +82,9 @@ class LiveActivityService : Service() {
                 }
                 if (intent.hasExtra("snowballCount")) {
                     snowballCount = intent.getIntExtra("snowballCount", snowballCount)
+                }
+                if (intent.hasExtra("goldSnowballCount")) {
+                    goldSnowballCount = intent.getIntExtra("goldSnowballCount", goldSnowballCount)
                 }
                 if (intent.hasExtra("lastRideAtMs")) {
                     lastRideAtMs = intent.getLongExtra("lastRideAtMs", 0)
@@ -137,6 +142,17 @@ class LiveActivityService : Service() {
         expandedView.setTextViewText(R.id.today_ride_count, todayRideCount.toString())
         expandedView.setTextViewText(R.id.session_ride_count, sessionRideCount.toString())
         expandedView.setTextViewText(R.id.last_slope, if (lastSlopeName.isEmpty() || lastSlopeName == "-") "-" else lastSlopeName)
+
+        // 눈송이 2단(황금 | 하얀) — 눈송이 리조트에서만 표시. 하얀 = 전체 - 황금.
+        if (snowballCount >= 0) {
+            val gold = if (goldSnowballCount > 0) goldSnowballCount else 0
+            val white = (snowballCount - gold).coerceAtLeast(0)
+            expandedView.setTextViewText(R.id.gold_snowball_count, gold.toString())
+            expandedView.setTextViewText(R.id.white_snowball_count, white.toString())
+            expandedView.setViewVisibility(R.id.snowball_row, android.view.View.VISIBLE)
+        } else {
+            expandedView.setViewVisibility(R.id.snowball_row, android.view.View.GONE)
+        }
 
         // Chronometer 설정 (경과 시간 표시)
         val elapsedSinceStart = System.currentTimeMillis() - startTimeMs

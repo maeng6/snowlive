@@ -5,6 +5,53 @@ import 'package:com.snowlive/core/api/ApiResponse.dart';
 class RankingAPI {
   static const String baseUrl = 'https://snowlive-api-c617725e2b78.herokuapp.com/api/ranking';
 
+  /// 자동 라이브온 설정 + 전 리조트 지오펜스 원(중심/반경) 조회.
+  /// 앱 시작 시 호출해 available 여부와 등록할 지오펜스 목록을 받는다.
+  Future<ApiResponse> autoLiveonConfig(int userId) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/auto-liveon-config/?user_id=$userId'),
+      headers: {'Content-Type': 'application/json'},
+    );
+    if (response.statusCode == 200) {
+      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      return ApiResponse.success(data);
+    } else {
+      try {
+        final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+        return ApiResponse.error(data);
+      } catch (_) {
+        return ApiResponse.error({'error': 'status ${response.statusCode}'});
+      }
+    }
+  }
+
+  // ── iOS Live Activity push-to-start ──
+  Future<ApiResponse> _laPost(String path, Map<String, dynamic> body) async {
+    try {
+      final r = await http.post(
+        Uri.parse('$baseUrl/la/$path/'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 8));
+      final data = json.decode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      return (r.statusCode == 200) ? ApiResponse.success(data) : ApiResponse.error(data);
+    } catch (e) {
+      return ApiResponse.error({'error': '$e'});
+    }
+  }
+
+  /// push-to-start / 업데이트 토큰 등록.
+  Future<ApiResponse> laRegisterToken(Map<String, dynamic> body) => _laPost('register-token', body);
+
+  /// 완전종료 자동라이브온 시작 시: LA push-to-start.
+  Future<ApiResponse> laStart(Map<String, dynamic> body) => _laPost('start', body);
+
+  /// 활성 LA 콘텐츠(라이딩·눈송이 수) 푸시 갱신.
+  Future<ApiResponse> laUpdate(Map<String, dynamic> body) => _laPost('update', body);
+
+  /// LA 종료(라이브오프).
+  Future<ApiResponse> laEnd(Map<String, dynamic> body) => _laPost('end', body);
+
   Future<ApiResponse> check_wb(Map<String, dynamic> body) async {
     final response = await http.post(
       Uri.parse('$baseUrl/check-wb/'),
@@ -52,60 +99,6 @@ class RankingAPI {
     }
   }
 
-
-  Future<http.Response> addCheckPoint(Map<String, dynamic> body) async {
-    final Uri uri = Uri.parse('$baseUrl/add-check-point/');
-    print('체크포인트 요청 바디: ${jsonEncode(body)}');
-
-    final response = await http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 416) {
-      print('체크포인트 요청 성공: ${json.decode(utf8.decode(response.bodyBytes))}');
-    } else {
-      print('체크포인트 요청 실패: ${json.decode(utf8.decode(response.bodyBytes))}');
-    }
-
-    return response;
-  }
-
-
-  Future<ApiResponse> respawn(Map<String, dynamic> body) async {
-    print('리스폰 요청 바디: ${jsonEncode(body)}');
-    final response = await http.post(
-      Uri.parse('$baseUrl/respawn/'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
-    print('리스폰 요청 응답: ${json.decode(utf8.decode(response.bodyBytes))}');
-    if (response.statusCode == 200) {
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.success(data);
-    } else {
-      print('리스폰 요청 실패: ${json.decode(utf8.decode(response.bodyBytes))}');
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.error(data);
-    }
-  }
-
-  Future<ApiResponse> reset(Map<String, dynamic> body) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/reset/'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
-
-    if (response.statusCode == 200) {
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.success(data);
-    } else {
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.error(data);
-    }
-  }
 
   /// 폴리곤 라이딩 세션 커밋 (신 방식). body = {user_id, sessions:[{slope_id, distance,
   /// entry_progress, exit_progress, avg_speed, max_speed, vertical_drop, coverage,

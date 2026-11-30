@@ -5,6 +5,7 @@ class UserModel {
   String? display_name;
   int? crew_id;
   String? profile_image_url_user;
+  String? profile_image_url_user_thumb;
   String? state_msg;
   String? email;
   int? favorite_resort;
@@ -29,6 +30,7 @@ class UserModel {
     this.display_name,
     this.crew_id,
     this.profile_image_url_user,
+    this.profile_image_url_user_thumb,
     this.state_msg,
     this.email,
     this.favorite_resort,
@@ -54,6 +56,7 @@ class UserModel {
     display_name = json['display_name'];
     crew_id = json['crew_id'];
     profile_image_url_user = json['profile_image_url_user']??'';
+    profile_image_url_user_thumb = json['profile_image_url_user_thumb']??'';
     state_msg = json['state_msg'];
     email = json['email'];
     favorite_resort = json['favorite_resort'];

@@ -237,6 +237,7 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                               ),
                             ),
                           ),
+
                         ],
                       ),
                     ],

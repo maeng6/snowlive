@@ -77,7 +77,6 @@ class SnowballShopViewModelWeb extends GetxController {
   bool get marketLoaded => market.value != null;
   bool get shopOpen => (market.value?['open'] as bool?) ?? false;
   bool get toEveryone => (market.value?['to_everyone'] as bool?) ?? false;
-  bool get brandOnly => (market.value?['brand_only'] as bool?) ?? false;
   String get visibility => (market.value?['visibility'] as String?) ?? 'all';
 
   int? _asInt(dynamic v) => v is int ? v : int.tryParse('$v');
@@ -163,6 +162,21 @@ class SnowballShopViewModelWeb extends GetxController {
       debugPrint('[SnowballWeb] fetchHome 오류: $e');
     } finally {
       isLoading(false);
+    }
+  }
+
+  /// 함께 하는 브랜드(스폰서) — 유저 로그인과 무관한 공개 엔드포인트로 로드.
+  /// 홈 호출이 게스트 등으로 실패해도 브랜드는 항상 보이게 한다(앱과 동일).
+  Future<void> fetchSponsors() async {
+    try {
+      final res = await _api.fetchSnowballSponsors();
+      if (res.success && res.data != null) {
+        final list = (res.data!['sponsor'] as List?) ?? [];
+        sponsors.value =
+            list.map((e) => SnowballSponsor.fromJson(e as Map<String, dynamic>)).toList();
+      }
+    } catch (e) {
+      debugPrint('[SnowballWeb] fetchSponsors 오류: $e');
     }
   }
 

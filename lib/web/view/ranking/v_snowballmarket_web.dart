@@ -30,6 +30,7 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
   Future<void> _load() async {
     await vm.fetchHome();
     await vm.fetchUserRecords();
+    await vm.fetchSponsors(); // 게스트도 브랜드가 보이도록 공개 엔드포인트로 별도 로드
   }
 
   @override
@@ -72,6 +73,8 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
                   ? Column(children: [_brandMissionSection(), const SizedBox(height: 96)])
                   : const SizedBox(height: 20)),
               _myRecordsSection(),
+              const SizedBox(height: 96),
+              _participationSection(),
               const SizedBox(height: 16),
               _useStoreCard(),
               const SizedBox(height: 96),
@@ -391,6 +394,45 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
   }
 
   // ── 눈송이 상점 이용하기 카드
+  // ── 눈송이 상점 참여 방법 (앱 SnowballMarketHomeView와 동일: '눈송이 모으기' 카드)
+  Widget _participationSection() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 16),
+          child: Text('눈송이 상점 참여 방법',
+              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+        ),
+        Container(
+          width: double.infinity,
+          decoration:
+              BoxDecoration(color: const Color(0xFF18273E), borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
+          child: Column(children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              _img('collect_white_ball', 'icon_snowballshop_whiteball.png', height: 60),
+              const SizedBox(width: 6),
+              _img('collect_gold_ball', 'icon_snowballshop_goldball.png', height: 60),
+            ]),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8, top: 16),
+              child: Text('눈송이 모으기',
+                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            Text('라이브를 켜고 휘닉스 파크에서 라이딩 시 일정 확률로\n하얀 눈송이 혹은 황금 눈송이를 획득할 수 있어요!',
+                textAlign: TextAlign.center,
+                style: SDSTextStyle.regular.copyWith(color: Colors.white.withOpacity(0.6), fontSize: 13)),
+            const SizedBox(height: 8),
+            Text('단, 황금 눈송이는 1시간에 한 번 랜덤으로 등장해요.\n황금 눈송이가 내리는 위치는 매시 정각마다\n눈송이 상점에서 알려드릴게요.',
+                textAlign: TextAlign.center,
+                style: SDSTextStyle.regular.copyWith(color: const Color(0xFFBDD7FF), fontSize: 13)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget _useStoreCard() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -614,10 +656,14 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
         backgroundColor: Colors.white,
         insetPadding: const EdgeInsets.all(24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 620),
+          child: SingleChildScrollView(
+          child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
               _storeCard(
                 ctx,
                 title: '프리미엄 눈송이 상점',
@@ -650,6 +696,8 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
                   style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
             ),
           ]),
+        ),
+        ),
         ),
       ),
     );

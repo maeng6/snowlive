@@ -24,8 +24,10 @@ final class LiveActivityChannel {
                 let last = args["lastSlopeName"] as? String ?? "-"
                 let resort = args["resortName"] as? String ?? ""
                 let friends = args["liveFriendCount"] as? Int ?? 0
+                let snowball = args["snowballCount"] as? Int ?? -1
+                let goldSnowball = args["goldSnowballCount"] as? Int ?? -1
 
-                print("[LiveActivityChannel] start - resort: \(resort), friends: \(friends)")
+                print("[LiveActivityChannel] start - resort: \(resort), friends: \(friends), snowball: \(snowball)/gold:\(goldSnowball)")
 
                 Task {
                     do {
@@ -35,7 +37,9 @@ final class LiveActivityChannel {
                             sessionRideCount: session,
                             lastSlopeName: last,
                             resortName: resort,
-                            liveFriendCount: friends
+                            liveFriendCount: friends,
+                            snowballCount: snowball,
+                            goldSnowballCount: goldSnowball
                         )
                         result(id)  // Flutter로 activityId 반환
                     } catch {
@@ -50,6 +54,8 @@ final class LiveActivityChannel {
                 let session = args["sessionRideCount"] as? Int ?? 0
                 let last = args["lastSlopeName"] as? String ?? "-"
                 let friends = args["liveFriendCount"] as? Int ?? 0
+                let snowball = args["snowballCount"] as? Int ?? -1
+                let goldSnowball = args["goldSnowballCount"] as? Int ?? -1
 
                 Task {
                     do {
@@ -58,7 +64,9 @@ final class LiveActivityChannel {
                             todayRideCount: today,
                             sessionRideCount: session,
                             lastSlopeName: last,
-                            liveFriendCount: friends
+                            liveFriendCount: friends,
+                            snowballCount: snowball,
+                            goldSnowballCount: goldSnowball
                         )
                         result(nil)
                     } catch {

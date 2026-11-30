@@ -5,6 +5,29 @@ import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+/// 페이지네이션 중복 방어: 다음 페이지 이어붙일 때 이미 있는 행(pk)은 건너뛴다(라이브 랭킹 경계밀림 대비).
+extension _UniqueAppendIndivBeta on List<RankingUserBeta> {
+  void addAllUnique(Iterable<RankingUserBeta> incoming) {
+    final seen = map((e) => e.rankingIndivBetaId).toSet();
+    final fresh = <RankingUserBeta>[];
+    for (final e in incoming) {
+      if (e.rankingIndivBetaId == null || seen.add(e.rankingIndivBetaId)) fresh.add(e);
+    }
+    addAll(fresh);
+  }
+}
+
+extension _UniqueAppendCrewBeta on List<CrewRankingBeta> {
+  void addAllUnique(Iterable<CrewRankingBeta> incoming) {
+    final seen = map((e) => e.rankingCrewBetaId).toSet();
+    final fresh = <CrewRankingBeta>[];
+    for (final e in incoming) {
+      if (e.rankingCrewBetaId == null || seen.add(e.rankingCrewBetaId)) fresh.add(e);
+    }
+    addAll(fresh);
+  }
+}
+
 class RankingListBetaViewModel extends GetxController {
   var isLoadingBeta_indiv = false.obs;
   var isLoadingBeta_crew = false.obs;
@@ -61,7 +84,7 @@ class RankingListBetaViewModel extends GetxController {
         if (url == null) {
           _rankingListIndivBetaList.value = rankingListIndivResponseBeta.results;
         } else {
-          _rankingListIndivBetaList.addAll(rankingListIndivResponseBeta.results);
+          _rankingListIndivBetaList.addAllUnique(rankingListIndivResponseBeta.results);
         }
         _nextPageUrlIndivBeta.value = rankingListIndivResponseBeta.next ?? '';
       } else {
@@ -83,7 +106,7 @@ class RankingListBetaViewModel extends GetxController {
         if (url == null) {
           _rankingListIndivBetaList.value = rankingListIndivResponseBeta.results;
         } else {
-          _rankingListIndivBetaList.addAll(rankingListIndivResponseBeta.results);
+          _rankingListIndivBetaList.addAllUnique(rankingListIndivResponseBeta.results);
         }
         _nextPageUrlIndivBeta.value = rankingListIndivResponseBeta.next ?? '';
       } else {
@@ -104,7 +127,7 @@ class RankingListBetaViewModel extends GetxController {
         if (url == null) {
           _rankingListCrewBetaList.value = rankingListCrewResponseBeta.results!;
         } else {
-          _rankingListCrewBetaList.addAll(rankingListCrewResponseBeta.results!);
+          _rankingListCrewBetaList.addAllUnique(rankingListCrewResponseBeta.results!);
         }
         _nextPageUrlCrewBeta.value = rankingListCrewResponseBeta.next ?? '';
       } else {
@@ -126,7 +149,7 @@ class RankingListBetaViewModel extends GetxController {
         if (url == null) {
           _rankingListCrewBetaList.value = rankingListCrewResponseBeta.results!;
         } else {
-          _rankingListCrewBetaList.addAll(rankingListCrewResponseBeta.results!);
+          _rankingListCrewBetaList.addAllUnique(rankingListCrewResponseBeta.results!);
         }
         _nextPageUrlCrewBeta.value = rankingListCrewResponseBeta.next ?? '';
       } else {

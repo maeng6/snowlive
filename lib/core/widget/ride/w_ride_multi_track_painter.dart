@@ -1,0 +1,288 @@
+import 'dart:math' as math;
+
+import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
+import 'package:flutter/material.dart';
+
+/// 누적 궤적 1건의 입력(백엔드 season/ride-tracks/ 응답 항목).
+class RideTrackLine {
+  final int ridingTrackId;
+  final String? slope;
+  final List<List<double>> coords; // [[lng,lat], ...]
+  final List<double> t; // per-point ms (없으면 빈 배열)
+  final List<List<double>> area; // 슬로프 외곽 링 [[lng,lat], ...]
+  final List<List<double>> axis; // 진행축
+
+  RideTrackLine({
+    required this.ridingTrackId,
+    this.slope,
+    required this.coords,
+    this.t = const [],
+    this.area = const [],
+    this.axis = const [],
+  });
+
+  factory RideTrackLine.fromJson(Map<String, dynamic> j) {
+    List<List<double>> coordPairs(dynamic v) {
+      if (v is! List) return const [];
+      final out = <List<double>>[];
+      for (final e in v) {
+        if (e is List && e.length >= 2) {
+          final a = (e[0] as num?)?.toDouble();
+          final b = (e[1] as num?)?.toDouble();
+          if (a != null && b != null) out.add([a, b]);
+        }
+      }
+      return out;
+    }
+
+    // lat/lng 병렬 배열 → [[lng,lat], ...]
+    final lat = (j['lat'] is List) ? (j['lat'] as List) : const [];
+    final lng = (j['lng'] is List) ? (j['lng'] as List) : const [];
+    final n = math.min(lat.length, lng.length);
+    final coords = <List<double>>[];
+    for (int i = 0; i < n; i++) {
+      final la = (lat[i] as num?)?.toDouble();
+      final ln = (lng[i] as num?)?.toDouble();
+      if (la != null && ln != null) coords.add([ln, la]);
+    }
+    final tms = (j['t'] is List)
+        ? (j['t'] as List).map((e) => (e is num) ? e.toDouble() : 0.0).toList()
+        : <double>[];
+
+    // area: Polygon.coords → [ [ [lng,lat], ... ] ] (링 리스트). 외곽 링만.
+    List<List<double>> ring = const [];
+    final a = j['area'];
+    if (a is List && a.isNotEmpty) {
+      if (a.first is List && (a.first as List).isNotEmpty && (a.first as List).first is List) {
+        ring = coordPairs(a.first);
+      } else {
+        ring = coordPairs(a);
+      }
+    }
+    return RideTrackLine(
+      ridingTrackId: (j['riding_track_id'] as num?)?.toInt() ?? 0,
+      slope: j['slope']?.toString(),
+      coords: coords,
+      t: tms,
+      area: ring,
+      axis: coordPairs(j['axis']),
+    );
+  }
+}
+
+/// 선택된 여러 궤적을 한 화면에 겹쳐 그린다(누적 궤적).
+/// - 1건: 그 슬로프 축으로 회전 투영(상세 뷰와 동일한 모양).
+/// - 여러 건: 북쪽 위 지리좌표 공통 투영으로 오버레이(서로 다른 슬로프도 한 프레임에).
+/// gap(70m 점선)·말미 꼬리 트림 규칙은 단일 궤적 렌더러(RideTrackPainter)와 동일.
+class RideMultiTrackPainter extends CustomPainter {
+  final List<RideTrackLine> lines;
+  final bool showGpsPoints;
+
+  RideMultiTrackPainter({required this.lines, this.showGpsPoints = false});
+
+  static const Color _bg = Color(0xFF0B1220);
+  static const Color _poly = Color(0xFF94A3B8);
+  static const Color _start = Color(0xFF22C55E);
+  static const Color _end = Color(0xFFEF4444);
+  // 누적 구분용 라인 색상 팔레트(가독성 있는 밝은 톤).
+  static const List<Color> _palette = [
+    Color(0xFF3D83ED), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFFEC4899),
+    Color(0xFFA855F7), Color(0xFF14B8A6), Color(0xFFEF4444), Color(0xFF84CC16),
+  ];
+
+  static const double _gapM = 70.0;
+  static const double _tailKmh = 2.0;
+  static const double _tailM = 2.0;
+
+  static double _havM(List<double> a, List<double> b) {
+    const r = math.pi / 180, radius = 6371000.0;
+    final d1 = (b[1] - a[1]) * r, d2 = (b[0] - a[0]) * r;
+    final x = math.sin(d1 / 2) * math.sin(d1 / 2) +
+        math.cos(a[1] * r) * math.cos(b[1] * r) * math.sin(d2 / 2) * math.sin(d2 / 2);
+    return 2 * radius * math.asin(math.min(1.0, math.sqrt(x)));
+  }
+
+  static int _keepLen(List<List<double>> tr, List<double> tMs) {
+    final n = tr.length;
+    if (n < 6) return n;
+    final hasT = tMs.length == n;
+    int last = n - 1;
+    while (last >= 1) {
+      final d = _havM(tr[last - 1], tr[last]);
+      bool riding;
+      if (hasT) {
+        final dts = (tMs[last] - tMs[last - 1]) / 1000.0;
+        riding = dts > 0 ? (d / dts) * 3.6 >= _tailKmh : d >= _tailM;
+      } else {
+        riding = d >= _tailM;
+      }
+      if (riding) break;
+      last--;
+    }
+    if (last < 4) return n;
+    return last + 1;
+  }
+
+  /// 꼬리 트림(정지 + 역행) 적용한 궤적.
+  static List<List<double>> _trim(RideTrackLine ln) {
+    final full = ln.coords;
+    if (full.length < 6) return full;
+    final keepStop = _keepLen(full, ln.t);
+    final keepRetreat = rideTailKeepLenByRetreat(full, ln.axis);
+    final keep = math.min(keepStop, keepRetreat);
+    return keep < full.length ? full.sublist(0, keep) : full;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    const pad = 22.0;
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = _bg);
+    if (lines.isEmpty) {
+      _text(canvas, '기록을 선택하면 궤적이 표시됩니다', Offset(w / 2, h / 2),
+          const Color(0xFF64748B), 13);
+      return;
+    }
+
+    final single = lines.length == 1;
+    final trimmed = lines.map(_trim).toList();
+
+    // 공통 투영 구성: 단일이면 그 슬로프 축, 다중이면 북쪽 위(axis 비움).
+    final allRing = <List<double>>[];
+    final allTrack = <List<double>>[];
+    for (int i = 0; i < lines.length; i++) {
+      allRing.addAll(lines[i].area);
+      allTrack.addAll(trimmed[i]);
+    }
+    final proj = RideProjection.build(
+      ring: allRing,
+      axis: single ? lines.first.axis : const [],
+      track: allTrack,
+    );
+
+    final bb = <List<double>>[...allRing.map(proj.rot), ...allTrack.map(proj.rot)];
+    if (bb.isEmpty) return;
+    double minsx = bb.first[0], maxsx = bb.first[0];
+    double minsy = bb.first[1], maxsy = bb.first[1];
+    for (final s in bb) {
+      if (s[0] < minsx) minsx = s[0];
+      if (s[0] > maxsx) maxsx = s[0];
+      if (s[1] < minsy) minsy = s[1];
+      if (s[1] > maxsy) maxsy = s[1];
+    }
+    final spanx = (maxsx - minsx) == 0 ? 1e-9 : (maxsx - minsx);
+    final spany = (maxsy - minsy) == 0 ? 1e-9 : (maxsy - minsy);
+    final sc = math.min((w - 2 * pad) / spanx, (h - 2 * pad) / spany);
+    final offx = (w - spanx * sc) / 2;
+    final offy = (h - spany * sc) / 2;
+    // 단일(축 회전): 진행축이 아래로(+y) → s[1] 클수록 화면 아래.
+    // 다중(북쪽 위): 위도가 클수록 북쪽 → 화면 위로 가도록 y를 뒤집는다.
+    Offset map(List<double> ll) {
+      final s = proj.rot(ll);
+      final sy = single ? (s[1] - minsy) : (maxsy - s[1]);
+      return Offset(offx + (s[0] - minsx) * sc, offy + sy * sc);
+    }
+
+    // 슬로프 폴리곤(중복 제거 후 옅게)
+    final drawnRing = <String>{};
+    for (final ln in lines) {
+      if (ln.area.length < 3) continue;
+      final key = '${ln.area.length}:${ln.area.first[0].toStringAsFixed(4)}';
+      if (!drawnRing.add(key)) continue;
+      final path = Path()..moveTo(map(ln.area.first).dx, map(ln.area.first).dy);
+      for (final p in ln.area.skip(1)) {
+        final o = map(p);
+        path.lineTo(o.dx, o.dy);
+      }
+      path.close();
+      canvas.drawPath(path, Paint()..color = _poly.withValues(alpha: 0.08));
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = _poly.withValues(alpha: 0.5)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..strokeJoin = StrokeJoin.round);
+    }
+
+    // 각 궤적
+    for (int idx = 0; idx < trimmed.length; idx++) {
+      final tr = trimmed[idx];
+      if (tr.length < 2) continue;
+      final color = _palette[idx % _palette.length];
+      final raw = tr.map(map).toList();
+
+      // 빈 구간(70m 초과) 기준으로 끊어 실선/점선 구분.
+      final linePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = single ? 3 : 2.4
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round;
+      final gapPaint = Paint()
+        ..color = color.withValues(alpha: 0.35)
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+
+      Path? run;
+      for (int k = 0; k < raw.length; k++) {
+        if (k == 0) {
+          run = Path()..moveTo(raw[0].dx, raw[0].dy);
+          continue;
+        }
+        if (_havM(tr[k - 1], tr[k]) > _gapM) {
+          if (run != null) canvas.drawPath(run, linePaint);
+          _dashedLine(canvas, raw[k - 1], raw[k], gapPaint);
+          run = Path()..moveTo(raw[k].dx, raw[k].dy);
+        } else {
+          run!.lineTo(raw[k].dx, raw[k].dy);
+        }
+      }
+      if (run != null) canvas.drawPath(run, linePaint);
+
+      if (showGpsPoints) {
+        final dot = Paint()..color = Colors.white.withValues(alpha: 0.28);
+        for (final o in raw) {
+          canvas.drawCircle(o, 1.8, dot);
+        }
+      }
+      canvas.drawCircle(raw.first, single ? 6 : 4.5, Paint()..color = _start);
+      canvas.drawCircle(raw.last, single ? 6 : 4.5, Paint()..color = _end);
+    }
+
+    if (single) {
+      _text(canvas, '↓ 진행방향', Offset(w / 2, 14), const Color(0xFF64748B), 12);
+    } else {
+      _text(canvas, '↑ 북', Offset(w / 2, 14), const Color(0xFF64748B), 12);
+    }
+  }
+
+  void _dashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
+    const dash = 6.0, gap = 6.0;
+    final total = (b - a).distance;
+    if (total == 0) return;
+    final dir = (b - a) / total;
+    double d = 0;
+    while (d < total) {
+      final s = a + dir * d;
+      final e = a + dir * (d + dash).clamp(0, total).toDouble();
+      canvas.drawLine(s, e, paint);
+      d += dash + gap;
+    }
+  }
+
+  void _text(Canvas canvas, String s, Offset center, Color color, double size) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: s,
+          style: TextStyle(color: color, fontSize: size, fontFamily: 'Pretendard')),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant RideMultiTrackPainter old) =>
+      old.lines != lines || old.showGpsPoints != showGpsPoints;
+}

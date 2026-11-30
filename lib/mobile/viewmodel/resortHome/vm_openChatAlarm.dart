@@ -25,6 +25,12 @@ class OpenChatAlarmViewModel extends GetxController {
   /// 최신 메시지 createdAt(ms).
   int _latestMs = 0;
 
+  /// 최신 메시지 작성자 uid. 내가 올린 글이면 뱃지를 띄우지 않는다.
+  int? _latestAuthorUid;
+
+  /// 내 uid(계정). startListening에서 주입. 최신글이 내 글인지 판정용.
+  int? _myUserId;
+
   /// 첫 스냅샷은 "새 글"이 아니다 — 처음 켠 기기엔 기존 글로 점을 띄우지 않는다.
   bool _primed = false;
 
@@ -35,12 +41,28 @@ class OpenChatAlarmViewModel extends GetxController {
   }
 
   int _seenMs() => _prefs?.getInt(_seenKey) ?? 0;
-  void _recompute() => hasNewMessage.value = _latestMs > _seenMs();
 
-  /// 알람 스트림 구독 시작. [userId]는 호환용으로 받되 **사용하지 않는다**(기기 단위).
+  /// 최신글이 '내 글'이면 뱃지를 띄우지 않는다(= 봤음으로 간주하고 기준선도 올림).
+  bool get _latestIsMine =>
+      _myUserId != null &&
+      _latestAuthorUid != null &&
+      _latestAuthorUid == _myUserId;
+
+  void _recompute() {
+    if (_latestIsMine) {
+      // 내가 올린 글엔 뉴 뱃지/빨간점 없음. 기준선을 최신으로 올려 이후에도 안 뜨게.
+      if (_latestMs > _seenMs()) _prefs?.setInt(_seenKey, _latestMs);
+      hasNewMessage.value = false;
+      return;
+    }
+    hasNewMessage.value = _latestMs > _seenMs();
+  }
+
+  /// 알람 스트림 구독 시작. [userId]는 '내 글' 판정에 사용(읽음 기준선은 기기 단위 유지).
   Future<void> startListening([int? userId]) async {
     _alarmSubscription?.cancel();
     _primed = false;
+    _myUserId = userId;
     _prefs ??= await SharedPreferences.getInstance();
     _recompute();
 
@@ -51,10 +73,14 @@ class OpenChatAlarmViewModel extends GetxController {
         .limit(1)
         .snapshots()
         .listen((snapshot) {
-      final ts = snapshot.docs.isEmpty
-          ? null
-          : snapshot.docs.first.data()['createdAt'];
+      final data = snapshot.docs.isEmpty ? null : snapshot.docs.first.data();
+      final ts = data?['createdAt'];
       if (ts is Timestamp) _latestMs = ts.millisecondsSinceEpoch;
+      // 최신 메시지 작성자 uid(숫자). 내 글이면 뱃지 안 띄움.
+      final rawUid = data?['uid'];
+      _latestAuthorUid = rawUid is int
+          ? rawUid
+          : (rawUid is num ? rawUid.toInt() : int.tryParse('${rawUid ?? ''}'));
 
       if (!_primed) {
         _primed = true;

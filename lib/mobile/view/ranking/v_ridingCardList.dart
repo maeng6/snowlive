@@ -743,11 +743,11 @@ class _RidingCardListViewState extends State<RidingCardListView> {
                                       ],
                                     ),
                                   ),
-                                  // 최고 속도
+                                  // 평균 속도
                                   Expanded(
                                     child: Column(
                                       children: [
-                                        (seasonCard.topSpeed ?? 0) == 0
+                                        (seasonCard.avgSpeed ?? 0) == 0
                                             ? Text(
                                                 '-',
                                                 style: SDSTextStyle.extraBold.copyWith(
@@ -761,7 +761,7 @@ class _RidingCardListViewState extends State<RidingCardListView> {
                                                 textBaseline: TextBaseline.alphabetic,
                                                 children: [
                                                   Text(
-                                                    (seasonCard.topSpeed ?? 0).toStringAsFixed(0),
+                                                    (seasonCard.avgSpeed ?? 0).toStringAsFixed(1),
                                                     style: SDSTextStyle.extraBold.copyWith(
                                                       fontSize: 18,
                                                       color: Colors.white,
@@ -778,7 +778,7 @@ class _RidingCardListViewState extends State<RidingCardListView> {
                                                 ],
                                               ),
                                         Text(
-                                          '최고 속도',
+                                          '평균 속도',
                                           style: SDSTextStyle.regular.copyWith(
                                             fontSize: 9,
                                             color: Colors.white.withValues(alpha: 0.7),
@@ -1360,13 +1360,13 @@ class _RidingCardListViewState extends State<RidingCardListView> {
               child: Column(
                 children: [
                   Text(
-                    (card.topSpeed ?? 0) == 0 ? '-' : (card.topSpeed ?? 0).toStringAsFixed(0),
+                    (card.avgSpeed ?? 0) == 0 ? '-' : (card.avgSpeed ?? 0).toStringAsFixed(1),
                     style: SDSTextStyle.extraBold.copyWith(
                       fontSize: 4,
                       color: Colors.white,
                     ),
                   ),
-                  if ((card.topSpeed ?? 0) != 0)
+                  if ((card.avgSpeed ?? 0) != 0)
                     Text(
                       'km/h',
                       style: SDSTextStyle.regular.copyWith(
@@ -1606,13 +1606,13 @@ class _RidingCardListViewState extends State<RidingCardListView> {
 
                       children: [
                         Text(
-                          (card.topSpeed ?? 0) == 0 ? '-' : (card.topSpeed ?? 0).toStringAsFixed(0),
+                          (card.avgSpeed ?? 0) == 0 ? '-' : (card.avgSpeed ?? 0).toStringAsFixed(1),
                           style: SDSTextStyle.extraBold.copyWith(
                             fontSize: 9,
                             color: Colors.white,
                           ),
                         ),
-                        if ((card.topSpeed ?? 0) != 0)
+                        if ((card.avgSpeed ?? 0) != 0)
                           Padding(
                             padding: EdgeInsets.only(left: 1, top: 3),
                             child: Text(
@@ -1627,7 +1627,7 @@ class _RidingCardListViewState extends State<RidingCardListView> {
                     ),
 
                     Text(
-                      '최고속도',
+                      '평균속도',
                       style: SDSTextStyle.regular.copyWith(
                         fontSize: 5,
                         color: Colors.white.withValues(alpha: 0.7),
@@ -2164,7 +2164,7 @@ class _DailyCardDetailDialogState extends State<DailyCardDetailDialog> {
             Expanded(
               child: Column(
                 children: [
-                  (card.topSpeed ?? 0) == 0
+                  (card.avgSpeed ?? 0) == 0
                       ? Text(
                           '-',
                           style: SDSTextStyle.extraBold.copyWith(
@@ -2178,7 +2178,7 @@ class _DailyCardDetailDialogState extends State<DailyCardDetailDialog> {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              (card.topSpeed ?? 0).toStringAsFixed(0),
+                              (card.avgSpeed ?? 0).toStringAsFixed(1),
                               style: SDSTextStyle.extraBold.copyWith(
                                 fontSize: 22,
                                 color: Colors.white,
@@ -2196,7 +2196,7 @@ class _DailyCardDetailDialogState extends State<DailyCardDetailDialog> {
                         ),
                   const SizedBox(height: 2),
                   Text(
-                    '최고 속도',
+                    '평균 속도',
                     style: SDSTextStyle.regular.copyWith(
                       fontSize: 12,
                       color: Colors.white.withValues(alpha: 0.7),
@@ -3066,7 +3066,7 @@ class _SeasonCardDetailDialogState extends State<SeasonCardDetailDialog> {
                                   Expanded(
                                     child: Column(
                                       children: [
-                                        (seasonCard.topSpeed ?? 0) == 0
+                                        (seasonCard.avgSpeed ?? 0) == 0
                                             ? Text(
                                                 '-',
                                                 style: SDSTextStyle.extraBold.copyWith(
@@ -3080,7 +3080,7 @@ class _SeasonCardDetailDialogState extends State<SeasonCardDetailDialog> {
                                                 textBaseline: TextBaseline.alphabetic,
                                                 children: [
                                                   Text(
-                                                    (seasonCard.topSpeed ?? 0).toStringAsFixed(0),
+                                                    (seasonCard.avgSpeed ?? 0).toStringAsFixed(1),
                                                     style: SDSTextStyle.extraBold.copyWith(
                                                       fontSize: 22,
                                                       color: Colors.white,
@@ -3098,7 +3098,7 @@ class _SeasonCardDetailDialogState extends State<SeasonCardDetailDialog> {
                                               ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '최고 속도',
+                                          '평균 속도',
                                           style: SDSTextStyle.regular.copyWith(
                                             fontSize: 12,
                                             color: Colors.white.withValues(alpha: 0.7),

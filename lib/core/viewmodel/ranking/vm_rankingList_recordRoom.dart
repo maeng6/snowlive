@@ -8,6 +8,31 @@ import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 import 'package:get/get_rx/src/rx_types/rx_types.dart';
 
+/// 페이지네이션 중복 방어: 다음 페이지를 이어붙일 때 이미 리스트에 있는 항목(user_id/crew_id)은 건너뛴다.
+/// 라이브 랭킹은 페이지 로드 사이에 점수가 쌓여 경계가 밀리면 offset 페이지가 겹칠 수 있어, 서버 커서
+/// 수정과 별개로 클라이언트에서도 눈에 보이는 중복을 원천 차단한다.
+extension _UniqueAppendIndiv on List<RankingUser_recordRoom> {
+  void addAllUnique(Iterable<RankingUser_recordRoom> incoming) {
+    final seen = map((e) => e.userId).toSet();
+    final fresh = <RankingUser_recordRoom>[];
+    for (final e in incoming) {
+      if (e.userId == null || seen.add(e.userId)) fresh.add(e);
+    }
+    addAll(fresh); // RxList.addAll → 단일 notify
+  }
+}
+
+extension _UniqueAppendCrew on List<CrewRanking_recordRoom> {
+  void addAllUnique(Iterable<CrewRanking_recordRoom> incoming) {
+    final seen = map((e) => e.crewId).toSet();
+    final fresh = <CrewRanking_recordRoom>[];
+    for (final e in incoming) {
+      if (e.crewId == null || seen.add(e.crewId)) fresh.add(e);
+    }
+    addAll(fresh);
+  }
+}
+
 class RankingListViewModel_recordRoom extends GetxController {
   var isLoading = false.obs;
 
@@ -766,7 +791,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_fed.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_fed.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_fed.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_fed.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_fed.value = rankingListCrewResponse.rankingResults!.next ?? '';
@@ -809,7 +834,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_fed_daily.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_fed_daily.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_fed_daily.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_fed_daily.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_fed_daily.value = rankingListCrewResponse.rankingResults!.next ?? '';
@@ -852,7 +877,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_fed.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_fed.addAll(rankingListIndivResponse.results!.rankingUsers);
+          _rankingListIndivList_fed.addAllUnique(rankingListIndivResponse.results!.rankingUsers);
         }
         _rankingListIndivMy_fed.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_fed.value = rankingListIndivResponse.results!.next ?? '';
@@ -896,7 +921,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_fed_daily.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_fed_daily.addAll(rankingListIndivResponse.results!.rankingUsers );
+          _rankingListIndivList_fed_daily.addAllUnique(rankingListIndivResponse.results!.rankingUsers );
         }
         _rankingListIndivMy_fed_daily.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_fed_daily.value = rankingListIndivResponse.results!.next ?? '';
@@ -937,7 +962,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_total.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_total.addAll(rankingListIndivResponse.results!.rankingUsers);
+          _rankingListIndivList_total.addAllUnique(rankingListIndivResponse.results!.rankingUsers);
         }
         _rankingListIndivMy_total.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_total.value = rankingListIndivResponse.results!.next ?? '';
@@ -978,7 +1003,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_resort.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_resort.addAll(rankingListIndivResponse.results!.rankingUsers );
+          _rankingListIndivList_resort.addAllUnique(rankingListIndivResponse.results!.rankingUsers );
         }
         _rankingListIndivMy_resort.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_resort.value = rankingListIndivResponse.results!.next ?? '';
@@ -1020,7 +1045,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_total_daily.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_total_daily.addAll(rankingListIndivResponse.results!.rankingUsers );
+          _rankingListIndivList_total_daily.addAllUnique(rankingListIndivResponse.results!.rankingUsers );
         }
         _rankingListIndivMy_total_daily.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_total_daily.value = rankingListIndivResponse.results!.next ?? '';
@@ -1062,7 +1087,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListIndivList_resort_daily.value = rankingListIndivResponse.results!.rankingUsers;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListIndivList_resort_daily.addAll(rankingListIndivResponse.results!.rankingUsers );
+          _rankingListIndivList_resort_daily.addAllUnique(rankingListIndivResponse.results!.rankingUsers );
         }
         _rankingListIndivMy_resort_daily.value=rankingListIndivResponse.myRankingInfo;
         _nextPageUrl_indiv_resort_daily.value = rankingListIndivResponse.results!.next ?? '';
@@ -1105,7 +1130,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_total.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_total.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_total.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_total.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_total.value = rankingListCrewResponse.rankingResults!.next ?? '';
@@ -1147,7 +1172,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_resort.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_resort.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_resort.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_resort.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_resort.value = rankingListCrewResponse.rankingResults!.next ?? '';
@@ -1189,7 +1214,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_total_daily.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_total_daily.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_total_daily.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_total_daily.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_total_daily.value = rankingListCrewResponse.rankingResults!.next ?? '';
@@ -1230,7 +1255,7 @@ class RankingListViewModel_recordRoom extends GetxController {
           _rankingListCrewList_resort_daily.value = rankingListCrewResponse.rankingResults!.results!;
         } else {
           // URL이 있을 경우 리스트에 추가
-          _rankingListCrewList_resort_daily.addAll(rankingListCrewResponse.rankingResults!.results ?? []);
+          _rankingListCrewList_resort_daily.addAllUnique(rankingListCrewResponse.rankingResults!.results ?? []);
         }
         _rankingListCrewMy_resort_daily.value=rankingListCrewResponse.myCrewRankingInfo;
         _nextPageUrl_crew_resort_daily.value = rankingListCrewResponse.rankingResults!.next ?? '';

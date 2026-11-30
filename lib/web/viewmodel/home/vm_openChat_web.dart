@@ -38,8 +38,23 @@ class OpenChatViewModelWeb extends GetxController {
   /// 최신 메시지의 createdAt(ms) — 빨간점 판정 기준.
   int _latestMs = 0;
 
+  /// 최신 메시지 작성자 uid. 내가 올린 글이면 빨간점을 띄우지 않는다.
+  int? _latestAuthorUid;
+
   int _seenMs() => _prefs?.getInt(_seenKey) ?? 0;
-  void _recomputeUnread() => _unread.value = _latestMs > _seenMs();
+
+  /// 최신글이 '내 글'이면 빨간점 없음(봤음으로 간주하고 기준선도 올림).
+  bool get _latestIsMine =>
+      myUserId != null && _latestAuthorUid != null && _latestAuthorUid == myUserId;
+
+  void _recomputeUnread() {
+    if (_latestIsMine) {
+      if (_latestMs > _seenMs()) _prefs?.setInt(_seenKey, _latestMs);
+      _unread.value = false;
+      return;
+    }
+    _unread.value = _latestMs > _seenMs();
+  }
 
   /// 오래된 → 최신 순. 화면이 아래로 쌓아 그린다.
   List<OpenChatMessage> get messages => _messages;
@@ -104,8 +119,14 @@ class OpenChatViewModelWeb extends GetxController {
     _messages.value = parsed;
 
     // 최신 메시지 시각(ms) — descending 쿼리라 첫 도큐가 가장 최신.
-    final ts = snapshot.docs.isEmpty ? null : snapshot.docs.first.data()['createdAt'];
+    final topData = snapshot.docs.isEmpty ? null : snapshot.docs.first.data();
+    final ts = topData?['createdAt'];
     if (ts is Timestamp) _latestMs = ts.millisecondsSinceEpoch;
+    // 최신 메시지 작성자 uid(숫자). 내 글이면 빨간점 안 띄움.
+    final rawUid = topData?['uid'];
+    _latestAuthorUid = rawUid is int
+        ? rawUid
+        : (rawUid is num ? rawUid.toInt() : int.tryParse('${rawUid ?? ''}'));
 
     if (!_primed) {
       _primed = true;

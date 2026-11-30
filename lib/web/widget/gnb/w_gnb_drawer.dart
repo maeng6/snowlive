@@ -146,8 +146,7 @@ class _WebGnbMenuPanelState extends State<WebGnbMenuPanel>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final item in kGnbSecondaryItems)
-                      if (item.routePrefix != WebRoutes.seasonPass ||
-                          PaidVisibilityControllerWeb.isVisible)
+                      if (gnbSecondaryVisible(item))
                         GnbNavRow(item: item, onNavigate: widget.onClose),
                   ],
                 ),

@@ -269,7 +269,11 @@ class _FriendListViewState extends State<FriendListView> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
                         children: [
-                          (_userViewModel.user.profile_image_url_user != '')
+                          (((_userViewModel.user.profile_image_url_user_thumb != null &&
+                                      _userViewModel.user.profile_image_url_user_thumb != '')
+                                  ? _userViewModel.user.profile_image_url_user_thumb
+                                  : _userViewModel.user.profile_image_url_user) ??
+                              '') != ''
                               ? Stack(
                             children: [
                               Container(
@@ -289,7 +293,11 @@ class _FriendListViewState extends State<FriendListView> {
                                   ),
                                 ),
                                 child: ExtendedImage.network(
-                                  _userViewModel.user.profile_image_url_user,
+                                  ((_userViewModel.user.profile_image_url_user_thumb != null &&
+                                              _userViewModel.user.profile_image_url_user_thumb != '')
+                                          ? _userViewModel.user.profile_image_url_user_thumb
+                                          : _userViewModel.user.profile_image_url_user) ??
+                                      '',
                                   shape: BoxShape.circle,
                                   width: 56,
                                   height: 56,

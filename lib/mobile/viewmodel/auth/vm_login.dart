@@ -245,7 +245,18 @@ class LoginViewModel extends GetxController {
       } catch (_) {}
 
       final NaverLoginResult result = await FlutterNaverLogin.logIn();
-      final String? naverAccessToken = result.accessToken?.accessToken;
+      String? naverAccessToken = result.accessToken?.accessToken;
+      // Android: logIn() 결과에 accessToken이 안 담기는 경우가 있다(status=loggedIn인데 토큰 null).
+      // 로그인 성공이면 별도 호출로 현재 액세스 토큰을 가져온다.
+      if (result.status == NaverLoginStatus.loggedIn &&
+          (naverAccessToken == null || naverAccessToken.isEmpty)) {
+        try {
+          final token = await FlutterNaverLogin.getCurrentAccessToken();
+          if (token.accessToken.isNotEmpty) naverAccessToken = token.accessToken;
+        } catch (e) {
+          print('네이버 getCurrentAccessToken 실패: $e');
+        }
+      }
       if (result.status != NaverLoginStatus.loggedIn ||
           naverAccessToken == null || naverAccessToken.isEmpty) {
         CustomFullScreenDialog.cancelDialog(); // 취소/실패

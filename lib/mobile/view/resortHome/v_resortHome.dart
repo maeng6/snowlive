@@ -21,6 +21,7 @@ import 'package:com.snowlive/core/viewmodel/ranking/vm_rankingList_recordRoom.da
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_alarmCenter.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_openChatAlarm.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_liveOnAlarm.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
 import 'package:com.snowlive/core/viewmodel/community/vm_communityAlarm.dart';
 import 'package:com.snowlive/mobile/viewmodel/vm_eventAlarm.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_resortHome.dart';
@@ -399,7 +400,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                   CustomFullScreenDialog.showDialog();
                                                   await _resortHomeViewModel.liveOff({
                                                     "user_id":_userViewModel.user.user_id
-                                                  }, _userViewModel.user.user_id);
+                                                  }, _userViewModel.user.user_id, manualByUser: true);
                                                   CustomFullScreenDialog.cancelDialog();
                                                   Get.back();
                                                   await _userViewModel.updateUserModel_api(_userViewModel.user.user_id);
@@ -556,7 +557,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                 CustomFullScreenDialog.showDialog();
                                                 await _resortHomeViewModel.liveOff({
                                                   "user_id":_userViewModel.user.user_id
-                                                }, _userViewModel.user.user_id);
+                                                }, _userViewModel.user.user_id, manualByUser: true);
                                                 CustomFullScreenDialog.cancelDialog();
                                                 Get.back();
                                                 await _userViewModel.updateUserModel_api(_userViewModel.user.user_id);
@@ -632,6 +633,12 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                 colorText: SDSColor.snowliveBlack,
                                 duration: Duration(milliseconds: 3000),
                               );
+                            } else {
+                              // 라이브온 성공(스키장 내) → 자동 라이브온 1회 유도.
+                              // (available·enabled·'이미 물어봄' 게이팅은 서비스 내부에서 처리)
+                              if (Get.isRegistered<AutoLiveOnService>()) {
+                                AutoLiveOnService.to.promptEnableAfterManualLiveOn();
+                              }
                             }
                           }
                         },
@@ -3199,6 +3206,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
           mostRiddenSlope: todayCard.mostRiddenSlope ?? '',
           mostRiddenCount: todayCard.mostRiddenCount ?? 0,
           topSpeed: todayCard.topSpeed ?? 0,
+          avgSpeed: todayCard.avgSpeed ?? 0,
           totalDistance: todayCard.totalDistance ?? 0,
           avgSlope: todayCard.avgSlope ?? 0,
           riderTitle: todayCard.riderTitle ?? '',

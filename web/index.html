@@ -43,6 +43,192 @@
   <link rel="icon" type="image/png" href="favicon.png?v=2">
 
   <title>스노우라이브</title>
+
+  <!-- 카카오맵 SDK (데이터랩 궤적 지도용) -->
+  <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey=6f54ae227955d0a1c9e634a8fe00063b&autoload=false"></script>
+  <script>
+  // Flutter(데이터랩)에서 호출: 카카오 위성지도 위에 궤적(폴리곤 라인 없음) + 흰 음영.
+  // target = DOM요소 또는 id문자열. coords = [[lat,lng], ...], animate=true면 마커가 '부드럽게' 재생.
+  window.snowliveRideMap = function(target, coords, animate){
+    var el = (typeof target === 'string') ? document.getElementById(target) : target;
+    if(!el || !coords || coords.length < 2) return;
+    // 카카오 SDK 로드 대기(최대 ~5초). 실패하면 사유 표기.
+    var waited = 0;
+    (function waitKakao(){
+      if(!window.kakao || !kakao.maps || !kakao.maps.load){
+        if(waited > 5000){ el.innerHTML = '<div style="padding:16px;color:#64748b;font-size:13px;text-align:center">지도를 불러오지 못했어요(카카오 SDK 미로드)</div>'; return; }
+        waited += 150; setTimeout(waitKakao, 150); return;
+      }
+      kakao.maps.load(function(){ _snowDrawMap(el, coords, animate); });
+    })();
+  };
+  function _snowDrawMap(el, coords, animate){
+    try{
+        // 레이아웃(크기) 준비 대기 — 0x0일 때 그리면 지도가 안 뜬다.
+        if(!el.isConnected || el.offsetWidth < 10 || el.offsetHeight < 10){
+          el._snowWait = (el._snowWait||0) + 1;
+          if(el._snowWait > 40){ return; }
+          setTimeout(function(){ _snowDrawMap(el, coords, animate); }, 80); return;
+        }
+        // 이전 애니메이션 정리(재생성 대비)
+        if(el._snowRaf){ cancelAnimationFrame(el._snowRaf); el._snowRaf=null; }
+        el.innerHTML='';
+        var path = coords.map(function(c){ return new kakao.maps.LatLng(c[0], c[1]); });
+        var minLa=1e9,maxLa=-1e9,minLn=1e9,maxLn=-1e9;
+        coords.forEach(function(c){ if(c[0]<minLa)minLa=c[0]; if(c[0]>maxLa)maxLa=c[0]; if(c[1]<minLn)minLn=c[1]; if(c[1]>maxLn)maxLn=c[1]; });
+        var bounds = new kakao.maps.LatLngBounds();
+        path.forEach(function(ll){ bounds.extend(ll); });
+        // 위성(HYBRID) 지도
+        var map = new kakao.maps.Map(el, {center: path[0], level: 3, mapTypeId: kakao.maps.MapTypeId.HYBRID});
+        map.setBounds(bounds, 24, 24, 24, 24);
+        // 터치기기: 두 손가락일 때만 패닝/확대. 한 손가락은 페이지 스크롤로(지도 안 흔들림).
+        if('ontouchstart' in window){
+          // 한 손가락: 지도 안 움직이고 페이지 스크롤(pan-y). 두 손가락: 지도만 패닝/줌, 화면 스크롤 차단(none+preventDefault).
+          var setGesture=function(two){ map.setDraggable(two); map.setZoomable(two); el.style.touchAction = two ? 'none' : 'pan-y'; };
+          setGesture(false);
+          el.addEventListener('touchstart', function(e){ setGesture(e.touches.length>=2); }, {passive:true});
+          el.addEventListener('touchmove', function(e){
+            if(e.touches.length>=2){ setGesture(true); e.preventDefault(); } // 두 손가락 → 화면 스크롤 막기
+          }, {passive:false});
+          el.addEventListener('touchend', function(e){ if(e.touches.length<2) setGesture(false); }, {passive:true});
+        }
+        // 위성 위 옅은 흰 음영(궤적 가독성↑, 궤적보다 아래). 넉넉히 덮어 팬/줌 유지.
+        var dLa=(maxLa-minLa)||0.01, dLn=(maxLn-minLn)||0.01, mg=3;
+        new kakao.maps.Rectangle({ map:map, strokeWeight:0, fillColor:'#ffffff', fillOpacity:0.3, zIndex:1,
+          bounds:new kakao.maps.LatLngBounds(
+            new kakao.maps.LatLng(minLa-dLa*mg, minLn-dLn*mg),
+            new kakao.maps.LatLng(maxLa+dLa*mg, maxLn+dLn*mg)) });
+        // 궤적 라인(폴리곤 경계선은 그리지 않음)
+        new kakao.maps.Polyline({ map:map, path:path, strokeWeight:5,
+          strokeColor:'#2E90FA', strokeOpacity:0.98, strokeStyle:'solid', zIndex:10 });
+        // 시작/끝 점
+        function dot(ll,color){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:12,
+          content:'<div style="width:12px;height:12px;border-radius:50%;background:'+color+';border:2px solid #fff;box-shadow:0 0 3px rgba(0,0,0,.5)"></div>' }); }
+        dot(path[0], '#2E9E63'); dot(path[path.length-1], '#E4564E');
+        if(animate){
+          var mk = new kakao.maps.CustomOverlay({ map:map, position:path[0], yAnchor:0.5, xAnchor:0.5, zIndex:20,
+            content:'<div style="width:6px;height:6px;border-radius:50%;background:#FACC15;border:1px solid #fff;box-shadow:0 0 4px rgba(250,204,21,.95)"></div>' });
+          // 점 사이를 선형보간해 60fps로 부드럽게 이동(끊김 제거). 전체 주행 ~한 바퀴 duration.
+          var n = path.length;
+          var dur = Math.max(4000, Math.min(16000, n * 70)); // ms
+          var t0 = null;
+          function frame(ts){
+            if(t0===null) t0=ts;
+            var frac = ((ts - t0) % dur) / dur;          // 0..1 반복
+            var fp = frac * (n - 1);
+            var i = Math.floor(fp); if(i >= n-1) i = n-2;
+            var f = fp - i;
+            var a = path[i], b = path[i+1], pos;
+            // 지도 투영(화면 픽셀) 공간에서 보간 → 그려진 폴리라인(직선 화면 세그먼트) 위에 정확히 위치.
+            // 위경도 선형보간은 줌아웃 시 선과 어긋나므로 사용 안 함.
+            try{
+              var proj = map.getProjection();
+              var pa = proj.containerPointFromCoords(a);
+              var pb = proj.containerPointFromCoords(b);
+              pos = proj.coordsFromContainerPoint(
+                new kakao.maps.Point(pa.x + (pb.x-pa.x)*f, pa.y + (pb.y-pa.y)*f));
+            }catch(e){
+              pos = new kakao.maps.LatLng(
+                a.getLat() + (b.getLat()-a.getLat())*f,
+                a.getLng() + (b.getLng()-a.getLng())*f);
+            }
+            mk.setPosition(pos);
+            el._snowRaf = requestAnimationFrame(frame);
+          }
+          el._snowRaf = requestAnimationFrame(frame);
+        }
+    }catch(e){ console.log('snowliveRideMap error', e); }
+  }
+
+  // 데이터랩 '내 라이딩' 누적 궤적용 — 여러 궤적을 색상별로 한 지도에 겹쳐 그린다.
+  // target=DOM/id, data={lines:[{color,coords:[[lat,lng]]}], slopes:[{area:[[lat,lng]],axis:[[lat,lng]]}]}.
+  // 어드민 라이딩 조회와 동일 구성(HYBRID 위성 + 전체 흰 음영 + 슬로프 폴리곤/축 + 얇은 casing/color 라인 + 시작/끝 점).
+  window.snowliveRideMapMulti = function(target, data){
+    var el = (typeof target === 'string') ? document.getElementById(target) : target;
+    if(!el) return;
+    var waited = 0;
+    (function waitKakao(){
+      if(!window.kakao || !kakao.maps || !kakao.maps.load){
+        if(waited > 5000){ el.innerHTML = '<div style="padding:16px;color:#64748b;font-size:13px;text-align:center">지도를 불러오지 못했어요(카카오 SDK 미로드)</div>'; return; }
+        waited += 150; setTimeout(waitKakao, 150); return;
+      }
+      kakao.maps.load(function(){ _snowDrawMulti(el, data||{}); });
+    })();
+  };
+  function _snowDrawMulti(el, data){
+    try{
+      if(!el.isConnected || el.offsetWidth < 10 || el.offsetHeight < 10){
+        el._snowWaitM = (el._snowWaitM||0) + 1;
+        if(el._snowWaitM > 40){ return; }
+        setTimeout(function(){ _snowDrawMulti(el, data); }, 80); return;
+      }
+      el._snowWaitM = 0;
+      el.innerHTML='';
+      var lines = (data.lines||[]).filter(function(l){ return l && l.coords && l.coords.length >= 2; });
+      var slopes = data.slopes||[];
+      if(lines.length === 0){
+        el.innerHTML = '<div style="padding:16px;color:#94a3b8;font-size:13px;text-align:center">행을 선택하면 궤적이 표시돼요.</div>';
+        return;
+      }
+      var minLa=1e9,maxLa=-1e9,minLn=1e9,maxLn=-1e9;
+      var acc=function(la,ln){ if(la<minLa)minLa=la; if(la>maxLa)maxLa=la; if(ln<minLn)minLn=ln; if(ln>maxLn)maxLn=ln; };
+      lines.forEach(function(l){ l.coords.forEach(function(c){ acc(c[0],c[1]); }); });
+      slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ acc(c[0],c[1]); }); });
+      var center = new kakao.maps.LatLng((minLa+maxLa)/2, (minLn+maxLn)/2);
+      var map = new kakao.maps.Map(el, {center: center, level: 3, mapTypeId: kakao.maps.MapTypeId.HYBRID});
+      var bounds = new kakao.maps.LatLngBounds();
+      lines.forEach(function(l){ l.coords.forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
+      slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
+      map.setBounds(bounds, 24, 24, 24, 24);
+      // 데스크톱: 기본 휠은 페이지 스크롤(지도 안 움직임). Ctrl+휠일 때만 지도 확대·축소.
+      map.setZoomable(false);
+      el.addEventListener('wheel', function(e){
+        if(!e.ctrlKey) return;           // 일반 휠 = 페이지 스크롤로 통과
+        e.preventDefault();
+        try{
+          var lvl = map.getLevel();
+          var rect = el.getBoundingClientRect();
+          var anchor = map.getProjection().coordsFromContainerPoint(
+            new kakao.maps.Point(e.clientX - rect.left, e.clientY - rect.top));
+          map.setLevel(e.deltaY > 0 ? lvl + 1 : lvl - 1, {anchor: anchor});
+        }catch(_){ map.setLevel(map.getLevel() + (e.deltaY > 0 ? 1 : -1)); }
+      }, {passive:false});
+      if('ontouchstart' in window){
+        var setGesture=function(two){ map.setDraggable(two); map.setZoomable(two); el.style.touchAction = two ? 'none' : 'pan-y'; };
+        setGesture(false);
+        el.addEventListener('touchstart', function(e){ setGesture(e.touches.length>=2); }, {passive:true});
+        el.addEventListener('touchmove', function(e){ if(e.touches.length>=2){ setGesture(true); e.preventDefault(); } }, {passive:false});
+        el.addEventListener('touchend', function(e){ if(e.touches.length<2) setGesture(false); }, {passive:true});
+      }
+      // 흰 음영 — 지도 전체를 덮도록 넉넉히(짧은 라이딩은 최소줌 한계로 데이터보다 화면이 커서 ±고정폭으로 채운다).
+      var pad = Math.max((maxLa-minLa)||0.01, (maxLn-minLn)||0.01) * 30 + 0.5;
+      new kakao.maps.Rectangle({ map:map, strokeWeight:0, fillColor:'#ffffff', fillOpacity:0.3, zIndex:1,
+        bounds:new kakao.maps.LatLngBounds(
+          new kakao.maps.LatLng(minLa-pad, minLn-pad),
+          new kakao.maps.LatLng(maxLa+pad, maxLn+pad)) });
+      // 슬로프 폴리곤(경계)+진행축 — 음영 위, 궤적 아래(어드민과 동일).
+      slopes.forEach(function(s){
+        if(s.area && s.area.length>=3){
+          var ppath = s.area.map(function(c){ return new kakao.maps.LatLng(c[0], c[1]); });
+          new kakao.maps.Polygon({ map:map, path:ppath, strokeWeight:3, strokeColor:'#1f2937', strokeOpacity:1, fillColor:'#64748b', fillOpacity:0.04, zIndex:5 });
+        }
+        if(s.axis && s.axis.length>=2){
+          var apath = s.axis.map(function(c){ return new kakao.maps.LatLng(c[0], c[1]); });
+          new kakao.maps.Polyline({ map:map, path:apath, strokeWeight:2, strokeColor:'#475569', strokeOpacity:0.95, strokeStyle:'shortdash', zIndex:6 });
+        }
+      });
+      function dot(ll,color){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:12,
+        content:'<div style="width:10px;height:10px;border-radius:50%;background:'+color+';border:2px solid #fff;box-shadow:0 0 3px rgba(0,0,0,.5)"></div>' }); }
+      // 궤적 — 얇게(어드민 core=1.5: casing 4 / line 1.5).
+      lines.forEach(function(l){
+        var path = l.coords.map(function(c){ return new kakao.maps.LatLng(c[0], c[1]); });
+        new kakao.maps.Polyline({ map:map, path:path, strokeWeight:4, strokeColor:'#0b1220', strokeOpacity:0.85, zIndex:9 });
+        new kakao.maps.Polyline({ map:map, path:path, strokeWeight:1.5, strokeColor:(l.color||'#2E90FA'), strokeOpacity:1, zIndex:10 });
+        dot(path[0], '#2E9E63'); dot(path[path.length-1], '#E4564E');
+      });
+    }catch(e){ console.log('snowliveRideMapMulti error', e); }
+  }
+  </script>
   <link rel="manifest" href="manifest.json">
 
   <!-- 구조화 데이터(JSON-LD): 검색엔진이 사이트명·로고·조직을 인식하게 한다. -->

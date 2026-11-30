@@ -12,6 +12,11 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
   /// Live Activity 인스턴스 보관 (activityId -> Activity<LiveOnActivityAttributes>)
   var liveActivities: [String: Any] = [:]
 
+  /// Live Activity push 토큰 캐시 — Dart 핸들러가 아직 준비 안 됐을 때 유실 방지(준비되면 replay).
+  var pendingPtsToken: String? = nil
+  var pendingUpdateTokens: [String: String] = [:]
+  weak var liveActivityChannelRef: FlutterMethodChannel? = nil
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
@@ -235,64 +240,71 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
           result(nil)  // iOS 16.1 미만은 무시
         }
 
+      // ---------- Dart 토큰 핸들러 준비됨 → 캐시된 토큰 재전송 ----------
+      case "flushPendingTokens":
+        if #available(iOS 16.1, *) {
+          self.flushPendingLiveActivityTokens()
+        }
+        result(nil)
+
       default:
         result(FlutterMethodNotImplemented)
       }
     }
     print("🔌 live_activity channel registered")
 
-    // ============================
-    // 3) App Icon 채널 (대체 아이콘 전환)
-    // ============================
-    // 홈화면 아이콘은 Info.plist의 CFBundleAlternateIcons에 '미리 번들된' 아이콘
-    // 중에서만 전환 가능(임의 서버 이미지 불가). 서버(check-wb) → variant 키 →
-    // UIApplication.setAlternateIconName. 'default'는 nil(기본 아이콘 복귀).
-    // ⚠️ 기본 동작은 "아이콘이 변경되었습니다" 시스템 팝업이 뜬다(Apple 공식 동작).
-    let appIconChannel = FlutterMethodChannel(
-      name: "app_icon",
-      binaryMessenger: controller.binaryMessenger
-    )
-    // variant 키 → Info.plist CFBundleAlternateIcons 키. (default는 nil = 기본 아이콘)
-    let iconNames: [String: String?] = [
-      "default": nil,
-      "xmas": "AppIconXmas",
-      "newyear": "AppIconNewyear",
-    ]
-    appIconChannel.setMethodCallHandler { (call, result) in
-      switch call.method {
-      case "setIcon":
-        guard UIApplication.shared.supportsAlternateIcons else {
-          result(FlutterError(code: "UNSUPPORTED", message: "Alternate icons not supported", details: nil))
-          return
+    // Live Activity 토큰 관찰(push-to-start / 업데이트) → Dart로 전달 → 백엔드 등록.
+    // iOS 17.2+ 완전종료 자동라이브온에서 LA를 '띄우려면' push-to-start 토큰이 백엔드에 있어야 한다.
+    self.startLiveActivityTokenObservers(channel: liveActivityChannel)
+  }
+
+  // MARK: - Live Activity Push 토큰 관찰
+  private func startLiveActivityTokenObservers(channel: FlutterMethodChannel) {
+    guard #available(iOS 16.1, *) else { return }
+    self.liveActivityChannelRef = channel
+
+    // 1) push-to-start 토큰(iOS 17.2+): 앱 설치당 1개, 간헐 갱신. 완전종료 LA 시작에 필요.
+    if #available(iOS 17.2, *) {
+      Task {
+        for await tokenData in Activity<LiveOnActivityAttributes>.pushToStartTokenUpdates {
+          let hex = tokenData.map { String(format: "%02x", $0) }.joined()
+          print("🪪 [LA] pushToStart token: \(hex.prefix(12))…")
+          await MainActor.run {
+            self.pendingPtsToken = hex // Dart 미준비 대비 캐시
+            channel.invokeMethod("onPushToStartToken", arguments: hex)
+          }
         }
-        let args = call.arguments as? [String: Any]
-        let variant = (args?["variant"] as? String) ?? "default"
-        let targetName: String? = iconNames[variant] ?? nil
-        // 이미 같은 아이콘이면 호출 생략(불필요한 시스템 팝업 방지).
-        if UIApplication.shared.alternateIconName == targetName {
-          result(true); return
-        }
-        DispatchQueue.main.async {
-          UIApplication.shared.setAlternateIconName(targetName) { error in
-            if let error = error {
-              print("❌ [AppIcon] setAlternateIconName 실패: \(error.localizedDescription)")
-              result(FlutterError(code: "SET_ICON_ERROR", message: error.localizedDescription, details: nil))
-            } else {
-              print("✅ [AppIcon] 아이콘 전환 → \(targetName ?? "default")")
-              result(true)
+      }
+    }
+
+    // 2) 새로 생성되는 모든 LA를 관찰 → 각 LA의 업데이트 토큰을 등록(푸시 콘텐츠 갱신용).
+    Task {
+      for await activity in Activity<LiveOnActivityAttributes>.activityUpdates {
+        let actId = activity.id
+        Task {
+          for await tokenData in activity.pushTokenUpdates {
+            let hex = tokenData.map { String(format: "%02x", $0) }.joined()
+            print("🪪 [LA] update token(\(actId)): \(hex.prefix(12))…")
+            await MainActor.run {
+              self.pendingUpdateTokens[actId] = hex // Dart 미준비 대비 캐시
+              channel.invokeMethod("onUpdateToken",
+                                   arguments: ["activityId": actId, "token": hex])
             }
           }
         }
-      case "currentIcon":
-        let name = UIApplication.shared.alternateIconName
-        // 역매핑: nil → 'default', 그 외 CFBundle 키 → variant.
-        let variant = iconNames.first(where: { $0.value == name })?.key ?? "default"
-        result(variant)
-      default:
-        result(FlutterMethodNotImplemented)
       }
     }
-    print("🔌 app_icon channel registered")
+  }
+
+  /// Dart가 토큰 핸들러를 등록한 직후 호출 → 이미 받아둔 토큰을 재전송(유실 방지).
+  private func flushPendingLiveActivityTokens() {
+    guard let channel = self.liveActivityChannelRef else { return }
+    if let pts = self.pendingPtsToken {
+      channel.invokeMethod("onPushToStartToken", arguments: pts)
+    }
+    for (actId, tok) in self.pendingUpdateTokens {
+      channel.invokeMethod("onUpdateToken", arguments: ["activityId": actId, "token": tok])
+    }
   }
 
   // MARK: - Deep Link (URL Scheme) 처리

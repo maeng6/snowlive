@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'slope_geometry.dart';
 import 'polygon_session_machine.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
@@ -66,6 +69,8 @@ class PolygonRidingController {
     };
     _machine = m;
     onLog?.call('폴리곤 슬로프 ${slopes.length}개 로드 (exit=$exitTol, band=$band, grace=${reentryGraceSec}s)');
+    // 리조트 재진입 = 네트워크가 돌아왔을 가능성 → 밀린 커밋을 먼저 비운다.
+    drainQueue();
   }
 
   /// 위치 스트림에서 매 좌표 호출 (writePolygon일 때만 판별)
@@ -123,24 +128,105 @@ class PolygonRidingController {
     } catch (_) {
       deviceId = null;
     }
-    try {
-      final res = await _api.commitRide({
-        'user_id': userId,
-        if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
-        'sessions': [session],
-      });
-      if (!res.success) {
-        onError?.call('poly_commit_failed',
-            'commit-ride failed (slope=${ev.slopeId}, dist=${ev.distanceM.toStringAsFixed(0)}m)');
-      }
-      final data = res.success ? (res.data as Map<String, dynamic>?) : null;
-      onCommitted?.call(ev, data);
+    // 1) 즉시 전송 — 네트워크 일시장애(산 위 음영/와이파이 전환)엔 몇 번 백오프 재시도.
+    final sent = await _sendSessions([session], deviceId, ev: ev);
+    if (sent != null) {
+      onCommitted?.call(ev, sent);
       onLog?.call('☁ commit-ride ${ev.name} (${ev.distanceM.toStringAsFixed(0)}m) '
-          '→ ${data?['inserted_count'] ?? '실패'}');
+          '→ ${sent['inserted_count'] ?? 0}');
+      // 이번에 성공 = 네트워크 살아있음 → 밀려있던 큐도 비운다.
+      unawaited(drainQueue(deviceId: deviceId));
+      return;
+    }
+    // 2) 끝내 실패 → 영구 큐에 적재(앱 재시작·다음 라이딩/재진입 때 재전송).
+    //    서버 commit-ride에 재전송 중복가드가 있어 중복 적재돼도 안전하다.
+    await _enqueue(session);
+    onError?.call('poly_commit_error',
+        'commit-ride 전송 실패 → 재시도 큐 적재 (slope=${ev.slopeId}, dist=${ev.distanceM.toStringAsFixed(0)}m)');
+    onLog?.call('commit-ride 실패 → 큐에 저장(나중에 자동 재전송)');
+    onCommitted?.call(ev, null); // UI 흐름 유지(집계는 다음 fetch에 반영)
+  }
+
+  /// 세션들을 commit-ride로 전송(백오프 재시도). 성공 시 응답 data, 실패 시 null.
+  Future<Map<String, dynamic>?> _sendSessions(
+      List<Map<String, dynamic>> sessions, String? deviceId,
+      {CommitEvent? ev}) async {
+    const delays = [Duration.zero, Duration(seconds: 2), Duration(seconds: 5)];
+    for (var i = 0; i < delays.length; i++) {
+      if (delays[i] > Duration.zero) await Future.delayed(delays[i]);
+      try {
+        final res = await _api.commitRide({
+          'user_id': userId,
+          if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+          'sessions': sessions,
+        });
+        if (res.success) {
+          return (res.data as Map<String, dynamic>?) ?? const <String, dynamic>{};
+        }
+        // 서버가 명시적으로 거부(4xx 등) = 재시도해도 동일 → 즉시 포기.
+        onError?.call('poly_commit_failed',
+            'commit-ride failed (status, try ${i + 1})');
+        return null;
+      } catch (e) {
+        // 네트워크 예외만 재시도(ClientException/SocketException: timeout·주소할당 실패 등).
+        onLog?.call('commit-ride 재시도 ${i + 1}/${delays.length} 예외: $e');
+      }
+    }
+    return null;
+  }
+
+  static const String _qKeyPrefix = 'poly_commit_queue_';
+  static const int _qMax = 50; // 과도 적재 방지
+  String get _qKey => '$_qKeyPrefix$userId';
+
+  Future<void> _enqueue(Map<String, dynamic> session) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final list = sp.getStringList(_qKey) ?? <String>[];
+      list.add(jsonEncode(session));
+      // 상한 초과 시 오래된 것부터 버린다(가장 최근 세션 우선 보존).
+      while (list.length > _qMax) {
+        list.removeAt(0);
+      }
+      await sp.setStringList(_qKey, list);
     } catch (e) {
-      onError?.call('poly_commit_error',
-          'commit-ride exception (slope=${ev.slopeId}): $e');
-      onLog?.call('commit-ride 예외: $e');
+      onLog?.call('commit 큐 저장 실패: $e');
+    }
+  }
+
+  /// 영구 큐에 쌓인 실패 세션을 재전송한다(성공분만 큐에서 제거).
+  Future<void> drainQueue({String? deviceId}) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final list = sp.getStringList(_qKey) ?? <String>[];
+      if (list.isEmpty) return;
+      String? dev = deviceId;
+      if (dev == null) {
+        try {
+          dev = await getSecureStorage().read(key: 'device_id');
+        } catch (_) {
+          dev = null;
+        }
+      }
+      final remaining = <String>[];
+      for (final raw in list) {
+        Map<String, dynamic>? session;
+        try {
+          session = jsonDecode(raw) as Map<String, dynamic>;
+        } catch (_) {
+          continue; // 깨진 항목은 버림
+        }
+        final ok = await _sendSessions([session], dev);
+        if (ok == null) {
+          remaining.add(raw); // 아직 실패 → 유지
+        }
+      }
+      await sp.setStringList(_qKey, remaining);
+      if (remaining.length != list.length) {
+        onLog?.call('commit 큐 재전송: ${list.length - remaining.length}건 성공, ${remaining.length}건 대기');
+      }
+    } catch (e) {
+      onLog?.call('commit 큐 비우기 실패: $e');
     }
   }
 }

@@ -4,6 +4,8 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_detail_view.dart';
+import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +33,93 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   // 데이터 요약 기간(기본: 로드된 라이딩의 최소~최대 날짜).
   DateTime? _sumStart;
   DateTime? _sumEnd;
+
+  // 스키장·슬로프 필터 + 선택 누적궤적. (데이터랩은 백엔드에서 활성 기록만 내려받음)
+  int? _resortFilter; // null = 전체 스키장
+  int? _slopeFilter; // null = 전체 슬로프
+  final Set<int> _selected = {}; // riding_track_id(=ranking_id)
+  List<RideTrackLine> _cumLines = [];
+  bool _cumLoading = false;
+  int _cumReq = 0;
+
+  // ───────────────────────── 필터/선택 ─────────────────────────
+  List<Map<String, dynamic>> get _filteredTracks => _tracks.where((r) {
+        if (_resortFilter != null &&
+            (r['resort_id'] as num?)?.toInt() != _resortFilter) return false;
+        if (_slopeFilter != null &&
+            (r['slope_id'] as num?)?.toInt() != _slopeFilter) return false;
+        return true;
+      }).toList();
+
+  void _pruneSelection() {
+    final ids = _filteredTracks
+        .where((r) => r['has_track'] == true && r['viewable'] == true)
+        .map((r) => (r['riding_track_id'] as num).toInt())
+        .toSet();
+    _selected.removeWhere((id) => !ids.contains(id));
+  }
+
+  /// 행 탭 — 그 행 하나로 선택을 '대체'(단일 선택).
+  void _selectOnly(int id) {
+    setState(() => _selected
+      ..clear()
+      ..add(id));
+    _reloadCum();
+  }
+
+  /// 체크박스 탭 — 누적 선택(추가/해제).
+  void _toggleSelect(int id) {
+    setState(() {
+      if (_selected.contains(id)) {
+        _selected.remove(id);
+      } else {
+        _selected.add(id);
+      }
+    });
+    _reloadCum();
+  }
+
+  void _selectAll() {
+    final ids = _filteredTracks
+        .where((r) => r['has_track'] == true && r['viewable'] == true)
+        .map((r) => (r['riding_track_id'] as num).toInt());
+    setState(() => _selected
+      ..clear()
+      ..addAll(ids));
+    _reloadCum();
+  }
+
+  void _clearSelect() {
+    setState(() => _selected.clear());
+    _reloadCum();
+  }
+
+  Future<void> _reloadCum() async {
+    final req = ++_cumReq;
+    if (_selected.isEmpty) {
+      setState(() => _cumLines = []);
+      return;
+    }
+    final uid = Get.isRegistered<UserViewModel>()
+        ? Get.find<UserViewModel>().user?.user_id
+        : null;
+    final userId = (uid is int) ? uid : int.tryParse('$uid');
+    if (userId == null) return;
+    setState(() => _cumLoading = true);
+    final res =
+        await _rideApi.fetchRideTracks(userId: userId, ids: _selected.toList());
+    if (!mounted || req != _cumReq) return;
+    final lines = <RideTrackLine>[];
+    if (res.success && res.data is Map && res.data['tracks'] is List) {
+      for (final e in (res.data['tracks'] as List)) {
+        lines.add(RideTrackLine.fromJson(Map<String, dynamic>.from(e)));
+      }
+    }
+    setState(() {
+      _cumLines = lines;
+      _cumLoading = false;
+    });
+  }
 
   @override
   void initState() {
@@ -329,17 +418,20 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
     );
   }
 
-  // 그리드 열: 날짜 | 시간 | 슬로프 | 소요시간 | 경로(재생) | 경사 | 거리 | 평균속도 | 최고속도 | 점수.
+  // 그리드 열(최고속도는 노이즈↑로 유저 미노출 — 어드민 라이딩조회에서만 참고):
+  // 선택 | 스키장 | 슬로프 | 거리(m) | 평균속도 | 경사도 | 진행률 | 거리점수 | 경사점수 | 속도점수 | 총점 | 시각.
   static const List<String> _colHeads = [
-    '날짜', '시간', '슬로프', '소요시간', '경로', '경사', '거리', '평균속도', '최고속도', '점수',
+    '선택', '스키장', '슬로프', '거리(m)', '평균속도', '경사도', '진행률',
+    '거리점수', '경사점수', '속도점수', '총점', '시각',
   ];
   // 각 열의 가변폭 비율(Expanded flex). 카드 너비를 꽉 채워 가로스크롤이 없다.
   static const List<int> _colFlex = [
-    80, 52, 104, 78, 48, 52, 68, 72, 72, 56,
+    34, 80, 80, 60, 60, 56, 56, 64, 64, 64, 54, 92,
   ];
-  // 경로(index 4)는 가운데 재생버튼. 숫자 열(경사~점수, index 5~)은 오른쪽 정렬.
-  static const int _pathCol = 4;
-  static const int _firstNumericCol = 5;
+  // 선택(0)은 가운데. 숫자 열(거리~총점, index 3~10)은 오른쪽 정렬. 시각(11)은 왼쪽.
+  static const int _selCol = 0;
+  static const int _firstNumericCol = 3;
+  static const int _lastNumericCol = 10;
 
   /// 날짜 그룹 교차 음영 — 스노우라이브 블루를 옅게(0.06의 1.3배인 0.078).
   static final Color _kRowShade =
@@ -351,7 +443,7 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   Map<String, dynamic> _computeSummary() {
     int count = 0, spdN = 0;
     double dur = 0, dist = 0, spdSum = 0, maxSpd = 0, scoreSum = 0;
-    for (final t in _tracks) {
+    for (final t in _filteredTracks) {
       final day = DateTime.tryParse(_datePart(_when(t)));
       if (day == null) continue;
       if (_sumStart != null && day.isBefore(_sumStart!)) continue;
@@ -495,8 +587,6 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
                   _summaryTile(
                       '평균속도', '${(s['avg'] as double).toStringAsFixed(1)}km/h'),
                   _summaryTile(
-                      '최고속도', '${(s['max'] as double).toStringAsFixed(1)}km/h'),
-                  _summaryTile(
                       '합산점수', (s['score'] as double).toStringAsFixed(1)),
                 ],
               );
@@ -505,45 +595,182 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
         ),
       );
 
-  Widget _ridingListCard() => _card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionTitle('내 라이딩'),
-            const SizedBox(height: SDSSpacing.md),
-            if (_loadingTracks)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 30),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_tracks.isEmpty)
+  Widget _ridingListCard() {
+    final rows = _filteredTracks;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('내 라이딩'),
+          const SizedBox(height: SDSSpacing.sm),
+          if (_loadingTracks)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 30),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...[
+            _cumPanel(),
+            const SizedBox(height: 10),
+            _toolbar(),
+            const SizedBox(height: 10),
+            if (rows.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text('아직 기록된 라이딩이 없어요. 폴리곤 라이딩 후 확인해주세요.',
+                child: Text(
+                    _tracks.isEmpty
+                        ? '아직 기록된 라이딩이 없어요. 폴리곤 라이딩 후 확인해주세요.'
+                        : '조건에 맞는 라이딩이 없어요.',
                     style: SDSTextStyle.regular
                         .copyWith(fontSize: 14, color: SDSColor.gray500)),
               )
             else
-              _rideTable(),
-            if (_tracks.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text('경로의 재생 버튼을 누르면 라이딩 궤적을 볼 수 있어요.',
-                  style: SDSTextStyle.regular
-                      .copyWith(fontSize: 12, color: SDSColor.gray500)),
-            ],
+              _rideTable(rows),
+            const SizedBox(height: 8),
+            Text('행을 누르면 그 궤적만 표시돼요. 체크박스를 켜면 누적으로 겹쳐 봅니다. '
+                '(행을 길게 누르면 상세 재생 · 지도는 Ctrl+휠로 확대·축소)',
+                style: SDSTextStyle.regular
+                    .copyWith(fontSize: 12, color: SDSColor.gray500)),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// 선택한 라이딩의 궤적(누적) 패널.
+  Widget _cumPanel() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KakaoMultiTrackMapView(lines: _cumLines, height: 300),
+          const SizedBox(height: 6),
+          Text(
+            _cumLoading
+                ? '궤적 불러오는 중…'
+                : (_selected.isEmpty
+                    ? '행을 선택하면 궤적이 표시돼요.'
+                    : '선택 ${_selected.length}개 · 누적 궤적'),
+            style:
+                SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray500),
+          ),
+        ],
+      );
+
+  /// 필터(스키장·슬로프) + 전체보기/전체해제.
+  Widget _toolbar() {
+    // 스키장 목록.
+    final resortItems = <DropdownMenuItem<int?>>[
+      const DropdownMenuItem(value: null, child: Text('전체 스키장')),
+    ];
+    final rseen = <int, String>{};
+    for (final r in _tracks) {
+      final rid = (r['resort_id'] as num?)?.toInt();
+      if (rid != null && !rseen.containsKey(rid)) {
+        rseen[rid] = r['resort_name']?.toString() ?? '스키장 $rid';
+      }
+    }
+    for (final e in (rseen.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value)))) {
+      resortItems.add(DropdownMenuItem(value: e.key, child: Text(e.value)));
+    }
+    // 슬로프 목록(선택된 스키장으로 한정).
+    final slopeItems = <DropdownMenuItem<int?>>[
+      const DropdownMenuItem(value: null, child: Text('전체 슬로프')),
+    ];
+    final seen = <int, String>{};
+    for (final r in _tracks) {
+      if (_resortFilter != null &&
+          (r['resort_id'] as num?)?.toInt() != _resortFilter) continue;
+      final sid = (r['slope_id'] as num?)?.toInt();
+      if (sid != null && !seen.containsKey(sid)) {
+        seen[sid] = r['slope']?.toString() ?? '슬로프 $sid';
+      }
+    }
+    for (final e in (seen.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value)))) {
+      slopeItems.add(DropdownMenuItem(value: e.key, child: Text(e.value)));
+    }
+    // 현재 슬로프 선택이 스키장 필터 밖이면 무효화.
+    final slopeValue = seen.containsKey(_slopeFilter) ? _slopeFilter : null;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _dropBox(DropdownButtonHideUnderline(
+          child: DropdownButton<int?>(
+            value: _resortFilter,
+            isDense: true,
+            style: SDSTextStyle.regular
+                .copyWith(fontSize: 13, color: SDSColor.gray900),
+            items: resortItems,
+            onChanged: (v) {
+              setState(() {
+                _resortFilter = v;
+                _slopeFilter = null; // 스키장 바뀌면 슬로프 초기화
+                _pruneSelection();
+              });
+              _reloadCum();
+            },
+          ),
+        )),
+        _dropBox(DropdownButtonHideUnderline(
+          child: DropdownButton<int?>(
+            value: slopeValue,
+            isDense: true,
+            style: SDSTextStyle.regular
+                .copyWith(fontSize: 13, color: SDSColor.gray900),
+            items: slopeItems,
+            onChanged: (v) {
+              setState(() {
+                _slopeFilter = v;
+                _pruneSelection();
+              });
+              _reloadCum();
+            },
+          ),
+        )),
+        _toolBtn('전체보기', _selectAll, filled: true),
+        _toolBtn('전체 해제', _clearSelect),
+      ],
+    );
+  }
+
+  Widget _dropBox(Widget child) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: SDSColor.gray200),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: child,
+      );
+
+  Widget _toolBtn(String label, VoidCallback onTap, {bool filled = false}) =>
+      InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: filled ? SDSColor.snowliveBlue : SDSColor.snowliveWhite,
+            border: Border.all(
+                color: filled ? SDSColor.snowliveBlue : SDSColor.gray200),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(label,
+              style: SDSTextStyle.bold.copyWith(
+                  fontSize: 13,
+                  color: filled ? SDSColor.snowliveWhite : SDSColor.gray700)),
         ),
       );
 
   /// 9열 그리드 표. 가변폭 열이라 카드 너비를 꽉 채우고 가로스크롤이 없다.
   /// 같은 날짜 그룹은 같은 배경색이고, 날짜가 바뀔 때마다 흰색↔옅은 회색으로
   /// 번갈아 칠해 날짜 구분을 돕는다(날짜 기준=실제 라이딩 시각 pass_time).
-  Widget _rideTable() {
-    // 최신순으로 정렬된 _tracks를 훑으며 날짜 그룹별 음영 플래그를 만든다.
+  Widget _rideTable(List<Map<String, dynamic>> rows) {
+    // 날짜 그룹별 음영 플래그.
     final shaded = <bool>[];
     String? prevDate;
     bool shade = false; // 첫 그룹은 흰색
-    for (final t in _tracks) {
+    for (final t in rows) {
       final d = _datePart(_when(t));
       if (prevDate != null && d != prevDate) shade = !shade;
       shaded.add(shade);
@@ -554,17 +781,14 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _tableHeader(),
-        for (var i = 0; i < _tracks.length; i++)
+        for (var i = 0; i < rows.length; i++)
           _tableRow(
-            _tracks[i],
+            rows[i],
             shaded[i],
-            // 같은 날짜 그룹의 시작/끝 행(위/아래 테두리용).
             isGroupStart: i == 0 ||
-                _datePart(_when(_tracks[i])) !=
-                    _datePart(_when(_tracks[i - 1])),
-            isGroupEnd: i == _tracks.length - 1 ||
-                _datePart(_when(_tracks[i])) !=
-                    _datePart(_when(_tracks[i + 1])),
+                _datePart(_when(rows[i])) != _datePart(_when(rows[i - 1])),
+            isGroupEnd: i == rows.length - 1 ||
+                _datePart(_when(rows[i])) != _datePart(_when(rows[i + 1])),
           ),
       ],
     );
@@ -579,8 +803,8 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
             for (var i = 0; i < _colHeads.length; i++)
               _cell(_colHeads[i], _colFlex[i],
                   header: true,
-                  right: i >= _firstNumericCol,
-                  center: i == _pathCol),
+                  right: i >= _firstNumericCol && i <= _lastNumericCol,
+                  center: i == _selCol),
           ],
         ),
       );
@@ -588,61 +812,69 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   Widget _tableRow(Map<String, dynamic> t, bool shaded,
       {bool isGroupStart = false, bool isGroupEnd = false}) {
     final viewable = t['viewable'] == true;
+    final selectable = viewable && t['has_track'] == true;
     final id = (t['riding_track_id'] as num).toInt();
+    final selected = _selected.contains(id);
     final when = _when(t);
+    final cov = t['coverage'];
 
-    // 같은 날짜 그룹의 시작/끝에 스노우라이브 블루 테두리선.
+    // 배경: 선택>날짜그룹 음영.
+    final bg = selected
+        ? SDSColor.snowliveBlue.withValues(alpha: 0.14)
+        : (shaded ? _kRowShade : SDSColor.snowliveWhite);
+
     const line = BorderSide(color: SDSColor.snowliveBlue, width: 1.2);
-    return Container(
-      decoration: BoxDecoration(
-        color: shaded ? _kRowShade : SDSColor.snowliveWhite,
-        border: Border(
-          top: isGroupStart ? line : BorderSide.none,
-          bottom: isGroupEnd ? line : BorderSide.none,
+    return InkWell(
+      onTap: selectable ? () => _selectOnly(id) : null,
+      onLongPress: viewable ? () => _openRideDialog(id) : null,
+      child: Container(
+        decoration: BoxDecoration(
+          color: bg,
+          border: Border(
+            top: isGroupStart ? line : BorderSide.none,
+            bottom: isGroupEnd ? line : BorderSide.none,
+          ),
         ),
-      ),
-      child: Row(
-        children: [
-          _cell(_dateLabel(_datePart(when)), _colFlex[0]),
-          _cell(_timePart(when), _colFlex[1]),
-          _cell('${t['slope'] ?? '-'}', _colFlex[2]),
-          _cell(_fmtDurSec((t['duration_s'] as num?)?.toDouble() ?? 0),
-              _colFlex[3]),
-          _playCell(_colFlex[4], id, viewable),
-          _cell('${t['gradient'] ?? 0}%', _colFlex[5], right: true),
-          _cell('${t['distance'] ?? 0}m', _colFlex[6], right: true),
-          _cell('${t['avg_speed'] ?? 0}', _colFlex[7], right: true),
-          _cell('${t['max_speed'] ?? 0}', _colFlex[8], right: true),
-          _cell('${t['score'] ?? 0}', _colFlex[9],
-              right: true, color: SDSColor.gray900),
-        ],
+        child: Row(
+          children: [
+            _selCellW(_colFlex[_selCol], selectable, selected, id),
+            _cell('${t['resort_name'] ?? '-'}', _colFlex[1]),
+            _cell('${t['slope'] ?? '-'}', _colFlex[2]),
+            _cell('${t['distance'] ?? 0}', _colFlex[3], right: true),
+            _cell('${t['avg_speed'] ?? 0}', _colFlex[4], right: true),
+            _cell('${t['gradient'] ?? 0}%', _colFlex[5], right: true),
+            _cell(cov == null ? '-' : '$cov%', _colFlex[6], right: true),
+            _cell(_numStr(t['score_dist']), _colFlex[7], right: true),
+            _cell(_numStr(t['score_grad']), _colFlex[8], right: true),
+            _cell(_numStr(t['score_speed']), _colFlex[9], right: true),
+            _cell('${t['score'] ?? 0}', _colFlex[10],
+                right: true, color: SDSColor.gray900),
+            _cell(_passLabel(when), _colFlex[11]),
+          ],
+        ),
       ),
     );
   }
 
-  /// 경로 열 — 가운데 재생버튼. 눌러야 라이딩 궤적 다이얼로그가 뜬다.
-  Widget _playCell(int flex, int id, bool viewable) => Expanded(
+  /// 선택 체크 셀 — 이 셀을 탭하면 '누적' 선택(행 탭은 단일 대체). 체크박스만 독립 탭.
+  Widget _selCellW(int flex, bool selectable, bool selected, int id) => Expanded(
         flex: flex,
-        child: Center(
-          child: viewable
-              ? InkWell(
-                  onTap: () => _openRideDialog(id),
-                  borderRadius: BorderRadius.circular(20),
-                  child: Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border:
-                          Border.all(color: SDSColor.snowliveBlue, width: 1.6),
-                    ),
-                    child: const Icon(Icons.play_arrow,
-                        size: 16, color: SDSColor.snowliveBlue),
-                  ),
-                )
-              : const Icon(Icons.lock,
-                  size: 15, color: SDSColor.gray300),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: selectable ? () => _toggleSelect(id) : null,
+          child: Center(
+            child: Icon(
+              selected
+                  ? Icons.check_box
+                  : (selectable
+                      ? Icons.check_box_outline_blank
+                      : Icons.remove),
+              size: 18,
+              color: selected
+                  ? SDSColor.snowliveBlue
+                  : (selectable ? SDSColor.gray400 : SDSColor.gray200),
+            ),
+          ),
         ),
       );
 
@@ -766,16 +998,16 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
     return s.length >= 10 ? s.substring(0, 10) : s;
   }
 
-  /// yyyy-MM-dd → YY.MM.DD (그리드 날짜 라벨).
-  String _dateLabel(String ymd) => ymd.length >= 10
-      ? '${ymd.substring(2, 4)}.${ymd.substring(5, 7)}.${ymd.substring(8, 10)}'
-      : ymd;
-
-  /// 시작 시각 HH:MM.
-  String _timePart(String when) {
+  /// 시각 라벨(어드민과 동일: MM-DD HH:MM).
+  String _passLabel(String when) {
     final s = when.replaceAll('T', ' ');
-    return s.length >= 16 ? s.substring(11, 16) : '';
+    final mmdd = s.length >= 10 ? s.substring(5, 10) : s;
+    final hm = s.length >= 16 ? s.substring(11, 16) : '';
+    return hm.isEmpty ? mmdd : '$mmdd $hm';
   }
+
+  /// 숫자 표시(없으면 '-').
+  String _numStr(dynamic v) => v == null ? '-' : '$v';
 
   /// 천단위 콤마(예: 7700 → 7,700).
   String _comma(num v) => v
