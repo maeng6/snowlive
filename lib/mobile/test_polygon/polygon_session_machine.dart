@@ -78,6 +78,15 @@ class _Cand {
   double get coverageM => covRatio * s.axisLen;
 }
 
+/// 진입 확정 전 모아두는 점(세션 확정 시 소급 track 시드용 — 폴리곤 최상단 손실 방지).
+class _EntryPt {
+  final GeoPt pt;
+  final DateTime t;
+  final double? alt;
+  final double pr;
+  _EntryPt(this.pt, this.t, this.alt, this.pr);
+}
+
 /// 폴리곤 라이딩 판별 상태머신 (계획서 §3). 순수 로직 — GPS/서버 의존 없음.
 /// dedup: 종료된 후보 그룹을 **최종 진행률(비율)** 로 비교해 가장 완주에 가까운
 /// 슬로프만 남긴다(bounded hold). 절대 거리(m)가 아니라 비율이라 길이 편향이 없다.
@@ -96,15 +105,24 @@ class PolygonSessionMachine {
   // '빠른 실제 라이딩'을 오삭제한다. 평활 속도의 상위값(p80)이 이 스키속도(km/h) 이상이면
   // 고도가 어떻든 실제 하강(라이딩)으로 보고 고도 가드로 드롭하지 않는다(리프트는 3~6km/h).
   final double skiSpeedKmh;
+  // 🆕 누적 진입게이트: 앵커(이번 체류 최저 진행률) 대비 '순 진행률 증가'가 이 비율 이상이면
+  // 세션 확정. 연속 2점 하강(entryConfirm)이 성긴 GPS/중간진입/노이즈로 끊겨도 순 하강이
+  // 쌓이면 시작 → 교차슬로프/희소GPS 미커밋 방지.
+  final double entryGainRatio;
+  // 앵커보다 이 비율 이상 '뒤로' 가면(리프트 상행·역행) 그 지점으로 재앵커 → 리프트 배제 유지.
+  final double entryRetreatRatio;
 
   PolygonSessionMachine(this.slopes,
       {this.entryConfirm = 2, this.exitConfirm = 2, this.bandM = 25, this.noiseFloorM = 5,
       this.minDescentM = 15, this.minDescentRatio = 0.05, this.reentryGraceMs = 8000,
-      this.altRiseTolM = 1.0, this.minNetDescentM = 3.0, this.skiSpeedKmh = 15.0});
+      this.altRiseTolM = 1.0, this.minNetDescentM = 3.0, this.skiSpeedKmh = 15.0,
+      this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03});
 
   final Map<int, _Cand> _active = {};
   final Map<int, int> _entryStreak = {};
   final Map<int, double> _lastPr = {};
+  // 진입 확정 전 연속-하강 점 버퍼(슬로프별) — 세션 확정 시 track 앞에 소급 포함.
+  final Map<int, List<_EntryPt>> _entryBuf = {};
   double? _prevAlt; // 직전 점의 고도(기기 단일 스트림) — 진입 시 '고도 상승 여부' 판별용
   final List<_Cand> _cluster = []; // 시간상 겹치는 후보 그룹 (dedup용)
 
@@ -142,18 +160,50 @@ class PolygonSessionMachine {
           // (전진투영으로 진행률 증가하는 리프트는 데이터상 없음 — 그런 궤적은 실제 라이딩이었음)
           final altRising = alt != null && _prevAlt != null && alt > _prevAlt! + altRiseTolM;
           final descending = last != null && pr > last + 1e-9 && !altRising;
+          // 연속-하강 점을 버퍼에 모은다. 하강이 끊기면(또는 첫 점이면) 버퍼를 현재 점으로 리셋.
+          // → 세션 확정 시 이 버퍼 전체를 track 앞에 소급 포함해 '폴리곤 최상단 손실'을 없앤다.
+          // 진입 버퍼(누적 진입게이트):
+          //  · 앵커(buf.first) = 이번 폴리곤 체류의 '최저 진행률' 진입점.
+          //  · 앵커보다 entryRetreatRatio 이상 뒤로 가면(리프트 상행/역행) 그 지점으로 재앵커.
+          //  · 그 외 점은 모두 버퍼에 쌓는다 — 한 번의 노이즈로 버퍼를 비우지 않아 성긴 GPS를 견딘다.
+          final buf = _entryBuf.putIfAbsent(s.slopeId, () => <_EntryPt>[]);
+          if (buf.isEmpty) {
+            buf.add(_EntryPt(p, t, alt, pr));
+          } else if (pr < buf.first.pr - entryRetreatRatio) {
+            buf
+              ..clear()
+              ..add(_EntryPt(p, t, alt, pr));
+          } else {
+            buf.add(_EntryPt(p, t, alt, pr));
+          }
           _entryStreak[s.slopeId] = descending ? (_entryStreak[s.slopeId] ?? 0) + 1 : 0;
           _lastPr[s.slopeId] = pr;
-          if ((_entryStreak[s.slopeId] ?? 0) >= entryConfirm - 1 && last != null) {
-            final cand = _Cand(s, last, t, t, p);
-            cand.maxProgress = pr;
-            cand.addBin(pr);
-            cand.track.add(p);
-            cand.trackT.add(t);
-            cand.trackAlt.add(alt);
+          // 확정 조건(둘 중 하나 충족):
+          //  (A) 기존: 연속 entryConfirm점 하강 — 조밀 GPS일 때 즉시 시작(회귀 없음).
+          //  (B) 누적: 앵커 대비 순 진행률 증가 ≥ entryGainRatio — 성긴 GPS·중간진입·노이즈 견딤.
+          //      순 진행률 증가 = 하강 방향(리프트는 진행률 감소 → 재앵커되어 못 넘음).
+          final legacyOk = (_entryStreak[s.slopeId] ?? 0) >= entryConfirm - 1 && last != null;
+          final cumOk = buf.length >= 2 && (pr - buf.first.pr) >= entryGainRatio;
+          if (legacyOk || cumOk) {
+            // 진입 run의 '첫 점'을 entry로, 버퍼 전체를 track에 소급 포함(기존엔 확정점부터만 담겨 상단 손실).
+            final seed = buf.isNotEmpty
+                ? List<_EntryPt>.from(buf)
+                : <_EntryPt>[_EntryPt(p, t, alt, pr)];
+            final cand = _Cand(s, seed.first.pr, seed.first.t, t, p);
+            for (final e in seed) {
+              cand.track.add(e.pt);
+              cand.trackT.add(e.t);
+              cand.trackAlt.add(e.alt);
+              cand.addBin(e.pr);
+              if (e.pr > cand.maxProgress) cand.maxProgress = e.pr;
+            }
+            cand.lastPr = pr;
+            cand.lastInsidePt = p;
+            cand.lastInsideAt = t;
             _active[s.slopeId] = cand;
             _cluster.add(cand);
-            _log('▶ 세션시작 ${s.name} (진입 pr=${last.toStringAsFixed(2)})');
+            _entryBuf.remove(s.slopeId);
+            _log('▶ 세션시작 ${s.name} (진입 pr=${seed.first.pr.toStringAsFixed(2)}, 시드 ${seed.length}점)');
           }
         } else {
           // 폴리곤 밖이면 진입 기준선(_lastPr)을 리셋한다. 안 그러면 '직전 방문의 오래된
@@ -163,6 +213,7 @@ class PolygonSessionMachine {
           // '새로 연속 하강'해야만 진입하므로, 진행률이 감소하는 리프트는 애초에 시작되지 않는다.
           _lastPr.remove(s.slopeId);
           _entryStreak[s.slopeId] = 0;
+          _entryBuf.remove(s.slopeId);
         }
       } else {
         // 활성 세션
@@ -226,6 +277,7 @@ class PolygonSessionMachine {
     c.reason = reason;
     _active.remove(c.s.slopeId);
     _entryStreak[c.s.slopeId] = 0;
+    _entryBuf.remove(c.s.slopeId);
     // [임시/디버그] 세션 종료 시점·사유 로그(폴리곤이탈/연속후퇴/세션종료)
     _log('◂ 세션종료 ${c.s.name} ($reason) maxPr=${c.maxProgress.toStringAsFixed(2)} '
         'cov=${c.coverageM.toStringAsFixed(0)}m 점=${c.track.length}');

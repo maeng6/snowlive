@@ -51,6 +51,9 @@ List<CommitEvent> run(List<SlopePoly> slopes, List<GeoPt> pts) {
     m.onPoint(p, t);
     t = t.add(const Duration(seconds: 1));
   }
+  // 실제 앱은 라이브오프 시 flush로 잔여 세션을 정산한다. 합성 꼬리는 reentryGrace(8s)를
+  // 못 넘겨 자동종료되지 않으므로, 테스트도 동일하게 flush로 마감한다.
+  m.flush(t);
   return m.commits;
 }
 
