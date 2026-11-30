@@ -52,6 +52,7 @@ class _Cand {
   bool active = true;
   double lastPr;              // 직전 진행률 (연속 역행 판정용)
   double retreatM = 0;        // 연속 역행 누적(m) — 전진 시 0으로 리셋
+  int maxProgIdx = 0;         // track 내 최고 진행률 점의 인덱스 — 밴드초과 종료 시 리프트 꼬리 절단용
   final List<DateTime> trackT = [];   // track[i] 시각 (per-point 샘플용)
   final List<double?> trackAlt = [];  // track[i] 고도(m, 없으면 null)
 
@@ -195,7 +196,10 @@ class PolygonSessionMachine {
               cand.trackT.add(e.t);
               cand.trackAlt.add(e.alt);
               cand.addBin(e.pr);
-              if (e.pr > cand.maxProgress) cand.maxProgress = e.pr;
+              if (e.pr > cand.maxProgress) {
+                cand.maxProgress = e.pr;
+                cand.maxProgIdx = cand.track.length - 1;
+              }
             }
             cand.lastPr = pr;
             cand.lastInsidePt = p;
@@ -225,7 +229,10 @@ class PolygonSessionMachine {
           c.lastInsidePt = p;
           c.outside = 0;
           c.addBin(pr);
-          if (pr > c.maxProgress) c.maxProgress = pr;
+          if (pr > c.maxProgress) {
+            c.maxProgress = pr;
+            c.maxProgIdx = c.track.length - 1;
+          }
           // 연속 역행 누적: 뒤로 가면 쌓고, 앞으로(또는 정체) 가면 0으로 리셋.
           // 폴리곤 내부에서 리프트 타고 올라갔다 내려오면 밴드(bandM=25m) 초과 후퇴로 세션이
           // 분리돼 재하강이 새 커밋이 된다. (S자 카빙의 순간 역행은 곧 전진으로 리셋돼 안 쌓임)
@@ -273,7 +280,19 @@ class PolygonSessionMachine {
 
   void _end(_Cand c, DateTime t, String reason) {
     c.active = false;
-    c.endedAt = t;
+    // 밴드초과(연속후퇴)로 끝나면 하강 뒤에 '리프트로 되올라간 꼬리'가 track에 붙어 있다.
+    // 그 V자 꼬리 때문에 궤적이 구불(curvature↑)해져 finalize의 지터 필터에 하강 세션이
+    // 통째로 폐기된다(= 같은 슬로프 재하강 랩이 2런→1런으로 누락). 최고 진행률 지점까지만
+    // 남기고 꼬리를 잘라 순수 하강만 커밋한다. 종료시각도 그 지점으로.
+    if (reason == '연속후퇴' && c.maxProgIdx >= 0 && c.maxProgIdx < c.track.length - 1) {
+      final keep = c.maxProgIdx + 1;
+      c.track.removeRange(keep, c.track.length);
+      c.trackT.removeRange(keep, c.trackT.length);
+      c.trackAlt.removeRange(keep, c.trackAlt.length);
+      c.endedAt = c.trackT.isNotEmpty ? c.trackT.last : t;
+    } else {
+      c.endedAt = t;
+    }
     c.reason = reason;
     _active.remove(c.s.slopeId);
     _entryStreak[c.s.slopeId] = 0;
