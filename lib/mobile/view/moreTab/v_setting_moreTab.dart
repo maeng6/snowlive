@@ -5,7 +5,6 @@ import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_licenseListPage.dart';
 import 'package:com.snowlive/mobile/view/ride/v_rideListPage.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_notificationSetting_moreTab.dart';
-import 'package:com.snowlive/mobile/view/moreTab/v_liveNotiSetting_moreTab.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
 import 'package:com.snowlive/mobile/service/field_log.dart';
 import 'package:share_plus/share_plus.dart';
@@ -95,7 +94,7 @@ class Setting_moreTabView extends StatelessWidget {
                     Get.to(() => const NotificationSettingView());
                   },
                   title: Text(
-                    '알림',
+                    '알림 및 라이브 온',
                     style: SDSTextStyle.bold.copyWith(
                         fontSize: 15,
                         color: SDSColor.gray900),
@@ -187,27 +186,13 @@ class Setting_moreTabView extends StatelessWidget {
                     width: 24,
                   ),
                 ),
-                // 라이브 알림 — 어드민 '앱 설정'에서 이 유저에게 열어준 경우에만 노출.
-                // 하위에 '자동 라이브온(FG)' / '도착 라이브 알림' 두 토글.
-                Obx(() {
-                  final svc = AutoLiveOnService.to;
-                  if (!svc.available.value) return const SizedBox.shrink();
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    minVerticalPadding: 20,
-                    onTap: () => Get.to(() => const LiveNotiSettingView()),
-                    title: Text('라이브 알림',
-                        style: SDSTextStyle.bold
-                            .copyWith(fontSize: 15, color: SDSColor.gray900)),
-                    trailing: Image.asset('assets/imgs/icons/icon_arrow_g.png',
-                        height: 24, width: 24),
-                  );
-                }),
+                // (라이브 알림 메뉴 제거: 자동 라이브온 2개 토글은 '알림' 페이지로 이동)
                 // (라이딩 궤적·친구 실시간 위치 메뉴 제거: 친구 바텀시트 탭으로 이동)
                 // (로그 전송 버튼 제거: 전 유저가 라이브오프 때마다 자동 업로드 — 수동 전송 불필요)
                 // [필드테스트] 자동 라이브온/백그라운드 기록 영구 로그 공유·초기화.
-                // 자동 라이브온을 어드민이 열어준 유저(테스터)에게만 노출. FieldLog.enabled=false면 완전 숨김.
-                if (FieldLog.enabled && AutoLiveOnService.to.available.value) ...[
+                // 테스터(서버 is_test_user)에게만 노출 — 자동 라이브온 노출모드(전체ON 포함)와 무관.
+                // FieldLog.enabled=false면 완전 숨김.
+                if (FieldLog.enabled && AutoLiveOnService.to.isTester.value) ...[
                   ListTile(
                     contentPadding: EdgeInsets.symmetric(horizontal: 16),
                     minVerticalPadding: 20,

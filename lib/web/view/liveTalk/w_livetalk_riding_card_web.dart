@@ -231,10 +231,10 @@ class LiveTalkRidingCardWeb extends StatelessWidget {
             ),
             Expanded(
               child: _StatColumn(
-                label: '평균 속도',
+                label: '최고 속도',
                 labelSize: _s(12),
                 gap: _s(2),
-                value: _valueWithUnit(card.avgSpeed, digits: 1, unit: 'km/h', unitSize: _s(14)),
+                value: _valueWithUnit(card.topSpeed, digits: 1, unit: 'km/h', unitSize: _s(14)),
               ),
             ),
           ],

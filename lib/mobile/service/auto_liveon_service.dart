@@ -79,6 +79,10 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
   /// 어드민이 이 유저에게 자동 라이브온을 열어줬는지(설정 토글 노출 여부).
   final RxBool available = false.obs;
 
+  /// 테스터(테스트계정) 여부 — 자동 라이브온 노출모드(전체ON 포함)와 **무관**하게
+  /// 서버 is_test_user로만 판정. 필드테스트 로그 버튼은 이 값으로만 게이트한다.
+  final RxBool isTester = false.obs;
+
   /// '스키장에서 앱 켜면 자동 라이브온'(포그라운드 경계 폴리곤 자동) 로컬 토글.
   final RxBool enabled = false.obs;
 
@@ -473,16 +477,20 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     final uid = _myUserId;
     if (uid <= 0) {
       available.value = false;
+      isTester.value = false;
       return;
     }
     try {
       final res = await _api.autoLiveonConfig(uid);
       if (!res.success || res.data is! Map) {
         available.value = false;
+        isTester.value = false;
         return;
       }
       final data = res.data as Map<String, dynamic>;
       available.value = data['auto_liveon_available'] == true;
+      // 테스터 여부는 노출모드(all/test/off)와 무관하게 서버 is_test_user로만 판정.
+      isTester.value = data['is_tester'] == true;
       _resorts
         ..clear()
         ..addAll(((data['resorts'] as List?) ?? const [])
@@ -496,6 +504,7 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[AutoLiveOn] refreshFromServer 오류: $e');
       available.value = false;
+      isTester.value = false;
       return;
     }
     await FieldLog.w('ui', 'config',

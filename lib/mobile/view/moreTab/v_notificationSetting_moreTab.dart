@@ -3,6 +3,8 @@ import 'package:com.snowlive/core/api/api_user.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_resortHome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
@@ -97,7 +99,7 @@ class _NotificationSettingViewState extends State<NotificationSettingView> {
           ),
         ),
         title: Text(
-          '알림',
+          '알림 및 라이브 온',
           style: SDSTextStyle.bold.copyWith(fontSize: 16, color: SDSColor.gray900),
         ),
         centerTitle: true,
@@ -117,6 +119,46 @@ class _NotificationSettingViewState extends State<NotificationSettingView> {
               value: _receiveFriendLiveon,
               onChanged: (v) => _update(field: 'receive_friend_liveon', value: v),
             ),
+            // 자동 라이브온 토글 2개 — 어드민이 이 유저에게 열어준 경우(available)에만 노출.
+            // (기존 '라이브 알림' 메뉴를 없애고 이 알림 페이지로 통합)
+            Obx(() {
+              final svc = AutoLiveOnService.to;
+              if (!svc.available.value) return const SizedBox.shrink();
+              return Column(
+                children: [
+                  Obx(() => _toggleRow(
+                        title: '스키장에서 앱 켜면 자동 라이브온',
+                        desc: '스키장 경계 안에서 앱을 켜면 라이브가 자동으로 시작돼요.',
+                        value: svc.enabled.value,
+                        onChanged: (v) async {
+                          if (v) {
+                            final ok = await Get.find<ResortHomeViewModel>()
+                                .ensureAutoLiveOnPrereqs();
+                            if (!ok) return; // 권한 미충족 → 안내 후 원복(Obx)
+                            await svc.setFgAuto(true);
+                          } else {
+                            await svc.setFgAuto(false);
+                          }
+                        },
+                      )),
+                  Obx(() => _toggleRow(
+                        title: '스키장에 도착하면 라이브 알림 받기',
+                        desc: '스키장에 도착하면 알림을 보내드려요.',
+                        value: svc.arrivalNotify.value,
+                        onChanged: (v) async {
+                          if (v) {
+                            final ok = await Get.find<ResortHomeViewModel>()
+                                .ensureAutoLiveOnPrereqs();
+                            if (!ok) return;
+                            await svc.setArrivalNotify(true);
+                          } else {
+                            await svc.setArrivalNotify(false);
+                          }
+                        },
+                      )),
+                ],
+              );
+            }),
           ],
         ),
       ),
@@ -125,6 +167,7 @@ class _NotificationSettingViewState extends State<NotificationSettingView> {
 
   Widget _toggleRow({
     required String title,
+    String? desc,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
@@ -134,10 +177,23 @@ class _NotificationSettingViewState extends State<NotificationSettingView> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Text(
-              title,
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: 15, color: SDSColor.gray900),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: SDSTextStyle.bold
+                      .copyWith(fontSize: 15, color: SDSColor.gray900),
+                ),
+                if (desc != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    desc,
+                    style: SDSTextStyle.regular
+                        .copyWith(fontSize: 12, color: SDSColor.gray500),
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(width: 12),

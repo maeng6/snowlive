@@ -442,6 +442,9 @@ class MoreTabMainView extends StatelessWidget {
                         // 카카오 채팅 문의 — 어드민 메뉴설정 토글(kakao_chat)로 노출 제어. 설정 메뉴 위.
                         FutureBuilder<bool>(
                           future: _kakaoChatVisible(),
+                          // 다른 메뉴처럼 즉시 노출(기본 true) — 응답 대기 동안 '한 박자 늦게' 뜨던
+                          // 현상 제거. 어드민 토글이 꺼진(false) 경우에만 응답 후 숨긴다.
+                          initialData: true,
                           builder: (context, snap) {
                             if (snap.data != true) return const SizedBox.shrink();
                             return Container(
@@ -451,7 +454,15 @@ class MoreTabMainView extends StatelessWidget {
                                 onTap: () {
                                   otherShare(contents: 'http://pf.kakao.com/_LxnDdG/chat');
                                 },
-                                leading: Image.asset('assets/imgs/logos/kakao_logo.png', width: 30),
+                                // 다른 메뉴 아이콘(30px) 슬롯은 유지하되 카카오 로고만 26px로 축소(여백 중앙).
+                                leading: SizedBox(
+                                  width: 30,
+                                  child: Center(
+                                    child: Image.asset(
+                                        'assets/imgs/logos/kakao_logo.png',
+                                        width: 26),
+                                  ),
+                                ),
                                 title: Transform.translate(
                                   offset: Offset(-8, 0),
                                   child: Text(
