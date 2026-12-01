@@ -1502,6 +1502,19 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     await bg.BackgroundGeolocation.start();
 
+    // 🔥🔥 iOS 백그라운드 연속추적 강제 — 이게 핵심.
+    // 플러그인은 기본적으로 자체 모션감지 state machine으로 '정지(stationary)'를 판단하면
+    // 백그라운드에서 onLocation을 거의 안 쏜다(iOS). 그 결과 화면 꺼진 채 타는 활강이
+    // 세션머신에 한 점도 안 들어와 통째로 유실된다(실제 사례: 호크2·스패 전구간 미기록).
+    // changePace(true)는 모션감지를 무시하고 '이동 중(moving)' 상태로 고정해 라이브 내내
+    // 연속으로 위치를 쏘게 한다. liveOff에서 bg_geo.stop() 시 자동 해제된다.
+    try {
+      await bg.BackgroundGeolocation.changePace(true);
+      print('📍 [BG] changePace(true) — 백그라운드 연속추적 강제 ON');
+    } catch (e) {
+      print('📍 [BG] changePace 실패: $e');
+    }
+
     // 위치 서비스(GPS) on/off 감지
     bg.BackgroundGeolocation.onProviderChange((bg.ProviderChangeEvent event) {
       print('📍 위치 제공자 상태 변경: enabled=${event.enabled}, status=${event.status}');
@@ -1588,8 +1601,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
 
       // 🛡️ 캐시된 오래된 위치 필터링 (iOS GPS 점프 방지)
-      final locationTimestamp = DateTime.parse(freshLocation.timestamp);
-      final positionAge = DateTime.now().difference(locationTimestamp);
+      // 타임스탬프 파싱 실패해도(비정형) 세션 피드가 끊기지 않도록 안전 파싱 — 실패 시
+      // 신선도 검사만 건너뛰고 좌표는 그대로 세션머신으로 흘려보낸다.
+      final locationTimestamp = DateTime.tryParse(freshLocation.timestamp);
+      final positionAge = locationTimestamp == null
+          ? Duration.zero
+          : DateTime.now().difference(locationTimestamp);
       if (positionAge.inSeconds > 10) {
         print('⚠️ [백그라운드] 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
         _sendLiveLog(
@@ -1620,7 +1637,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         heading: freshLocation.coords.heading,
         speed: freshLocation.coords.speed,
         speedAccuracy: freshLocation.coords.speedAccuracy,
-        timestamp: locationTimestamp,
+        timestamp: locationTimestamp ?? DateTime.now(),
         altitudeAccuracy: 0,
         headingAccuracy: 0,
       );
@@ -1896,19 +1913,28 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
 
   bool _isWithinRadius(Position position, String coordinatesStr, double radius) {
-    // 좌표 문자열을 위도와 경도로 변환
-    final parts = coordinatesStr.split(';POINT (')[1].replaceAll(')', '').split(' ');
-    final double longitude = double.parse(parts[0]);
-    final double latitude = double.parse(parts[1]);
+    // 좌표 문자열("...POINT (lng lat)")을 위경도로 변환. 서버가 빈/비정형 좌표를
+    // 내려줘도 매 GPS틱마다 예외가 터지지 않도록 전부 안전 파싱(실패 시 false).
+    try {
+      final idx = coordinatesStr.indexOf('POINT (');
+      if (idx < 0) return false;
+      final inner = coordinatesStr.substring(idx + 7).replaceAll(')', '').trim();
+      final parts = inner.split(RegExp(r'\s+'));
+      if (parts.length < 2) return false;
+      final double? longitude = double.tryParse(parts[0]);
+      final double? latitude = double.tryParse(parts[1]);
+      if (longitude == null || latitude == null) return false;
 
-    final distance = Geolocator.distanceBetween(
-      position.latitude,
-      position.longitude,
-      latitude,
-      longitude,
-    );
-
-    return distance <= radius;
+      final distance = Geolocator.distanceBetween(
+        position.latitude,
+        position.longitude,
+        latitude,
+        longitude,
+      );
+      return distance <= radius;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 영역 데이터가 비어있으면 재로드 (메모리 압박 대응)
@@ -2451,6 +2477,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     CustomFullScreenDialog.showDialog();
     try {
       print('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
+
+      // 0. 직전(크래시) 세션 로그 업로드 — 자동복구는 liveOff(showSummary:false)라
+      //    recorder.stop()을 안 타서 크래시 직전 로그가 안 올라간다. 끊김 원인 진단용으로
+      //    새 세션 시작 전에 남은 로그를 올린다(현재 세션 파일 제외, 성공 시 삭제).
+      try {
+        await RideLogRecorder.instance
+            .uploadOrphanLogs('liveOn_restored', userId: userId);
+      } catch (_) {}
 
       // 1. 이전 세션 정리 (liveOff)
       // - 서버에 liveOff 요청

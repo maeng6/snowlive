@@ -194,6 +194,60 @@ class RideLogRecorder {
     }
   }
 
+  /// 라이브 자동복구(앱 비정상 종료 후 재시작) 시, 직전(크래시) 세션에서 남은
+  /// 로그 파일을 서버로 업로드한다. 현재 세션 파일(_file)은 제외하고 최신 몇 개만.
+  /// 성공 시 해당 파일 삭제. liveOff(showSummary:false) 경로는 stop()을 안 타서
+  /// 그냥 두면 크래시 직전 로그가 영영 안 올라가므로(3일 뒤 prune), restore 시 이걸 호출.
+  Future<void> uploadOrphanLogs(String reason, {int? userId}) async {
+    final uid = userId ?? _sessionUserId;
+    if (uid == null) return;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final cur = _file?.path;
+      final files = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) =>
+              f.path.contains('ridelog_') &&
+              f.path.endsWith('.txt') &&
+              f.path != cur)
+          .toList()
+        ..sort((a, b) => b.path.compareTo(a.path)); // 파일명 타임스탬프 → 최신 먼저
+      int done = 0;
+      for (final f in files.take(3)) {
+        try {
+          if (!await f.exists()) continue;
+          final text = await f.readAsString();
+          if (text.trim().isEmpty) {
+            await f.delete();
+            continue;
+          }
+          final resp = await http
+              .post(
+                Uri.parse('${RankingAPI.baseUrl}/debug/ride-log/'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'user_id': uid,
+                  'display_name': '',
+                  'started_at': null,
+                  'app_info':
+                      '${Platform.operatingSystem} ${Platform.operatingSystemVersion} [$reason]',
+                  'log': text,
+                }),
+              )
+              .timeout(const Duration(seconds: 60));
+          if (resp.statusCode == 200 || resp.statusCode == 201) {
+            await f.delete();
+            done++;
+          }
+        } catch (_) {}
+      }
+      debugPrint('[RideLog] 고아로그 업로드($reason) $done건 (user_id=$uid)');
+    } catch (e) {
+      debugPrint('[RideLog] 고아로그 업로드 오류: $e');
+    }
+  }
+
   /// 온디바이스 롤링 캡: 3일 지난 로그 삭제 + 총합 20MB 초과 시 오래된 것부터 삭제.
   Future<void> _pruneOldLogs(Directory dir) async {
     try {
