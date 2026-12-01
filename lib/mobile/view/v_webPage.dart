@@ -22,7 +22,21 @@ class _WebPageState extends State<WebPage> {
     // ✅ WebViewController 초기화 (WebView 대신)
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse(widget.url ?? 'https://example.com'));
+      ..loadRequest(_withInAppFlag(widget.url ?? 'https://example.com'));
+  }
+
+  /// 스라웹(snowlive.kr / *.web.app)을 인앱 웹뷰로 열 때 inapp=1을 붙여
+  /// 웹의 '앱으로 보기' 유도 바텀시트를 띄우지 않게 한다.
+  Uri _withInAppFlag(String raw) {
+    Uri u = Uri.parse(raw);
+    try {
+      final h = u.host.toLowerCase();
+      final isSlWeb = h.contains('snowlive.kr') || h.endsWith('.web.app');
+      if (isSlWeb && u.queryParameters['inapp'] != '1') {
+        u = u.replace(queryParameters: {...u.queryParameters, 'inapp': '1'});
+      }
+    } catch (_) {}
+    return u;
   }
 
   @override

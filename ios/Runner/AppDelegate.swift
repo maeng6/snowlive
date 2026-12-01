@@ -4,6 +4,7 @@ import GoogleMaps
 import ActivityKit
 import UserNotifications
 import WidgetKit
+import CoreLocation  // 자동 라이브온: 네이티브 지오펜스(리전 모니터링)
 import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
 
 @main
@@ -15,7 +16,26 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
   /// Live Activity push 토큰 캐시 — Dart 핸들러가 아직 준비 안 됐을 때 유실 방지(준비되면 replay).
   var pendingPtsToken: String? = nil
   var pendingUpdateTokens: [String: String] = [:]
-  weak var liveActivityChannelRef: FlutterMethodChannel? = nil
+  // ⚠️ 강한 참조 필수: weak면 registerFlutterChannels 반환 후 채널 객체가 해제돼 nil이 되고,
+  //   네이티브→Dart invokeMethod가 조용히 무시된다(Dart→네이티브는 messenger 핸들러라 별개로 동작).
+  var liveActivityChannelRef: FlutterMethodChannel? = nil
+
+  // MARK: - 자동 라이브온 네이티브 지오펜스
+  /// 리전 모니터링용 CLLocationManager. **반드시 didFinishLaunching에서 생성·delegate 연결**해야
+  /// iOS가 리전 진입으로 앱을 백그라운드/완전종료에서 깨울 때 이 델리게이트로 이벤트가 온다.
+  /// (bg_geo 미사용 — OS 표준 리전 모니터링. 모니터 중인 리전은 앱 재실행에도 유지된다.)
+  let geofenceManager = CLLocationManager()
+  // ⚠️ 강한 참조 필수(weak면 채널 해제→arrivalTap 등 네이티브→Dart invoke가 무시됨). 도착알림 탭 라이브온 버그 원인.
+  var geofenceChannelRef: FlutterMethodChannel? = nil
+  // UserDefaults 키
+  static let kGeoLive = "snowlive_geo_live"              // 라이브 중이면 true → ENTER 알림 억제
+  static let kGeoPendingRid = "snowlive_geo_pending_rid" // 도착 알림 탭한 리조트 id(앱이 소비)
+  static let kGeoNames = "snowlive_geo_names"            // regionId → 리조트명
+  // 어드민 킬스위치: effective(노출범위 available && 유저 토글)=false면 ENTER 알림 억제.
+  // 기본 true(미설정 콜드스타트에서 과거 등록 리전이 즉시 막히지 않게; Dart가 곧 갱신).
+  static let kArrivalEnabled = "snowlive_geo_arrival_enabled"
+  // rid별 마지막 도착알림 시각(epoch). requestState가 등록마다 inside를 쏘므로 중복 억제용.
+  static let kGeoLastNoti = "snowlive_geo_last_noti"
 
   override func application(
     _ application: UIApplication,
@@ -30,6 +50,20 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
 
     // ✅ 알림 델리게이트
     UNUserNotificationCenter.current().delegate = self
+
+    // ✅ 자동 라이브온 지오펜스: CLLocationManager delegate를 여기서 연결한다.
+    //    iOS가 리전 진입으로 앱을 백그라운드/완전종료에서 깨우면 didFinishLaunching 직후
+    //    이 델리게이트로 didEnterRegion이 온다. 모니터 중인 리전은 앱 재실행에도 유지되므로,
+    //    여기서 delegate만 연결해두면 UI(Scene)가 없어도 ENTER를 받아 알림을 쏠 수 있다.
+    geofenceManager.delegate = self
+    geofenceManager.allowsBackgroundLocationUpdates = false // 연속 위치추적(파란화살표) 아님
+    // ★ 핵심: 리전 모니터링만 켜두면 iOS는 백그라운드에서 위치를 거의 안 받아 '밖→안 진입'을
+    //   평가할 기회가 없다(= Android는 되는데 iOS만 진입 미발사의 주원인). significant-location-
+    //   change를 함께 돌려 ~500m/수분 이동마다 앱을 깨우고, 깰 때 iOS가 모니터 리전을 재평가해
+    //   didEnterRegion이 발사되게 한다. SLC는 '항상 허용'이면 종료 상태에서도 앱을 깨운다.
+    //   (SLC 자체는 파란 화살표를 띄우지 않는다.)
+    startSignificantChangeIfPossible()
+    geofenceNativeLog("launch: delegate 연결(monitored=\(geofenceManager.monitoredRegions.count))")
 
     // ⚠️ iOS 26 UIScene 생명주기에선 이 시점에 window가 아직 없다(Scene 연결 시 생성).
     // 그래서 FlutterViewController가 필요한 채널 등록은 SceneDelegate가 Scene 연결 후
@@ -62,6 +96,50 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
       }
     }
     print("🔌 battery channel registered")
+
+    // ============================
+    // 1-b) 자동 라이브온 네이티브 지오펜스 채널
+    // ============================
+    let geofenceChannel = FlutterMethodChannel(
+      name: "snowlive/geofence",
+      binaryMessenger: controller.binaryMessenger
+    )
+    self.geofenceChannelRef = geofenceChannel
+    geofenceChannel.setMethodCallHandler { [weak self] (call, result) in
+      guard let self = self else { result(nil); return }
+      switch call.method {
+      case "register":
+        // args: { geofences: [ {id, latitude, longitude, radius, name} ] }
+        let args = call.arguments as? [String: Any]
+        let list = (args?["geofences"] as? [[String: Any]]) ?? []
+        self.registerGeofences(list)
+        result(true)
+      case "remove":
+        self.removeAllGeofences()
+        result(true)
+      case "setLive":
+        // args: { live: Bool } — 라이브 중이면 ENTER 알림 억제
+        let live = (call.arguments as? [String: Any])?["live"] as? Bool ?? false
+        UserDefaults.standard.set(live, forKey: AppDelegate.kGeoLive)
+        self.geofenceNativeLog("setLive=\(live)")
+        result(true)
+      case "setArrivalEnabled":
+        // args: { enabled: Bool } — 어드민 노출범위×유저토글의 실효값. false면 ENTER 알림 억제.
+        let en = (call.arguments as? [String: Any])?["enabled"] as? Bool ?? true
+        UserDefaults.standard.set(en, forKey: AppDelegate.kArrivalEnabled)
+        self.geofenceNativeLog("setArrivalEnabled=\(en)")
+        result(true)
+      case "consumePendingArrival":
+        // 도착 알림 탭으로 저장된 rid를 앱이 가져가고 비운다.
+        let d = UserDefaults.standard
+        let rid = d.integer(forKey: AppDelegate.kGeoPendingRid)
+        d.removeObject(forKey: AppDelegate.kGeoPendingRid)
+        result(rid > 0 ? rid : nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    print("📍 geofence channel registered")
 
     // ============================
     // 2) Live Activity 채널
@@ -380,6 +458,224 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
       // 통과
       DispatchQueue.main.async { completion(true) }
     }
+  }
+}
+
+// MARK: - 자동 라이브온 네이티브 지오펜스 (CLLocationManager 리전 모니터링)
+//
+// 설계: bg_geo 미사용. iOS 표준 리전 모니터링만 쓴다. 등록한 CLCircularRegion은 OS가 관리하며
+// 앱이 백그라운드/완전종료여도 경계 '진입' 시 OS가 앱을 깨워 didEnterRegion을 전달한다.
+// ENTER → (라이브 중이 아니면) 로컬 알림. 탭하면 rid를 저장하고 앱을 포그라운드로 연다.
+extension AppDelegate: CLLocationManagerDelegate {
+
+  private var geoNamesMap: [String: String] {
+    get { (UserDefaults.standard.dictionary(forKey: AppDelegate.kGeoNames) as? [String: String]) ?? [:] }
+    set { UserDefaults.standard.set(newValue, forKey: AppDelegate.kGeoNames) }
+  }
+
+  /// significant-location-change 모니터링 시작(가능하고 '항상 허용'일 때). 리전 모니터링이
+  /// 백그라운드에서 실제로 진입을 평가하도록 위치 subsystem을 깨워주는 역할. idempotent.
+  func startSignificantChangeIfPossible() {
+    guard CLLocationManager.significantLocationChangeMonitoringAvailable() else {
+      geofenceNativeLog("SLC 불가(기기 미지원)")
+      return
+    }
+    var authRaw = -1
+    if #available(iOS 14.0, *) { authRaw = Int(geofenceManager.authorizationStatus.rawValue) }
+    else { authRaw = Int(CLLocationManager.authorizationStatus().rawValue) }
+    // 3=authorizedAlways. always가 아니면 백그라운드 깨움이 제한되지만, 켜둬도 해롭지 않다.
+    geofenceManager.startMonitoringSignificantLocationChanges()
+    geofenceNativeLog("SLC 시작(auth=\(authRaw))")
+  }
+
+  func registerGeofences(_ list: [[String: Any]]) {
+    // 기존 리전 전부 해제 후 재등록(목록 갱신 대응). iOS 리전 20개 한도 — 리조트 원 19개면 OK.
+    startSignificantChangeIfPossible()
+    removeAllGeofences()
+    var names: [String: String] = [:]
+    var count = 0
+    for o in list {
+      guard let id = o["id"] as? String, !id.isEmpty else { continue }
+      let lat = (o["latitude"] as? NSNumber)?.doubleValue ?? (o["latitude"] as? Double) ?? 0
+      let lng = (o["longitude"] as? NSNumber)?.doubleValue ?? (o["longitude"] as? Double) ?? 0
+      var radius = (o["radius"] as? NSNumber)?.doubleValue ?? (o["radius"] as? Double) ?? 0
+      if radius <= 0 { continue }
+      if radius < 100 { radius = 100 }                 // OS 최소 반경 보정
+      let maxR = geofenceManager.maximumRegionMonitoringDistance
+      if maxR > 0 && radius > maxR { radius = maxR }
+      let region = CLCircularRegion(
+        center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+        radius: radius, identifier: id)
+      region.notifyOnEntry = true
+      region.notifyOnExit = false                      // 진입만 필요(단순화)
+      geofenceManager.startMonitoring(for: region)
+      // iOS는 백그라운드에서 '밖→안' 전이(didEnterRegion)를 자주 놓친다. 등록 직후 현재 상태를
+      // 직접 물어(requestState) '이미 안'이면 didDetermineState(.inside)에서 도착 처리한다.
+      geofenceManager.requestState(for: region)
+      if let nm = o["name"] as? String, !nm.isEmpty { names[id] = nm }
+      count += 1
+    }
+    geoNamesMap = names
+    // 권한 상태를 함께 남긴다. 백그라운드 ENTER는 '항상 허용'(authorizedAlways=3) 필수 —
+    // whenInUse(4)면 등록은 되지만 백그라운드에서 OS가 ENTER를 안 쏜다(= 푸시 안 옴의 유력 원인).
+    var authRaw = -1
+    if #available(iOS 14.0, *) { authRaw = Int(geofenceManager.authorizationStatus.rawValue) }
+    else { authRaw = Int(CLLocationManager.authorizationStatus().rawValue) }
+    geofenceNativeLog("register: \(count)개 등록(monitored=\(geofenceManager.monitoredRegions.count), auth=\(authRaw) [0:미결정 2:거부 3:항상 4:사용중만], maxR=\(geofenceManager.maximumRegionMonitoringDistance))")
+  }
+
+  func removeAllGeofences() {
+    for r in geofenceManager.monitoredRegions { geofenceManager.stopMonitoring(for: r) }
+    UserDefaults.standard.removeObject(forKey: AppDelegate.kGeoNames)
+  }
+
+  private func ridFromIdentifier(_ id: String) -> Int {
+    // "resort_<rid>_<idx>" → rid
+    let parts = id.split(separator: "_")
+    if parts.count >= 2, let rid = Int(parts[1]) { return rid }
+    return -1
+  }
+
+  func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
+    let rid = ridFromIdentifier(region.identifier)
+    let live = UserDefaults.standard.bool(forKey: AppDelegate.kGeoLive)
+    // 어드민 킬스위치: 미설정이면 기본 허용(true). 꺼져 있으면(effective=false) 알림 억제.
+    let d = UserDefaults.standard
+    let arrivalEnabled = (d.object(forKey: AppDelegate.kArrivalEnabled) == nil)
+        ? true : d.bool(forKey: AppDelegate.kArrivalEnabled)
+    geofenceNativeLog("ENTER 수신 id=\(region.identifier) rid=\(rid) live=\(live) enabled=\(arrivalEnabled)")
+    if rid <= 0 { return }
+    if !arrivalEnabled {
+      geofenceNativeLog("도착알림 비활성(어드민 OFF/토글 OFF) → 생략(rid=\(rid))")
+      return
+    }
+    if live {
+      geofenceNativeLog("라이브 중 → 도착 알림 생략(rid=\(rid))")
+      return
+    }
+    if !arrivalDebounceOk(rid) {
+      geofenceNativeLog("도착 알림 디바운스 스킵(rid=\(rid))")
+      return
+    }
+    let name = geoNamesMap[region.identifier] ?? "스키장"
+    postArrivalNotification(rid: rid, name: name)
+  }
+
+  /// 등록 직후 requestState의 응답. '이미 안(inside)'이면 도착으로 처리(백그라운드 enter 누락 보완).
+  func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
+    guard state == .inside else { return }
+    let rid = ridFromIdentifier(region.identifier)
+    if rid <= 0 { return }
+    let d = UserDefaults.standard
+    let arrivalEnabled = (d.object(forKey: AppDelegate.kArrivalEnabled) == nil)
+        ? true : d.bool(forKey: AppDelegate.kArrivalEnabled)
+    let live = d.bool(forKey: AppDelegate.kGeoLive)
+    geofenceNativeLog("STATE inside id=\(region.identifier) rid=\(rid) live=\(live) enabled=\(arrivalEnabled)")
+    if !arrivalEnabled || live { return }
+    if !arrivalDebounceOk(rid) {
+      geofenceNativeLog("STATE inside 디바운스 스킵(rid=\(rid))")
+      return
+    }
+    let name = geoNamesMap[region.identifier] ?? "스키장"
+    postArrivalNotification(rid: rid, name: name)
+  }
+
+  /// rid별 중복 억제: 마지막 알림 후 windowSec(기본 60분) 이내면 false. requestState가 등록마다
+  /// inside를 쏘므로(리조트에서 앱 자주 열면 반복) 창을 길게 둔다. 라이브온 가면 어차피 live로 억제.
+  private func arrivalDebounceOk(_ rid: Int, windowSec: Double = 3600) -> Bool {
+    let d = UserDefaults.standard
+    var map = (d.dictionary(forKey: AppDelegate.kGeoLastNoti) as? [String: Double]) ?? [:]
+    let now = Date().timeIntervalSince1970
+    if let last = map[String(rid)], now - last < windowSec { return false }
+    map[String(rid)] = now
+    d.set(map, forKey: AppDelegate.kGeoLastNoti)
+    return true
+  }
+
+  func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
+    geofenceNativeLog("monitoringDidFail id=\(region?.identifier ?? "?") err=\(error.localizedDescription)")
+  }
+
+  func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
+    geofenceNativeLog("didStartMonitoring id=\(region.identifier)")
+  }
+
+  private func postArrivalNotification(rid: Int, name: String) {
+    let content = UNMutableNotificationContent()
+    content.title = "\(name)에 도착했어요."
+    content.body = "탭해서 바로 라이브온 해보세요!"
+    content.sound = .default
+    content.userInfo = ["snowlive_arrival_rid": rid]
+    content.categoryIdentifier = "SNOWLIVE_ARRIVAL"
+    let req = UNNotificationRequest(
+      identifier: "snowlive_arrival",
+      content: content,
+      trigger: nil) // 즉시
+    UNUserNotificationCenter.current().add(req) { [weak self] err in
+      if let err = err {
+        self?.geofenceNativeLog("알림 발송 실패 rid=\(rid): \(err.localizedDescription)")
+      } else {
+        self?.geofenceNativeLog("ENTER → 도착 알림 발송(rid=\(rid), name=\(name))")
+      }
+    }
+  }
+
+  /// 네이티브 지오펜스 이벤트를 필드로그 파일(field_native.log)에 ISO8601로 남긴다.
+  /// Dart FieldLog.buildCombined()가 이 파일을 시간순 병합하므로, 테스터가 로그만 보내면
+  /// iOS가 백그라운드/종료 상태에서 ENTER를 실제로 받았는지 바로 확인할 수 있다.
+  func geofenceNativeLog(_ msg: String) {
+    let fmt = ISO8601DateFormatter()
+    fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let line = "\(fmt.string(from: Date())) [native][geofence] \(msg)\n"
+    print("📍[geofence] \(msg)")
+    guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+    let url = dir.appendingPathComponent("field_native.log")
+    do {
+      if !FileManager.default.fileExists(atPath: dir.path) {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      }
+      if let data = line.data(using: .utf8) {
+        if FileManager.default.fileExists(atPath: url.path) {
+          let fh = try FileHandle(forWritingTo: url)
+          fh.seekToEndOfFile(); fh.write(data); fh.closeFile()
+        } else {
+          try data.write(to: url)
+        }
+      }
+    } catch { /* 로그 실패는 무시 */ }
+  }
+}
+
+// MARK: - 도착 알림 탭 처리 (UNUserNotificationCenterDelegate)
+extension AppDelegate {
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    // 포그라운드에서도 도착 알림은 배너로 보여준다.
+    if notification.request.content.categoryIdentifier == "SNOWLIVE_ARRIVAL" {
+      completionHandler([.banner, .sound])
+      return
+    }
+    super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let info = response.notification.request.content.userInfo
+    if let rid = info["snowlive_arrival_rid"] as? Int, rid > 0 {
+      // 앱이 포그라운드로 오는 중/이미 떠 있으면 Flutter에 즉시 전달, 아니면 저장했다가 앱이 소비.
+      UserDefaults.standard.set(rid, forKey: AppDelegate.kGeoPendingRid)
+      geofenceNativeLog("도착 알림 탭 → rid=\(rid) 저장 + arrivalTap 전달 시도")
+      geofenceChannelRef?.invokeMethod("arrivalTap", arguments: ["rid": rid])
+      completionHandler()
+      return
+    }
+    super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
 }
 

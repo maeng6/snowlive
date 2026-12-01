@@ -236,20 +236,20 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
     );
   }
 
-  // 그리드 열(최고속도는 노이즈↑로 유저 미노출 — 어드민 라이딩조회에서만 참고):
-  // 선택 | 스키장 | 슬로프 | 거리(m) | 평균속도 | 경사도 | 진행률 | 거리점수 | 경사점수 | 속도점수 | 총점 | 시각.
+  // 그리드 열(속도 지표는 최고속도·평균속도 둘 다 표시):
+  // 선택 | 스키장 | 슬로프 | 거리(m) | 최고속도 | 평균속도 | 경사도 | 진행률 | 거리점수 | 경사점수 | 속도점수 | 총점 | 시각.
   static const List<String> _colHeads = [
-    '선택', '스키장', '슬로프', '거리(m)', '평균속도', '경사도', '진행률',
+    '선택', '스키장', '슬로프', '거리(m)', '최고속도', '평균속도', '경사도', '진행률',
     '거리점수', '경사점수', '속도점수', '총점', '시각',
   ];
   // 각 열의 가변폭 비율(Expanded flex). 카드 너비를 꽉 채워 가로스크롤이 없다.
   static const List<int> _colFlex = [
-    34, 80, 80, 60, 60, 56, 56, 64, 64, 64, 54, 92,
+    34, 80, 80, 60, 60, 60, 56, 56, 64, 64, 64, 54, 92,
   ];
-  // 선택(0)은 가운데. 숫자 열(거리~총점, index 3~10)은 오른쪽 정렬. 시각(11)은 왼쪽.
+  // 선택(0)은 가운데. 숫자 열(거리~총점, index 3~11)은 오른쪽 정렬. 시각(12)은 왼쪽.
   static const int _selCol = 0;
   static const int _firstNumericCol = 3;
-  static const int _lastNumericCol = 10;
+  static const int _lastNumericCol = 11;
 
   /// 날짜 그룹 교차 음영 — 스노우라이브 블루를 옅게(0.06의 1.3배인 0.078).
   static final Color _kRowShade =
@@ -402,6 +402,8 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
                   _summaryTile('슬로프 횟수', '${s['count']}회'),
                   _summaryTile('라이딩 시간', _fmtDurSec(s['dur'] as double)),
                   _summaryTile('라이딩 거리', _fmtDistance(s['dist'] as double)),
+                  _summaryTile(
+                      '최고속도', '${(s['max'] as double).toStringAsFixed(1)}km/h'),
                   _summaryTile(
                       '평균속도', '${(s['avg'] as double).toStringAsFixed(1)}km/h'),
                   _summaryTile(
@@ -659,15 +661,16 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
             _cell('${t['resort_name'] ?? '-'}', _colFlex[1]),
             _cell('${t['slope'] ?? '-'}', _colFlex[2]),
             _cell('${t['distance'] ?? 0}', _colFlex[3], right: true),
-            _cell('${t['avg_speed'] ?? 0}', _colFlex[4], right: true),
-            _cell('${t['gradient'] ?? 0}%', _colFlex[5], right: true),
-            _cell(cov == null ? '-' : '$cov%', _colFlex[6], right: true),
-            _cell(_numStr(t['score_dist']), _colFlex[7], right: true),
-            _cell(_numStr(t['score_grad']), _colFlex[8], right: true),
-            _cell(_numStr(t['score_speed']), _colFlex[9], right: true),
-            _cell('${t['score'] ?? 0}', _colFlex[10],
+            _cell('${t['max_speed'] ?? 0}', _colFlex[4], right: true),
+            _cell('${t['avg_speed'] ?? 0}', _colFlex[5], right: true),
+            _cell('${t['gradient'] ?? 0}%', _colFlex[6], right: true),
+            _cell(cov == null ? '-' : '$cov%', _colFlex[7], right: true),
+            _cell(_numStr(t['score_dist']), _colFlex[8], right: true),
+            _cell(_numStr(t['score_grad']), _colFlex[9], right: true),
+            _cell(_numStr(t['score_speed']), _colFlex[10], right: true),
+            _cell('${t['score'] ?? 0}', _colFlex[11],
                 right: true, color: SDSColor.gray900),
-            _cell(_passLabel(when), _colFlex[11]),
+            _cell(_passLabel(when), _colFlex[12]),
           ],
         ),
       ),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'ApiResponse.dart';
 
 class UserAPI {
@@ -12,6 +13,11 @@ class UserAPI {
     if (fcm_token != null && fcm_token.isNotEmpty) {
       queryParams['fcm_token'] = fcm_token;
     }
+    // 앱 시작 시 설치 앱 버전(예: "3.5.6")을 함께 보내 서버 User.app_version 갱신.
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isNotEmpty) queryParams['app_version'] = info.version;
+    } catch (_) {}
     final Uri uri = Uri.parse('$baseUrl/get-user-info/').replace(
       queryParameters: queryParams,
     );

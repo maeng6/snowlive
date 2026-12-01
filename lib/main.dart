@@ -6,7 +6,6 @@ import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
 import 'package:com.snowlive/core/util/pushNoitification.dart';
 import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
-import 'package:com.snowlive/mobile/service/auto_ride_task.dart';
 import 'package:flutter_background_geolocation/flutter_background_geolocation.dart'
     as bg;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,57 +71,11 @@ void _handleMessage(RemoteMessage message) {
   });
 }
 
-/// iOS 완전종료 상태: bg_geo가 지오펜스 ENTER로 앱을 깨우면 이 헤드리스가 돈다.
-/// (안드로이드는 네이티브 지오펜스+autoRideHeadlessMain을 쓰므로 여기선 iOS만 처리.)
-/// 앱이 완전히 죽은 상태에서도 Android 헤드리스와 동일한 AutoRideRecorder를 띄워
-/// check-wb→폴리곤 기록→걸은 좌표 error_log 전송을 수행한다.
-/// ⚠️ iOS는 OS가 종료-깨어난 백그라운드 실행을 강하게 제한해 '짧은 창'만 보장된다.
-@pragma('vm:entry-point')
-Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
-  if (!Platform.isIOS) return;
-  try {
-    if (event.name != bg.Event.GEOFENCE) return;
-    final gf = event.event as bg.GeofenceEvent;
-    final rid = GeofenceAggregator.ridOf(gf.identifier);
-    if (rid == null) return;
-    final idx = GeofenceAggregator.idxOf(gf.identifier);
-
-    // EXIT: 리조트 단위 합산 — 모든 원 밖(≥1→0)이면 진짜 이탈 → 억제 해제. (멀티원 갈래 이동은 무시.)
-    if (gf.action == 'EXIT') {
-      if (await GeofenceAggregator.onExit(rid, idx)) {
-        await GeofenceAggregator.clearSuppressed(rid);
-      }
-      return;
-    }
-    if (gf.action != 'ENTER') return;
-
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('auto_liveon_enabled') != true) return; // 토글 OFF면 무시
-
-    // 리조트 단위 합산: '밖→안(0→≥1)'일 때만 진짜 도착(멀티원 갈래 이동이면 중복 기록 방지).
-    if (!await GeofenceAggregator.onEnter(rid, idx)) return;
-    // 완전종료 헤드리스 = 떠났다 돌아온 상태 → 억제됐으면 진짜 재진입이므로 해제하고 진행.
-    if (await GeofenceAggregator.isSuppressed(rid)) {
-      await GeofenceAggregator.clearSuppressed(rid);
-    }
-    WidgetsFlutterBinding.ensureInitialized();
-    AutoRideRecorder().start(); // check-wb + 폴리곤 기록 + error_log 전송
-  } catch (_) {}
-}
-
 void main() {
   // [임시] 라이브온 이후 모든 로그를 파일로 남기려고 앱 전체를 Zone으로 감싼다.
   // ZoneSpecification.print 후킹으로 모든 print/debugPrint가 RideLogRecorder로 전달된다.
   runZonedGuarded<Future<void>>(() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // iOS 완전종료 지오펜스 깨움용 헤드리스 태스크 등록(enableHeadless:true와 함께 동작).
-  if (Platform.isIOS) {
-    try {
-      bg.BackgroundGeolocation.registerHeadlessTask(
-          backgroundGeolocationHeadlessTask);
-    } catch (_) {}
-  }
 
   // [임시] Flutter 프레임워크 에러도 로그 파일에 남긴다.
   final prevOnError = FlutterError.onError;

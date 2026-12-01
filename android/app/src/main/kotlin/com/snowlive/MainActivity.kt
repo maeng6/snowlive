@@ -16,6 +16,10 @@ class MainActivity: FlutterActivity() {
     private val LIVE_ACTIVITY_CHANNEL = "live_activity"
     private val GEOFENCE_CHANNEL = "snowlive/geofence"
 
+    // 자동 라이브온 '도착 알림' 탭 → Dart로 전달하기 위한 채널/대기 rid.
+    private var geofenceChannel: MethodChannel? = null
+    private var pendingArrivalRid: Int = -1
+
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -167,7 +171,9 @@ class MainActivity: FlutterActivity() {
             }
 
         // MethodChannel 설정 - Geofence (자동 라이브온: 네이티브 GeofencingClient 등록/해제)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GEOFENCE_CHANNEL)
+        val geofenceCh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GEOFENCE_CHANNEL)
+        geofenceChannel = geofenceCh
+        geofenceCh
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "register" -> {
@@ -192,19 +198,57 @@ class MainActivity: FlutterActivity() {
                             result.error("GEOFENCE_REMOVE_ERROR", e.message, null)
                         }
                     }
-                    "setSuppressed" -> {
-                        // Dart가 수동-오프 억제 리조트 id 세트를 네이티브에 미러(헤드리스 경로가 참조).
+                    "setLive" -> {
+                        // 라이브 중이면 네이티브가 진입 알림을 억제하도록 플래그 저장.
                         try {
-                            val ids = (call.argument<List<Number>>("resort_ids") ?: emptyList())
-                                .map { it.toInt() }
-                            GeofenceStore.setSuppressed(applicationContext, ids)
+                            val live = call.argument<Boolean>("live") ?: false
+                            GeofenceStore.setLive(applicationContext, live)
                             result.success(true)
                         } catch (e: Exception) {
-                            result.error("GEOFENCE_SUPPRESS_ERROR", e.message, null)
+                            result.error("GEOFENCE_SETLIVE_ERROR", e.message, null)
                         }
+                    }
+                    "setArrivalEnabled" -> {
+                        // 어드민 킬스위치: effective(노출범위×유저토글). false면 진입 알림 억제.
+                        try {
+                            val en = call.argument<Boolean>("enabled") ?: true
+                            GeofenceStore.setArrivalEnabled(applicationContext, en)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("GEOFENCE_SETARRIVAL_ERROR", e.message, null)
+                        }
+                    }
+                    "consumePendingArrival" -> {
+                        // 콜드스타트 경로: Dart(AutoLiveOnService)가 준비된 뒤 대기 중인 rid를 당겨간다.
+                        val rid = pendingArrivalRid
+                        pendingArrivalRid = -1
+                        result.success(rid)
                     }
                     else -> result.notImplemented()
                 }
             }
+
+        // 콜드스타트(알림 탭으로 앱이 열린 경우): rid만 보관해 두고, Dart가 consumePendingArrival로 당겨간다.
+        // (여기서 바로 invoke하면 Dart 핸들러가 아직 안 붙어 유실될 수 있어 push하지 않는다.)
+        intent?.getIntExtra("auto_liveon_rid", -1)?.let { if (it > 0) pendingArrivalRid = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val rid = intent.getIntExtra("auto_liveon_rid", -1)
+        if (rid > 0) {
+            pendingArrivalRid = rid
+            flushArrival()
+        }
+    }
+
+    private fun flushArrival() {
+        val rid = pendingArrivalRid
+        val ch = geofenceChannel
+        if (rid > 0 && ch != null) {
+            ch.invokeMethod("arrivalTap", mapOf("rid" to rid))
+            pendingArrivalRid = -1
+        }
     }
 }

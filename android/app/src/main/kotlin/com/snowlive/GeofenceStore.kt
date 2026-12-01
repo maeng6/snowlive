@@ -153,6 +153,43 @@ object GeofenceStore {
     fun userId(ctx: Context): Long = prefs(ctx).getLong(KEY_UID, 0L)
     fun checkWbUrl(ctx: Context): String = prefs(ctx).getString(KEY_URL, "") ?: ""
 
+    // ── 라이브 플래그 ──────────────────────────────────────────
+    // 라이브 중이면 지오펜스 진입 알림을 억제한다(사용자 요구: 라이브 중엔 푸시 X).
+    private const val KEY_LIVE = "is_live_now"
+    fun setLive(ctx: Context, live: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_LIVE, live).apply()
+    }
+    fun isLive(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_LIVE, false)
+
+    // ── 어드민 킬스위치(작동 허용) ──────────────────────────────
+    // effective = 어드민 노출범위(available) && 유저 토글(arrivalNotify). false면 진입 알림 억제.
+    // 기본 true: 미설정 상태에서 과거 등록 지오펜스가 즉시 막히지 않게(Dart가 곧 갱신).
+    private const val KEY_ARRIVAL_ENABLED = "arrival_enabled"
+    fun setArrivalEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_ARRIVAL_ENABLED, enabled).apply()
+    }
+    fun isArrivalEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ARRIVAL_ENABLED, true)
+
+    // ── 도착 알림 디바운스(rid별) ──────────────────────────────
+    // 재무장 직후/경계 깜빡임으로 인한 중복 알림 방지. windowMs 이내 재알림이면 false.
+    private const val KEY_LAST_NOTI = "last_arrival_noti_json" // {"rid":ms}
+    // 60분: initialTrigger=ENTER로 재등록마다 ENTER가 와도(리조트에서 앱 자주 열면) 중복 억제.
+    // iOS requestState 디바운스(3600s)와 동일. 라이브온 가면 어차피 isLive로 억제됨.
+    fun tryArrivalNotify(ctx: Context, rid: Int, windowMs: Long = 60L * 60 * 1000): Boolean {
+        return try {
+            val raw = prefs(ctx).getString(KEY_LAST_NOTI, "") ?: ""
+            val o = if (raw.isEmpty()) JSONObject() else JSONObject(raw)
+            val now = System.currentTimeMillis()
+            val last = o.optLong(rid.toString(), 0L)
+            if (last > 0 && now - last < windowMs) return false
+            o.put(rid.toString(), now)
+            prefs(ctx).edit().putString(KEY_LAST_NOTI, o.toString()).apply()
+            true
+        } catch (e: Exception) {
+            true
+        }
+    }
+
     fun geofences(ctx: Context): JSONArray {
         val raw = prefs(ctx).getString(KEY_GEOFENCES, "") ?: ""
         return if (raw.isEmpty()) JSONArray() else try { JSONArray(raw) } catch (e: Exception) { JSONArray() }

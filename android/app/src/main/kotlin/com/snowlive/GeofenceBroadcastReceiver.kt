@@ -4,13 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.core.content.ContextCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 
 /**
  * 지오펜스 ENTER 수신. 앱이 완전히 종료돼 있어도 OS가 이 리시버를 깨운다.
- * 짧게 실행되므로 무거운 일은 GeofenceForegroundService에 위임한다.
+ * '도착 라이브 알림' 모델 → ENTER 시 로컬 알림만 띄운다(엔진 부트/백그라운드 기록 없음).
  */
 class GeofenceBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -22,66 +21,65 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         val transition = event.geofenceTransition
         val ids = event.triggeringGeofences?.mapNotNull { it.requestId } ?: emptyList()
 
-        // EXIT: 리조트 단위 합산 — 이 원을 빠져나가 '리조트의 모든 원 밖(≥1→0)'이 되면 = 진짜 스키장
-        // 이탈 → 억제 해제. 아직 다른 원 안(멀티원 갈래 이동)이면 무시(세션 유지).
-        if (transition == Geofence.GEOFENCE_TRANSITION_EXIT) {
-            if (ids.isEmpty()) return
-            val leftRids = mutableListOf<Int>()
-            for (gid in ids) {
-                val rid = GeofenceStore.resortIdFromGeofenceId(gid) ?: continue
-                val idx = GeofenceStore.circleIndexFromGeofenceId(gid)
-                if (GeofenceStore.aggExit(context, rid, idx)) leftRids.add(rid)
-            }
-            if (leftRids.isNotEmpty()) {
-                GeofenceStore.removeSuppressed(context, leftRids)
-                FieldNativeLog.w(context, "geofence", "리조트 EXIT(모든 원 밖=스키장 이탈) → 억제 해제 rids=$leftRids")
-            } else {
-                FieldNativeLog.w(context, "geofence", "EXIT(원↔원 이동, 아직 리조트 안) ids=$ids")
-            }
-            return
-        }
-
+        // 단순 모델: ENTER만 처리한다(EXIT·억제·합산 전부 제거).
         if (transition != Geofence.GEOFENCE_TRANSITION_ENTER) return
 
-        FieldNativeLog.w(context, "geofence", "ENTER 수신 ids=$ids")
+        val arrivalEnabled = GeofenceStore.isArrivalEnabled(context)
+        FieldNativeLog.w(context, "geofence",
+            "ENTER 수신 ids=$ids (live=${GeofenceStore.isLive(context)}, enabled=$arrivalEnabled)")
         if (ids.isEmpty()) return
 
-        // 리조트 단위 합산: '밖→안(0→≥1)'인 원만 진짜 도착으로 취급(원↔원 이동은 이미 리조트 안이라
-        // 무시 → 멀티원 세션 중 중복 기록·수동오프 재점화 방지). 안드로이드는 setInitialTrigger(0)이라
-        // 등록 시 가짜 ENTER도 없음. 진짜 도착(재진입)이면 억제를 풀고 기록 시작(폰 방전 복구 포함).
-        val arrivalIds = mutableListOf<String>()
-        val arrivalRids = mutableListOf<Int>()
-        for (gid in ids) {
-            val rid = GeofenceStore.resortIdFromGeofenceId(gid) ?: continue
-            val idx = GeofenceStore.circleIndexFromGeofenceId(gid)
-            if (GeofenceStore.aggEnter(context, rid, idx)) { arrivalIds.add(gid); arrivalRids.add(rid) }
-        }
-        if (arrivalIds.isEmpty()) {
-            FieldNativeLog.w(context, "geofence", "ENTER(원↔원 이동, 이미 리조트 안) → 무시 ids=$ids")
+        // 어드민 킬스위치: 노출범위 OFF거나 유저 토글 OFF면 알림 억제(OS에 지오펜스가 남아 있어도).
+        if (!arrivalEnabled) {
+            FieldNativeLog.w(context, "geofence", "도착알림 비활성(어드민/토글 OFF) → 생략 ids=$ids")
             return
         }
-        val toClear = arrivalRids.distinct().filter { GeofenceStore.isSuppressed(context, it) }
-        if (toClear.isNotEmpty()) {
-            GeofenceStore.removeSuppressed(context, toClear)
-            FieldNativeLog.w(context, "geofence", "리조트 ENTER(진짜 재진입) → 억제 해제 rids=$toClear")
-        }
-        val activeIds = arrivalIds
-        val loc = event.triggeringLocation
 
-        val svc = Intent(context, GeofenceForegroundService::class.java).apply {
-            putStringArrayListExtra("ids", ArrayList(activeIds))
-            if (loc != null) {
-                putExtra("lat", loc.latitude)
-                putExtra("lng", loc.longitude)
-                putExtra("hasLoc", true)
-            } else {
-                putExtra("hasLoc", false)
-            }
+        // 라이브 중이면 알림을 주지 않는다(사용자 요구).
+        if (GeofenceStore.isLive(context)) {
+            FieldNativeLog.w(context, "geofence", "라이브 중 → 도착 알림 생략 ids=$ids")
+            return
         }
+
+        // 첫 지오펜스의 리조트로 알림(멀티원이어도 리조트 1개면 충분). rid별 3분 디바운스로 중복 억제.
+        val gid = ids.first()
+        val rid = GeofenceStore.resortIdFromGeofenceId(gid) ?: return
+        if (!GeofenceStore.tryArrivalNotify(context, rid)) {
+            FieldNativeLog.w(context, "geofence", "도착 알림 디바운스 스킵 rid=$rid")
+            return
+        }
+        val name = GeofenceStore.findById(context, gid)?.optString("name")
+            ?.takeIf { it.isNotBlank() } ?: "스키장"
+        postArrivalNotification(context, rid, name)
+        FieldNativeLog.w(context, "geofence", "ENTER → 도착 알림 발송(rid=$rid, name=$name)")
+    }
+
+    private fun postArrivalNotification(context: Context, rid: Int, name: String) {
+        val channelId = "auto_liveon_arrival"
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(context, svc)
-        } else {
-            context.startService(svc)
+            val ch = android.app.NotificationChannel(
+                channelId, "자동 라이브온", android.app.NotificationManager.IMPORTANCE_HIGH
+            ).apply { description = "스키장 도착 시 라이브 시작 안내" }
+            nm.createNotificationChannel(ch)
         }
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("auto_liveon_rid", rid)
+        }
+        var piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags = piFlags or android.app.PendingIntent.FLAG_IMMUTABLE
+        }
+        val pi = android.app.PendingIntent.getActivity(context, 90001, tapIntent, piFlags)
+        val notif = androidx.core.app.NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(context.applicationInfo.icon)
+            .setContentTitle("${name}에 도착했어요.")
+            .setContentText("탭해서 바로 라이브온 해보세요!")
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(90001, notif)
     }
 }

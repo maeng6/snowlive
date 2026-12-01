@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_background_geolocation/flutter_background_geolocation.dart'
+    as bg;
 import 'package:path_provider/path_provider.dart';
 
 /// 자동 라이브온/백그라운드 기록 **필드테스트 전용** 영구 로그.
@@ -49,12 +51,35 @@ class FieldLog {
               .where((l) => l.trim().isNotEmpty));
         }
       }
-      if (lines.isEmpty) return null;
       lines.sort(); // ISO8601 접두사 → 사전순=시간순
+
+      // bg_geo(네이티브 TSLocationManager) 자체 로그를 뒤에 붙인다.
+      // 왜: iOS 지오펜스는 CLLocationManager 리전 모니터링으로 도는데, OS가
+      // 실제로 ENTER/EXIT를 bg_geo로 올려주는지는 우리 [ui] 로그만으론 보이지 않는다.
+      // 이 네이티브 로그에 OS 리전 이벤트가 있는지로 "OS→플러그인 경계" 자체를 판별한다.
+      // (테스터 debug/VERBOSE 빌드에서만 의미 있는 양이 쌓인다.)
+      String? bgNativeLog;
+      try {
+        bgNativeLog = await bg.Logger.getLog();
+      } catch (_) {}
+
+      if (lines.isEmpty && (bgNativeLog == null || bgNativeLog.trim().isEmpty)) {
+        return null;
+      }
+
+      final buf = StringBuffer(lines.join('\n'));
+      if (bgNativeLog != null && bgNativeLog.trim().isNotEmpty) {
+        buf.writeln();
+        buf.writeln();
+        buf.writeln('==================== bg_geo 네이티브 로그(TSLocationManager) '
+            '====================');
+        buf.write(bgNativeLog.trim());
+      }
+
       // 파일명에 기기 종류를 붙여, iOS/안드 로그가 같은 이름으로 덮어써지지 않게 한다.
       final plat = Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'aos' : 'etc');
       final out = File('${d.path}/field_combined_$plat.log');
-      await out.writeAsString(lines.join('\n'));
+      await out.writeAsString(buf.toString());
       return out.path;
     } catch (_) {
       return null;

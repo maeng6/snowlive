@@ -413,7 +413,19 @@
         var p=((location.pathname||'')+' '+(location.hash||'')).toLowerCase();
         return p.indexOf('season-open-event')>=0 || p.indexOf('phoenix')>=0;
       }
-      if(!isMobile || isStandalone || Date.now()<until || onEventPage()) return;
+      // 앱에서 진입(배너 탭·인앱 웹뷰위젯)한 경우엔 '앱으로 보기' 시트를 띄우지 않는다.
+      //  · 앱이 URL에 inapp=1을 붙여 열거나(배너 launchUrl·웹뷰), 웹뷰 UA에 SnowliveApp 마커.
+      //  · 최초 1회 감지하면 sessionStorage에 박아 이후 해시 라우팅 내내 억제 유지.
+      function inApp(){
+        try{
+          var q=((location.search||'')+' '+(location.hash||'')).toLowerCase();
+          if(q.indexOf('inapp=1')>=0){ try{sessionStorage.setItem('sl_inapp','1');}catch(e){} return true; }
+          if(sessionStorage.getItem('sl_inapp')==='1') return true;
+          if(/snowliveapp/i.test(ua)) return true;
+        }catch(e){}
+        return false;
+      }
+      if(!isMobile || isStandalone || Date.now()<until || onEventPage() || inApp()) return;
       var STORE='https://app.snowlive.kr/';     // UA 판별 → 앱스토어/플레이스토어
       var APP_SCHEME='snowlive://open';          // 설치돼 있으면 앱이 이 스킴으로 열림
       function remember(days){ try{ localStorage.setItem(KEY, String(Date.now()+days*864e5)); }catch(e){} }
@@ -439,7 +451,7 @@
       setTimeout(function(){
         // 노출 시점에도 재확인 — 공유링크 리다이렉트·주소창 치환으로 URL이 그 사이
         // 이벤트 경로로 바뀌었을 수 있다.
-        if(onEventPage()) return;
+        if(onEventPage() || inApp()) return;
         var el=document.getElementById('app-invite'); if(!el) return;
         el.style.display='block';
         requestAnimationFrame(function(){ el.classList.add('show'); });

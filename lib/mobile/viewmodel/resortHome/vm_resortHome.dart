@@ -302,6 +302,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       //    자동 라이브온(지오펜스)은 UI 루프 밖에서 켜질 수 있어, 서버는 라이브인데
       //    로컬 within_boundary/스트림이 안 맞을 수 있다 → 여기서 UI와 일치시킨다.
       _reconcileLiveStateOnResume();
+
+      // 📍 [필드로그] resume마다 지오펜스 '무장 상태'를 무조건 1줄 남기고(켜져있으면 재등록).
+      //    토글 켠 채 백그라운드 테스트하면 로그가 하나도 안 남던 문제를 막기 위함.
+      try {
+        if (Get.isRegistered<AutoLiveOnService>()) {
+          AutoLiveOnService.to.logArmedStateOnResume();
+        }
+      } catch (_) {}
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _isAppInForeground = false;
       print('📱 앱 상태: 백그라운드');
@@ -1020,7 +1028,16 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         if (Platform.isIOS) {
           await startBackgroundLocationService(user_id: user_id);
         }
-        // 자동 라이브온 다이얼로그는 뷰에서 로딩 다이얼로그 닫힌 후 호출
+
+        // 🔔 라이브온 성공 → 도착 알림(지오펜스) 기본 ON 1회 유도.
+        //    뷰 버튼뿐 아니라 '배터리설정→앱복귀 자동 재시도'(Android) 경로에서도
+        //    반드시 타도록 여기(공통 성공 지점)에서 호출한다. 내부에서 설치 후 1회만,
+        //    available·이미처리 게이팅. (다이얼로그 없이 조용히 토글 ON + 지오펜스 등록)
+        try {
+          if (Get.isRegistered<AutoLiveOnService>()) {
+            AutoLiveOnService.to.promptEnableAfterManualLiveOn();
+          }
+        } catch (_) {}
       } else {
         print('포그라운드 서비스 실패로 백그라운드 실행 중단');
         // 🔥 liveOn 실패 시 모든 서비스 정리
@@ -1502,6 +1519,26 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     await bg.BackgroundGeolocation.start();
 
+    // 🔥🔥 iOS 백그라운드 연속추적 강제 — 이게 핵심.
+    // 플러그인은 기본적으로 자체 모션감지 state machine으로 '정지(stationary)'를 판단하면
+    // 백그라운드에서 onLocation을 거의 안 쏜다(iOS). 그 결과 화면 꺼진 채 타는 활강이
+    // 세션머신에 한 점도 안 들어와 통째로 유실된다(실제 사례: 호크2·스패 전구간 미기록).
+    // changePace(true)는 모션감지를 무시하고 '이동 중(moving)' 상태로 고정해 라이브 내내
+    // 연속으로 위치를 쏘게 한다. liveOff에서 bg_geo.stop() 시 자동 해제된다.
+    try {
+      await bg.BackgroundGeolocation.changePace(true);
+      print('📍 [BG] changePace(true) — 백그라운드 연속추적 강제 ON');
+    } catch (e) {
+      print('📍 [BG] changePace 실패: $e');
+    }
+
+    // 🔔 라이브 중 → 네이티브 지오펜스가 '도착 푸시'를 억제하도록 라이브 플래그 ON.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        await AutoLiveOnService.to.setLive(true);
+      }
+    } catch (_) {}
+
     // 위치 서비스(GPS) on/off 감지
     bg.BackgroundGeolocation.onProviderChange((bg.ProviderChangeEvent event) {
       print('📍 위치 제공자 상태 변경: enabled=${event.enabled}, status=${event.status}');
@@ -1563,22 +1600,32 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
       _lastOnLocationTime = now;
 
-      // 캐시된 위치 대신 항상 새 위치 요청 (포그라운드와 동일하게 실시간 위치 사용)
-      _isGettingBackgroundPosition = true;
+      // 🔋 배터리 최적화: 이벤트가 이미 신선한 좌표(3초 이내)를 실어 주면 그대로 사용하고,
+      // 캐시된/오래된 좌표일 때만 getCurrentPosition으로 새로 측위한다.
+      // (연속추적 중엔 대부분 신선 → 중복 GPS 측위 제거, 정확도/궤적 품질은 그대로 유지)
       bg.Location freshLocation;
-      try {
-        freshLocation = await bg.BackgroundGeolocation.getCurrentPosition(
-          samples: 1,
-          timeout: 30,
-          maximumAge: 0,
-          desiredAccuracy: 10,
-        );
-      } catch (e) {
-        print('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
+      final eventTs = DateTime.tryParse(location.timestamp);
+      final eventAge = eventTs == null ? null : DateTime.now().difference(eventTs);
+      if (eventAge != null && eventAge.inSeconds <= 3) {
+        // 이벤트 좌표가 충분히 신선 → 추가 측위 없이 그대로 사용
+        freshLocation = location;
+      } else {
+        // 좌표가 없거나(파싱 실패) 오래됨 → 캐시 대신 새 위치 요청
+        _isGettingBackgroundPosition = true;
+        try {
+          freshLocation = await bg.BackgroundGeolocation.getCurrentPosition(
+            samples: 1,
+            timeout: 30,
+            maximumAge: 0,
+            desiredAccuracy: 10,
+          );
+        } catch (e) {
+          print('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
+          _isGettingBackgroundPosition = false;
+          return;
+        }
         _isGettingBackgroundPosition = false;
-        return;
       }
-      _isGettingBackgroundPosition = false;
 
       // 🛡️ GPS 조작 감지 (Android mock)
       if (Platform.isAndroid && (location.mock == true || freshLocation.mock == true)) {
@@ -1588,8 +1635,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
 
       // 🛡️ 캐시된 오래된 위치 필터링 (iOS GPS 점프 방지)
-      final locationTimestamp = DateTime.parse(freshLocation.timestamp);
-      final positionAge = DateTime.now().difference(locationTimestamp);
+      // 타임스탬프 파싱 실패해도(비정형) 세션 피드가 끊기지 않도록 안전 파싱 — 실패 시
+      // 신선도 검사만 건너뛰고 좌표는 그대로 세션머신으로 흘려보낸다.
+      final locationTimestamp = DateTime.tryParse(freshLocation.timestamp);
+      final positionAge = locationTimestamp == null
+          ? Duration.zero
+          : DateTime.now().difference(locationTimestamp);
       if (positionAge.inSeconds > 10) {
         print('⚠️ [백그라운드] 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
         _sendLiveLog(
@@ -1620,7 +1671,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         heading: freshLocation.coords.heading,
         speed: freshLocation.coords.speed,
         speedAccuracy: freshLocation.coords.speedAccuracy,
-        timestamp: locationTimestamp,
+        timestamp: locationTimestamp ?? DateTime.now(),
         altitudeAccuracy: 0,
         headingAccuracy: 0,
       );
@@ -1815,11 +1866,26 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> stopBackgroundLocationService() async {
-    await bg.BackgroundGeolocation.stop();
-    bg.BackgroundGeolocation.removeListeners();
+    // 자동 라이브온(도착 푸시)은 네이티브 지오펜스(iOS CLLocationManager / Android
+    // GeofencingClient)로 **bg_geo와 완전히 독립**으로 동작한다. bg_geo는 이제 '수동 라이딩
+    // 추적' 전용이므로, 라이브오프 때는 **항상 bg_geo.stop()으로 완전히 끈다**.
+    //   ⚠️ 과거: 자동 라이브온이 bg_geo 지오펜스를 공유하던 시절, 무장돼 있으면 stop()을
+    //   생략하고 모드만 전환했다. 그 잔재가 남아 '도착 알림 ON'이면 라이브오프 때 stop을
+    //   건너뛰어 bg_geo가 백그라운드에서 계속 돌고 → iOS 파란 화살표가 꺼지지 않았다.
+    //   네이티브 지오펜스는 bg_geo.stop()과 무관하게 OS에 그대로 등록돼 있으므로 안전하다.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        // 라이브 종료 → 네이티브 지오펜스가 다시 도착 푸시를 주도록 라이브 플래그 내리고
+        // (필요 시) 지오펜스 재등록까지 보장.
+        await AutoLiveOnService.to.reArmGeofencesAfterLiveStop();
+      }
+    } catch (_) {}
+
+    bg.BackgroundGeolocation.removeListeners(); // 라이딩 onLocation/onProviderChange 해제
+    await bg.BackgroundGeolocation.stop();      // 수동 라이딩 추적 완전 종료(파란 화살표 OFF)
+
     // iOS: 라이브 추적 config의 showsBackgroundLocationIndicator=true가 bg_geo 싱글톤에
-    //      잔존하면, 라이브오프 후 자동 라이브온 지오펜스 감시(저전력)가 백그라운드 위치를
-    //      쓸 때도 파란 화살표가 뜬다. 라이브 종료 시 표시 플래그를 꺼둔다.
+    //      잔존하지 않도록 표시 플래그를 꺼둔다(안전망).
     if (Platform.isIOS) {
       try {
         await bg.BackgroundGeolocation.setConfig(bg.Config(
@@ -1828,14 +1894,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         ));
       } catch (_) {}
     }
-    // 🔴 iOS 자동 라이브온 지오펜스 재무장: 위 stop()이 지오펜스 감시를, removeListeners()가
-    //    onGeofence 콜백을 날렸다. 재무장하지 않으면 라이브를 한 번 끈 뒤로 자동 라이브온이
-    //    영영 안 뜬다(완전먹통의 핵심 원인). enabled일 때만 다시 세운다.
-    try {
-      if (Get.isRegistered<AutoLiveOnService>()) {
-        await AutoLiveOnService.to.reArmGeofencesAfterLiveStop();
-      }
-    } catch (_) {}
     print('stopBackgroundLocationService 완료');
   }
 
@@ -1896,19 +1954,28 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
 
   bool _isWithinRadius(Position position, String coordinatesStr, double radius) {
-    // 좌표 문자열을 위도와 경도로 변환
-    final parts = coordinatesStr.split(';POINT (')[1].replaceAll(')', '').split(' ');
-    final double longitude = double.parse(parts[0]);
-    final double latitude = double.parse(parts[1]);
+    // 좌표 문자열("...POINT (lng lat)")을 위경도로 변환. 서버가 빈/비정형 좌표를
+    // 내려줘도 매 GPS틱마다 예외가 터지지 않도록 전부 안전 파싱(실패 시 false).
+    try {
+      final idx = coordinatesStr.indexOf('POINT (');
+      if (idx < 0) return false;
+      final inner = coordinatesStr.substring(idx + 7).replaceAll(')', '').trim();
+      final parts = inner.split(RegExp(r'\s+'));
+      if (parts.length < 2) return false;
+      final double? longitude = double.tryParse(parts[0]);
+      final double? latitude = double.tryParse(parts[1]);
+      if (longitude == null || latitude == null) return false;
 
-    final distance = Geolocator.distanceBetween(
-      position.latitude,
-      position.longitude,
-      latitude,
-      longitude,
-    );
-
-    return distance <= radius;
+      final distance = Geolocator.distanceBetween(
+        position.latitude,
+        position.longitude,
+        latitude,
+        longitude,
+      );
+      return distance <= radius;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 영역 데이터가 비어있으면 재로드 (메모리 압박 대응)
@@ -2163,6 +2230,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             final name = resp?['latest_slope_fullname'] as String?;
             if (name != null && name.isNotEmpty) _lastSlopeName = name;
             print('[POLY] 커밋 ${ev.name} → inserted=$inserted, session=$_sessionRideCount');
+            // 서버가 세션을 올렸는데 하나도 저장 안 됐으면(=거부/중복/글리치) 사유를 로그에 명시.
+            // (라이브 중 커밋거부가 기기 로그에 반드시 남도록 — 좌표 없이 사유만 기록)
+            if (inserted == 0) {
+              final reason = resp?['rejected_reason'] ?? resp?['message'] ?? '알수없음';
+              print('[POLY] ⚠️ 커밋됐으나 저장 0건(거부/중복/글리치) — 사유: $reason / resp=$resp');
+            }
             // 서버 dailyTotalCount 갱신 후 라이브 액티비티 반영(백그라운드 가드는 _updateLiveActivity 내부)
             fetchResortHome(uid).then((_) => _updateLiveActivity());
           } catch (e) {
@@ -2445,6 +2518,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     CustomFullScreenDialog.showDialog();
     try {
       print('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
+
+      // 0. 직전(크래시) 세션 로그 업로드 — 자동복구는 liveOff(showSummary:false)라
+      //    recorder.stop()을 안 타서 크래시 직전 로그가 안 올라간다. 끊김 원인 진단용으로
+      //    새 세션 시작 전에 남은 로그를 올린다(현재 세션 파일 제외, 성공 시 삭제).
+      try {
+        await RideLogRecorder.instance
+            .uploadOrphanLogs('liveOn_restored', userId: userId);
+      } catch (_) {}
 
       // 1. 이전 세션 정리 (liveOff)
       // - 서버에 liveOff 요청
@@ -2855,13 +2936,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> checkForPopUp() async {
     try {
       final currentVersion = await getCurrentAppVersion();
-      final latestVersion = await getLatestAppVersion();
-      final useUpdatePopup = await getUseUpdatePopup();
-      print('로컬버전 : ${currentVersion}');
-      print('서버버전 : ${latestVersion}');
-      print('강제업데이트 사용 : ${useUpdatePopup}');
+      final bool needUpdate = await _needForceUpdate(currentVersion);
 
-      if ((currentVersion != latestVersion) && (useUpdatePopup == true)) {
+      if (needUpdate) {
         Get.dialog(
           WillPopScope(
             onWillPop: () async {
@@ -2970,22 +3047,63 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<String> getLatestAppVersion() async {
-    DocumentReference<Map<String, dynamic>> documentReference =
-    ref.collection('version').doc('1');
-    final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
-    await documentReference.get();
-    String latestAppVersion = documentSnapshot.get('version');
-    return latestAppVersion;
+  /// 강제 업데이트 판정 (Firestore version/1).
+  /// 스토어별(appleForce/playForce ∈ off|old|new)로 독립 제어:
+  ///  - 'old' → 구버전(forceOldVersion) 미만 유저만 강제
+  ///  - 'new' → 신버전(forceNewVersion) 미만 유저 전체 강제
+  /// 신필드가 없는 구 문서는 (version/useUpdatePopup) 하위호환 로직으로 처리.
+  Future<bool> _needForceUpdate(String currentVersion) async {
+    try {
+      final snap = await ref.collection('version').doc('1').get();
+      final Map<String, dynamic> cfg = snap.data() ?? {};
+      final bool hasNew =
+          cfg.containsKey('appleForce') || cfg.containsKey('playForce');
+
+      if (hasNew) {
+        final String store = (Platform.isIOS
+                ? (cfg['appleForce'] ?? 'off')
+                : (cfg['playForce'] ?? 'off'))
+            .toString();
+        if (store != 'old' && store != 'new') {
+          print('강제업데이트: $store (해당 스토어 OFF) · 현재 $currentVersion');
+          return false;
+        }
+        final String target = (store == 'new'
+                ? (cfg['forceNewVersion'] ?? '')
+                : (cfg['forceOldVersion'] ?? ''))
+            .toString();
+        if (target.trim().isEmpty) return false;
+        final bool below = _cmpVersion(currentVersion, target) < 0;
+        print('강제업데이트: store=$store target=$target 현재=$currentVersion → $below');
+        return below;
+      }
+
+      // 하위호환: 구 문서(단일 version + useUpdatePopup)
+      final String latest = (cfg['version'] ?? '').toString();
+      final bool use = cfg['useUpdatePopup'] == true;
+      print('강제업데이트(구): 현재=$currentVersion 서버=$latest use=$use');
+      return use && latest.isNotEmpty && currentVersion != latest;
+    } catch (e) {
+      print('강제업데이트 설정 조회 실패: $e');
+      return false; // 설정을 못 읽으면 막지 않는다(안전측).
+    }
   }
 
-  Future<bool> getUseUpdatePopup() async {
-    DocumentReference<Map<String, dynamic>> documentReference =
-    ref.collection('version').doc('1');
-    final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
-    await documentReference.get();
-    bool useUpdatePopup = documentSnapshot.get('useUpdatePopup');
-    return useUpdatePopup;
+  /// 'X.Y.Z' 형태 버전 비교. a<b → -1, a==b → 0, a>b → 1. (자릿수 다르면 0으로 패딩)
+  int _cmpVersion(String a, String b) {
+    List<int> p(String s) => s
+        .trim()
+        .split('.')
+        .map((e) => int.tryParse(e.trim()) ?? 0)
+        .toList();
+    final pa = p(a), pb = p(b);
+    final n = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < n; i++) {
+      final x = i < pa.length ? pa[i] : 0;
+      final y = i < pb.length ? pb[i] : 0;
+      if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
   }
 
   /// 🛡️ 메모리 누수 방지: StreamSubscription 패턴 사용

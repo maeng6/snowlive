@@ -340,11 +340,11 @@ class _LiveOffSummaryDialogState extends State<LiveOffSummaryDialog> {
                 ],
               ),
             ),
-            // 평균 속도
+            // 최고 속도
             Expanded(
               child: Column(
                 children: [
-                  summary.avgSpeed == 0
+                  summary.topSpeed == 0
                       ? Text(
                           '-',
                           style: SDSTextStyle.extraBold.copyWith(
@@ -358,7 +358,7 @@ class _LiveOffSummaryDialogState extends State<LiveOffSummaryDialog> {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              summary.avgSpeed.toStringAsFixed(1),
+                              summary.topSpeed.toStringAsFixed(1),
                               style: SDSTextStyle.extraBold.copyWith(
                                 fontSize: 22,
                                 color: Colors.white,
@@ -376,7 +376,7 @@ class _LiveOffSummaryDialogState extends State<LiveOffSummaryDialog> {
                         ),
                   const SizedBox(height: 2),
                   Text(
-                    '평균 속도',
+                    '최고 속도',
                     style: SDSTextStyle.regular.copyWith(
                       fontSize: 12,
                       color: Colors.white.withOpacity(0.7),
