@@ -664,7 +664,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 열 구성은 **지금 코드가 보여주던 항목 그대로**다(디자인 열은 최신이 아님).
   /// 날짜는 그룹 머리글로 빠지고, 최고속도는 노이즈가 커서 넣지 않는다.
   static const List<String> _colHeads = [
-    '시간', '스키장', '슬로프', '거리(m)', '평균속도', '최고속도', '경사도', '진행률',
+    '시간', '스키장', '슬로프', '거리(m)', '최고속도', '평균속도', '경사도', '진행률',
     '거리점수', '경사점수', '속도점수', '총점', '경로',
   ];
   /// 슬로프(index 2)는 고정폭이라 flex를 쓰지 않는다(값은 자리 맞춤용).
@@ -783,8 +783,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           _cell('${t['resort_name'] ?? '-'}', _colFlex[1]),
           _fixedCell('${t['slope'] ?? '-'}', _slopeColW),
           _cell('${t['distance'] ?? 0}', _colFlex[3], right: true),
-          _cell('${t['avg_speed'] ?? 0}', _colFlex[4], right: true),
-          _cell('${t['max_speed'] ?? 0}', _colFlex[5], right: true),
+          _cell('${t['max_speed'] ?? 0}', _colFlex[4], right: true),
+          _cell('${t['avg_speed'] ?? 0}', _colFlex[5], right: true),
           _cell('${t['gradient'] ?? 0}%', _colFlex[6], right: true),
           _cell(cov == null ? '-' : '$cov%', _colFlex[7], right: true),
           _cell(_numStr(t['score_dist']), _colFlex[8], right: true),

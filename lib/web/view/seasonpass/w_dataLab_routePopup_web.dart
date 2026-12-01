@@ -74,6 +74,9 @@ class _RoutePopupState extends State<_RoutePopup>
   _RouteTab _tab = _RouteTab.route3d;
   double _speed = _kDefaultSpeed;
 
+  /// 배속 메뉴 열림 여부.
+  bool _speedMenuOpen = false;
+
   /// 2D 루트 탭에서 무엇을 저장할지. 영상은 웹에서 만들 수 없어
   /// 고르면 저장 버튼을 숨긴다(앱에서만 가능).
   bool _videoMode = false;
@@ -116,6 +119,15 @@ class _RoutePopupState extends State<_RoutePopup>
             ),
           ),
         ),
+        // 배속 메뉴가 열려 있으면 바깥 탭으로 닫는다.
+        if (_speedMenuOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => setState(() => _speedMenuOpen = false),
+            ),
+          ),
+        if (_speedMenuOpen) _speedMenu(),
         // 닫기 — 모달 **바깥** 우측 상단(목업 48×48 원).
         Positioned(
           right: -68,
@@ -401,10 +413,50 @@ class _RoutePopupState extends State<_RoutePopup>
     );
   }
 
-  /// 배속 — 드롭다운 생김새·동작은 웹 공통 메뉴를 쓴다(다른 화면과 동일).
-  Widget _speedDropdown() => _SpeedChip(
-        speed: _speed,
-        onPicked: (v) => setState(() => _speed = v),
+  /// 배속 — 생김새는 웹 공통 드롭다운 패널([WebFilterDropdownPanel])을 그대로 쓰되,
+  /// **팝업 Stack 안에 직접** 올린다. 공통 `showWebFilterMenu`는 앵커에 붙는
+  /// CompositedTransformFollower를 쓰는데, 이 팝업은 별도 Overlay 레이어라
+  /// 앵커 연결이 끊겨 패널이 아예 그려지지 않는다(showWhenUnlinked: false).
+  Widget _speedDropdown() => InkWell(
+        onTap: () => setState(() => _speedMenuOpen = !_speedMenuOpen),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.only(left: 12, right: 8),
+          decoration: BoxDecoration(
+            color: _kPillStrong,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_speedLabel(_speed),
+                  style: SDSTextStyle.bold
+                      .copyWith(fontSize: 13, color: SDSColor.gray900)),
+              const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 16, color: SDSColor.gray900),
+            ],
+          ),
+        ),
+      );
+
+  static String _speedLabel(double v) =>
+      '${v == v.roundToDouble() ? v.round() : v}x';
+
+  /// 배속 메뉴 — 하단바 바로 위, 배속 칩 쪽에 붙는다.
+  Widget _speedMenu() => Positioned(
+        right: 92,
+        bottom: _kBarH + 8,
+        child: WebFilterDropdownPanel<double>(
+          title: '재생 속도',
+          values: _kSpeeds,
+          labelOf: (v) => '${_speedLabel(v)} 배속',
+          minWidth: 120,
+          onPick: (v) => setState(() {
+            _speed = v;
+            _speedMenuOpen = false;
+          }),
+        ),
       );
 
   Widget _pill(String label, Color bg, VoidCallback onTap) => InkWell(
@@ -465,62 +517,4 @@ class _RoutePopupState extends State<_RoutePopup>
       filledPrimary: false,
     );
   }
-}
-
-
-/// 배속 칩 — **트리거만 담은 위젯**이어야 공통 메뉴가 앵커 폭을 제대로 잰다
-/// (부모 Row의 context를 넘기면 패널이 어긋난다 — 공통 위젯 주석 참고).
-class _SpeedChip extends StatefulWidget {
-  final double speed;
-  final ValueChanged<double> onPicked;
-
-  const _SpeedChip({required this.speed, required this.onPicked});
-
-  @override
-  State<_SpeedChip> createState() => _SpeedChipState();
-}
-
-class _SpeedChipState extends State<_SpeedChip> {
-  final LayerLink _link = LayerLink();
-
-  static String label(double v) =>
-      '${v == v.roundToDouble() ? v.round() : v}x';
-
-  Future<void> _open() async {
-    final picked = await showWebFilterMenu<double>(
-      context: context,
-      link: _link,
-      values: _kSpeeds,
-      labelOf: (v) => '${label(v)} 배속',
-      title: '재생 속도',
-    );
-    if (picked != null) widget.onPicked(picked);
-  }
-
-  @override
-  Widget build(BuildContext context) => CompositedTransformTarget(
-        link: _link,
-        child: InkWell(
-          onTap: _open,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.only(left: 12, right: 8),
-            decoration: BoxDecoration(
-              color: _kPillStrong,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(label(widget.speed),
-                    style: SDSTextStyle.bold
-                        .copyWith(fontSize: 13, color: SDSColor.gray900)),
-                const Icon(Icons.keyboard_arrow_down_rounded,
-                    size: 16, color: SDSColor.gray900),
-              ],
-            ),
-          ),
-        ),
-      );
 }
