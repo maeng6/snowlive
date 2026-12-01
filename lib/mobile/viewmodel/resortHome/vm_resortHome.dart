@@ -1576,22 +1576,32 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
       _lastOnLocationTime = now;
 
-      // 캐시된 위치 대신 항상 새 위치 요청 (포그라운드와 동일하게 실시간 위치 사용)
-      _isGettingBackgroundPosition = true;
+      // 🔋 배터리 최적화: 이벤트가 이미 신선한 좌표(3초 이내)를 실어 주면 그대로 사용하고,
+      // 캐시된/오래된 좌표일 때만 getCurrentPosition으로 새로 측위한다.
+      // (연속추적 중엔 대부분 신선 → 중복 GPS 측위 제거, 정확도/궤적 품질은 그대로 유지)
       bg.Location freshLocation;
-      try {
-        freshLocation = await bg.BackgroundGeolocation.getCurrentPosition(
-          samples: 1,
-          timeout: 30,
-          maximumAge: 0,
-          desiredAccuracy: 10,
-        );
-      } catch (e) {
-        print('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
+      final eventTs = DateTime.tryParse(location.timestamp);
+      final eventAge = eventTs == null ? null : DateTime.now().difference(eventTs);
+      if (eventAge != null && eventAge.inSeconds <= 3) {
+        // 이벤트 좌표가 충분히 신선 → 추가 측위 없이 그대로 사용
+        freshLocation = location;
+      } else {
+        // 좌표가 없거나(파싱 실패) 오래됨 → 캐시 대신 새 위치 요청
+        _isGettingBackgroundPosition = true;
+        try {
+          freshLocation = await bg.BackgroundGeolocation.getCurrentPosition(
+            samples: 1,
+            timeout: 30,
+            maximumAge: 0,
+            desiredAccuracy: 10,
+          );
+        } catch (e) {
+          print('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
+          _isGettingBackgroundPosition = false;
+          return;
+        }
         _isGettingBackgroundPosition = false;
-        return;
       }
-      _isGettingBackgroundPosition = false;
 
       // 🛡️ GPS 조작 감지 (Android mock)
       if (Platform.isAndroid && (location.mock == true || freshLocation.mock == true)) {
