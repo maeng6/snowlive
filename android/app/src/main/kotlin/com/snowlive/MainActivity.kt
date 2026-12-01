@@ -198,15 +198,24 @@ class MainActivity: FlutterActivity() {
                             result.error("GEOFENCE_REMOVE_ERROR", e.message, null)
                         }
                     }
-                    "setSuppressed" -> {
-                        // Dart가 수동-오프 억제 리조트 id 세트를 네이티브에 미러(헤드리스 경로가 참조).
+                    "setLive" -> {
+                        // 라이브 중이면 네이티브가 진입 알림을 억제하도록 플래그 저장.
                         try {
-                            val ids = (call.argument<List<Number>>("resort_ids") ?: emptyList())
-                                .map { it.toInt() }
-                            GeofenceStore.setSuppressed(applicationContext, ids)
+                            val live = call.argument<Boolean>("live") ?: false
+                            GeofenceStore.setLive(applicationContext, live)
                             result.success(true)
                         } catch (e: Exception) {
-                            result.error("GEOFENCE_SUPPRESS_ERROR", e.message, null)
+                            result.error("GEOFENCE_SETLIVE_ERROR", e.message, null)
+                        }
+                    }
+                    "setArrivalEnabled" -> {
+                        // 어드민 킬스위치: effective(노출범위×유저토글). false면 진입 알림 억제.
+                        try {
+                            val en = call.argument<Boolean>("enabled") ?: true
+                            GeofenceStore.setArrivalEnabled(applicationContext, en)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("GEOFENCE_SETARRIVAL_ERROR", e.message, null)
                         }
                     }
                     "consumePendingArrival" -> {

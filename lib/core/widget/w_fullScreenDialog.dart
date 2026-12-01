@@ -6,7 +6,13 @@ import 'package:lottie/lottie.dart';
 
 class CustomFullScreenDialog {
 
+  // 로딩 다이얼로그가 떠 있어야 하는지(열기 의도) 추적.
+  // cancelDialog()가 무조건 Get.back()을 호출하면, 다이얼로그가 아직 push 중이거나
+  // 스택이 어긋났을 때 스피너가 안 닫히거나(계속 돌거나) 엉뚱한 페이지를 pop할 수 있다.
+  static bool _wantOpen = false;
+
   static void showDialog() {
+    _wantOpen = true;
     Get.dialog(
       WillPopScope(
         child: Center(
@@ -31,6 +37,7 @@ class CustomFullScreenDialog {
   }
 
   static void showDialog_progress() {
+    _wantOpen = true;
     Get.dialog(
       WillPopScope(
         child: Stack(
@@ -79,6 +86,18 @@ class CustomFullScreenDialog {
   }
 
   static void cancelDialog() {
-    Get.back();
+    _wantOpen = false;
+    // 지금 다이얼로그가 열려 있으면 닫는다.
+    if (Get.isDialogOpen ?? false) {
+      Get.back();
+      return;
+    }
+    // 아직 push가 끝나지 않았을 수 있다(showDialog 직후 바로 cancel된 경쟁상태) →
+    // 다음 프레임에 한 번 더 확인해서 닫는다. 그 사이 다시 showDialog가 호출됐으면(_wantOpen) 건드리지 않는다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_wantOpen && (Get.isDialogOpen ?? false)) {
+        Get.back();
+      }
+    });
   }
 }

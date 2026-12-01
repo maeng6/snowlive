@@ -302,6 +302,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       //    자동 라이브온(지오펜스)은 UI 루프 밖에서 켜질 수 있어, 서버는 라이브인데
       //    로컬 within_boundary/스트림이 안 맞을 수 있다 → 여기서 UI와 일치시킨다.
       _reconcileLiveStateOnResume();
+
+      // 📍 [필드로그] resume마다 지오펜스 '무장 상태'를 무조건 1줄 남기고(켜져있으면 재등록).
+      //    토글 켠 채 백그라운드 테스트하면 로그가 하나도 안 남던 문제를 막기 위함.
+      try {
+        if (Get.isRegistered<AutoLiveOnService>()) {
+          AutoLiveOnService.to.logArmedStateOnResume();
+        }
+      } catch (_) {}
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _isAppInForeground = false;
       print('📱 앱 상태: 백그라운드');
@@ -1020,7 +1028,16 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         if (Platform.isIOS) {
           await startBackgroundLocationService(user_id: user_id);
         }
-        // 자동 라이브온 다이얼로그는 뷰에서 로딩 다이얼로그 닫힌 후 호출
+
+        // 🔔 라이브온 성공 → 도착 알림(지오펜스) 기본 ON 1회 유도.
+        //    뷰 버튼뿐 아니라 '배터리설정→앱복귀 자동 재시도'(Android) 경로에서도
+        //    반드시 타도록 여기(공통 성공 지점)에서 호출한다. 내부에서 설치 후 1회만,
+        //    available·이미처리 게이팅. (다이얼로그 없이 조용히 토글 ON + 지오펜스 등록)
+        try {
+          if (Get.isRegistered<AutoLiveOnService>()) {
+            AutoLiveOnService.to.promptEnableAfterManualLiveOn();
+          }
+        } catch (_) {}
       } else {
         print('포그라운드 서비스 실패로 백그라운드 실행 중단');
         // 🔥 liveOn 실패 시 모든 서비스 정리
@@ -1515,6 +1532,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       print('📍 [BG] changePace 실패: $e');
     }
 
+    // 🔔 라이브 중 → 네이티브 지오펜스가 '도착 푸시'를 억제하도록 라이브 플래그 ON.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        await AutoLiveOnService.to.setLive(true);
+      }
+    } catch (_) {}
+
     // 위치 서비스(GPS) on/off 감지
     bg.BackgroundGeolocation.onProviderChange((bg.ProviderChangeEvent event) {
       print('📍 위치 제공자 상태 변경: enabled=${event.enabled}, status=${event.status}');
@@ -1842,11 +1866,26 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> stopBackgroundLocationService() async {
-    await bg.BackgroundGeolocation.stop();
-    bg.BackgroundGeolocation.removeListeners();
+    // 자동 라이브온(도착 푸시)은 네이티브 지오펜스(iOS CLLocationManager / Android
+    // GeofencingClient)로 **bg_geo와 완전히 독립**으로 동작한다. bg_geo는 이제 '수동 라이딩
+    // 추적' 전용이므로, 라이브오프 때는 **항상 bg_geo.stop()으로 완전히 끈다**.
+    //   ⚠️ 과거: 자동 라이브온이 bg_geo 지오펜스를 공유하던 시절, 무장돼 있으면 stop()을
+    //   생략하고 모드만 전환했다. 그 잔재가 남아 '도착 알림 ON'이면 라이브오프 때 stop을
+    //   건너뛰어 bg_geo가 백그라운드에서 계속 돌고 → iOS 파란 화살표가 꺼지지 않았다.
+    //   네이티브 지오펜스는 bg_geo.stop()과 무관하게 OS에 그대로 등록돼 있으므로 안전하다.
+    try {
+      if (Get.isRegistered<AutoLiveOnService>()) {
+        // 라이브 종료 → 네이티브 지오펜스가 다시 도착 푸시를 주도록 라이브 플래그 내리고
+        // (필요 시) 지오펜스 재등록까지 보장.
+        await AutoLiveOnService.to.reArmGeofencesAfterLiveStop();
+      }
+    } catch (_) {}
+
+    bg.BackgroundGeolocation.removeListeners(); // 라이딩 onLocation/onProviderChange 해제
+    await bg.BackgroundGeolocation.stop();      // 수동 라이딩 추적 완전 종료(파란 화살표 OFF)
+
     // iOS: 라이브 추적 config의 showsBackgroundLocationIndicator=true가 bg_geo 싱글톤에
-    //      잔존하면, 라이브오프 후 자동 라이브온 지오펜스 감시(저전력)가 백그라운드 위치를
-    //      쓸 때도 파란 화살표가 뜬다. 라이브 종료 시 표시 플래그를 꺼둔다.
+    //      잔존하지 않도록 표시 플래그를 꺼둔다(안전망).
     if (Platform.isIOS) {
       try {
         await bg.BackgroundGeolocation.setConfig(bg.Config(
@@ -1855,14 +1894,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         ));
       } catch (_) {}
     }
-    // 🔴 iOS 자동 라이브온 지오펜스 재무장: 위 stop()이 지오펜스 감시를, removeListeners()가
-    //    onGeofence 콜백을 날렸다. 재무장하지 않으면 라이브를 한 번 끈 뒤로 자동 라이브온이
-    //    영영 안 뜬다(완전먹통의 핵심 원인). enabled일 때만 다시 세운다.
-    try {
-      if (Get.isRegistered<AutoLiveOnService>()) {
-        await AutoLiveOnService.to.reArmGeofencesAfterLiveStop();
-      }
-    } catch (_) {}
     print('stopBackgroundLocationService 완료');
   }
 

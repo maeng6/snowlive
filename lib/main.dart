@@ -71,62 +71,11 @@ void _handleMessage(RemoteMessage message) {
   });
 }
 
-/// iOS 완전종료 상태: bg_geo가 지오펜스 ENTER로 앱을 깨우면 이 헤드리스가 돈다.
-/// '도착 라이브 알림' 모델 → 여기선 무거운 기록 대신 로컬 '도착 알림'만 띄운다.
-/// 사용자가 알림을 탭하면 앱이 포그라운드로 열리며 경계 폴리곤 기준으로 라이브온(onArrivalTapped).
-/// (Android는 네이티브 리시버가 알림을 직접 띄운다 — 이 헤드리스는 iOS 전용.)
-@pragma('vm:entry-point')
-Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
-  if (!Platform.isIOS) return;
-  try {
-    if (event.name != bg.Event.GEOFENCE) return;
-    final gf = event.event as bg.GeofenceEvent;
-    final rid = GeofenceAggregator.ridOf(gf.identifier);
-    if (rid == null) return;
-    final idx = GeofenceAggregator.idxOf(gf.identifier);
-
-    // EXIT: 리조트 단위 합산 — 모든 원 밖(≥1→0)이면 진짜 이탈 → 억제 해제. (멀티원 갈래 이동은 무시.)
-    if (gf.action == 'EXIT') {
-      if (await GeofenceAggregator.onExit(rid, idx)) {
-        await GeofenceAggregator.clearSuppressed(rid);
-      }
-      return;
-    }
-    if (gf.action != 'ENTER') return;
-
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('auto_liveon_arrival_enabled') != true) return; // '도착 라이브 알림' OFF면 무시
-
-    // 원 안 집계는 억제 해제 보조로만(알림 발송과 분리). iOS는 EXIT 유실로 집계가 '원 안'으로
-    // 영구 박제될 수 있어, 집계로 알림을 막으면 진짜 ENTER도 '이미 안'으로 무시돼 알림이 영영
-    // 안 떴다(필드 확인) → 알림은 아래 rid별 디바운스만으로 판단한다.
-    await GeofenceAggregator.onEnter(rid, idx);
-    // 완전종료 헤드리스 = 떠났다 돌아온 상태 → 억제됐으면 진짜 재진입이므로 해제하고 진행.
-    if (await GeofenceAggregator.isSuppressed(rid)) {
-      await GeofenceAggregator.clearSuppressed(rid);
-    }
-    // 디바운스(집계와 무관, prefs 공유) — 재무장 가짜 ENTER/중복 스팸 억제(rid별 3분).
-    if (!await GeofenceAggregator.tryArrivalNotify(rid)) return;
-    WidgetsFlutterBinding.ensureInitialized();
-    // 완전종료 상태 반경 ENTER → 블루 애로우 없는 '도착 알림'을 띄운다. 사용자가 탭하면
-    // 앱이 포그라운드로 열리며 경계 폴리곤 기준으로 라이브온(AutoLiveOnService.onArrivalTapped).
-    await AutoLiveOnService.showArrivalNotification(rid);
-  } catch (_) {}
-}
-
 void main() {
   // [임시] 라이브온 이후 모든 로그를 파일로 남기려고 앱 전체를 Zone으로 감싼다.
   // ZoneSpecification.print 후킹으로 모든 print/debugPrint가 RideLogRecorder로 전달된다.
   runZonedGuarded<Future<void>>(() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // iOS 완전종료 지오펜스 깨움용 헤드리스 태스크 등록(enableHeadless:true와 함께 동작).
-  if (Platform.isIOS) {
-    try {
-      bg.BackgroundGeolocation.registerHeadlessTask(
-          backgroundGeolocationHeadlessTask);
-    } catch (_) {}
-  }
 
   // [임시] Flutter 프레임워크 에러도 로그 파일에 남긴다.
   final prevOnError = FlutterError.onError;

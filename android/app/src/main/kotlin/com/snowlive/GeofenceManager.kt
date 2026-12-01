@@ -49,11 +49,11 @@ object GeofenceManager {
                     .setRequestId(id)
                     .setCircularRegion(lat, lng, radius)
                     .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                    // ENTER: 자동 라이브온 트리거. EXIT: 수동-오프 억제 해제(진짜 이탈 감지).
-                    .setTransitionTypes(
-                        Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT
-                    )
-                    .setNotificationResponsiveness(30_000)
+                    // ENTER만 감지 → 도착 푸시. (EXIT/억제 전부 제거 — 단순 모델)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER)
+                    // 0 = OS에 '가능한 즉시 전달' 요청. 과거 30초는 Doze 배치와 겹쳐 전달이
+                    // 다음 유지보수 창(폰 집어듦/포어 복귀)까지 지연 → "포어로 올려야 옴" 유발(필드 확인).
+                    .setNotificationResponsiveness(0)
                     .build()
             )
         }
@@ -71,7 +71,9 @@ object GeofenceManager {
         FieldNativeLog.w(ctx, "geofence_reg",
             "등록 시도 ${list.size}개 (fine=$fine, background=$bg)")
         val request = GeofencingRequest.Builder()
-            .setInitialTrigger(0) // 등록 즉시 ENTER 트리거 금지(이미 안이어도 조용)
+            // 등록 시 '이미 지오펜스 안'이면 즉시 ENTER 1회 발사(= 안에서 토글 켜도 도착 푸시).
+            // iOS requestState와 동작 일치. 리시버의 rid별 3분 디바운스가 재등록 반복 시 중복을 막는다.
+            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
             .addGeofences(list)
             .build()
         try {

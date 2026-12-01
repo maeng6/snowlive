@@ -119,45 +119,26 @@ class _NotificationSettingViewState extends State<NotificationSettingView> {
               value: _receiveFriendLiveon,
               onChanged: (v) => _update(field: 'receive_friend_liveon', value: v),
             ),
-            // 자동 라이브온 토글 2개 — 어드민이 이 유저에게 열어준 경우(available)에만 노출.
-            // (기존 '라이브 알림' 메뉴를 없애고 이 알림 페이지로 통합)
+            // 스키장 도착 푸시 알림 토글 — 어드민이 이 유저에게 열어준 경우(available)에만 노출.
+            // (자동 라이브온 토글은 제거 — 지오펜스 진입 시 푸시만 주고, 탭하면 라이브온)
             Obx(() {
               final svc = AutoLiveOnService.to;
               if (!svc.available.value) return const SizedBox.shrink();
-              return Column(
-                children: [
-                  Obx(() => _toggleRow(
-                        title: '스키장에서 앱 켜면 자동 라이브온',
-                        desc: '스키장 경계 안에서 앱을 켜면 라이브가 자동으로 시작돼요.',
-                        value: svc.enabled.value,
-                        onChanged: (v) async {
-                          if (v) {
-                            final ok = await Get.find<ResortHomeViewModel>()
-                                .ensureAutoLiveOnPrereqs();
-                            if (!ok) return; // 권한 미충족 → 안내 후 원복(Obx)
-                            await svc.setFgAuto(true);
-                          } else {
-                            await svc.setFgAuto(false);
-                          }
-                        },
-                      )),
-                  Obx(() => _toggleRow(
-                        title: '스키장에 도착하면 라이브 알림 받기',
-                        desc: '스키장에 도착하면 알림을 보내드려요.',
-                        value: svc.arrivalNotify.value,
-                        onChanged: (v) async {
-                          if (v) {
-                            final ok = await Get.find<ResortHomeViewModel>()
-                                .ensureAutoLiveOnPrereqs();
-                            if (!ok) return;
-                            await svc.setArrivalNotify(true);
-                          } else {
-                            await svc.setArrivalNotify(false);
-                          }
-                        },
-                      )),
-                ],
-              );
+              return Obx(() => _toggleRow(
+                    title: '스키장 도착 알림 받기',
+                    desc: '스키장에 도착하면 알림을 보내드려요.\n탭하면 바로 라이브온 돼요.',
+                    value: svc.arrivalNotify.value,
+                    onChanged: (v) async {
+                      if (v) {
+                        final ok = await Get.find<ResortHomeViewModel>()
+                            .ensureAutoLiveOnPrereqs();
+                        if (!ok) return; // 권한 미충족 → 안내 후 원복(Obx)
+                        await svc.setArrivalNotify(true);
+                      } else {
+                        await svc.setArrivalNotify(false);
+                      }
+                    },
+                  ));
             }),
           ],
         ),
