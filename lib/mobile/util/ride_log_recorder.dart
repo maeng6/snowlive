@@ -7,15 +7,17 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-/// [임시/테스트용] 원격 라이딩 로그 수집.
+/// 원격 라이딩 로그 수집(전 유저).
 ///
-/// - 어드민에 **로그 수집 대상**으로 등록된 user만, 라이브온 시 로그를 기기 파일에 기록한다.
-/// - main()의 Zone print 후킹으로 모든 print/debugPrint/에러가 [log]로 전달된다.
-/// - 어드민 등록 대상이면 **라이브오프 시 자동 업로드**된다([stop]→[_autoUploadIfTarget]).
-///   수동으로도 "라이딩 궤적" 페이지의 "로그 전송" 버튼([uploadLatest])으로 올릴 수 있다.
-/// - 상한 없음(세션 전체 로그 그대로 전송).
-///
-/// ⚠️ 테스트가 끝나면 통째로 제거할 임시 코드.
+/// - **모든 유저**가 라이브온 시 로그를 기기 파일에 기록한다(대상 등록 개념 폐지).
+/// - main()의 Zone print 후킹으로 모든 print/debugPrint/에러가 [log]로 전달된다 →
+///   라이브 중 오류·커밋거부 등 앱 내부 로직이 전부 로그에 남는다.
+/// - **라이브오프 때마다 자동으로 서버에 업로드**한다([stop]→[_autoUpload]).
+///   추가로 GPS조작/에러 이벤트 발생 시 즉시 업로드([uploadOnEvent], 15초 스로틀).
+/// - 길이 **상한 없음**(세션 전체 로그 그대로 전송 — 중요정보 유실 방지).
+/// - **좌표는 로그에 남기지 않는다**([_redactCoords]) — 용량 절감 + 프라이버시.
+///   (서버 GPS 에러 테이블 Error_log에는 좌표가 별도 보관되므로 궤적 분석엔 지장 없음)
+/// - 서버는 7일 지난 로그를 자동 삭제한다.
 class RideLogRecorder {
   RideLogRecorder._();
   static final RideLogRecorder instance = RideLogRecorder._();
@@ -39,7 +41,7 @@ class RideLogRecorder {
   int? get sessionUserId => _sessionUserId;
 
   /// 라이브온 시 호출. **전원 상시 기록**(온디바이스 롤링, 캡 3일/20MB).
-  /// 전송은 어드민 등록자만 설정의 "로그 전송" 메뉴로(uploadLatest).
+  /// 라이브오프 때마다 전원 자동 업로드([stop]→[_autoUpload]).
   Future<void> maybeStartForUser(dynamic userId) async {
     final uid = (userId is int) ? userId : int.tryParse('$userId');
     if (uid == null) return;
@@ -49,19 +51,6 @@ class RideLogRecorder {
       log('[RideLog] 기록 시작 (user_id=$uid)');
     } catch (e) {
       debugPrint('[RideLog] start 실패: $e');
-    }
-  }
-
-  /// 어드민 로그수집 대상 여부(설정의 "로그 전송" 메뉴 노출 판정용).
-  Future<bool> isLogTarget(int uid) async {
-    try {
-      final uri = Uri.parse('${RankingAPI.baseUrl}/debug/is-log-target/?user_id=$uid');
-      final resp = await http.get(uri).timeout(const Duration(seconds: 8));
-      if (resp.statusCode != 200) return false;
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      return data['is_target'] == true;
-    } catch (_) {
-      return false;
     }
   }
 
@@ -89,12 +78,12 @@ class RideLogRecorder {
     }
   }
 
-  /// Zone print 후킹에서 호출. 활성 상태일 때만 기록.
+  /// Zone print 후킹에서 호출. 활성 상태일 때만 기록. 좌표는 제외(redact)한다.
   void log(String line) {
     if (!_enabled) return;
     final t = DateTime.now();
     final stamped =
-        '[${_2(t.hour)}:${_2(t.minute)}:${_2(t.second)}.${_3(t.millisecond)}] $line';
+        '[${_2(t.hour)}:${_2(t.minute)}:${_2(t.second)}.${_3(t.millisecond)}] ${_redactCoords(line)}';
     final sink = _sink;
     if (sink != null) {
       try {
@@ -125,21 +114,35 @@ class RideLogRecorder {
       await sink?.flush();
       await sink?.close();
     } catch (_) {}
-    // 어드민 등록 대상이면 세션 종료 시 자동 업로드(네트워크 호출은 라이브오프를
-    // 막지 않게 백그라운드로). 대상이 아니면 is-log-target 조회만 하고 끝난다.
+    // 전 유저 세션 종료 시 자동 업로드(네트워크 호출은 라이브오프를 막지 않게 백그라운드로).
     final uid = _sessionUserId;
-    if (uid != null) unawaited(_autoUploadIfTarget(uid));
+    if (uid != null) unawaited(_autoUpload(uid));
   }
 
-  /// 어드민 로그수집 대상이면 직전 세션 로그를 자동 업로드한다.
-  Future<void> _autoUploadIfTarget(int uid) async {
+  /// 직전 세션 로그를 자동 업로드한다(전 유저, 대상 등록 개념 없음).
+  /// 세션 종료 후 호출되므로(파일 닫힌 상태), **성공하면 기기에서 로그 파일을 지운다**
+  /// — 휴대폰 용량 이슈 최소화. 실패하면 남겨두고(온디바이스 롤링 캡이 추후 정리).
+  Future<void> _autoUpload(int uid) async {
     try {
-      if (!await isLogTarget(uid)) return;
       final ok = await uploadLatest(userId: uid);
       debugPrint('[RideLog] 자동 업로드 ${ok ? '성공' : '실패'} (user_id=$uid)');
+      if (ok) await _deleteLastFile();
     } catch (e) {
       debugPrint('[RideLog] 자동 업로드 오류: $e');
     }
+  }
+
+  /// 업로드 성공 후 직전 세션 로그 파일을 기기에서 삭제. (세션 종료 후에만 호출)
+  Future<void> _deleteLastFile() async {
+    final f = _lastFile;
+    _lastFile = null;
+    _file = null;
+    try {
+      if (f != null && await f.exists()) {
+        await f.delete();
+        debugPrint('[RideLog] 업로드 완료 → 기기 로그 삭제: ${f.path}');
+      }
+    } catch (_) {}
   }
 
   DateTime? _lastEventUploadAt;
@@ -230,6 +233,36 @@ class RideLogRecorder {
         i++;
       }
     } catch (_) {}
+  }
+
+  // ── 좌표 redaction ──────────────────────────────────────────────
+  // 로그에서 위·경도 좌표를 지운다(용량 절감 + 프라이버시). 다음을 치환:
+  //  ① lat/lon/lng/latitude/longitude [:=] 숫자  → 'lat=·'
+  //  ② POINT(lng lat) / (lat, lng) 형태의 좌표쌍
+  //  ③ 한국 좌표 범위 소수(위도 33~39.xxxx, 경도 124~132.xxxx, 소수 4자리+) → '·'
+  // 거리·속도·고도·점수·에러메시지 등 좌표가 아닌 숫자는 보존한다.
+  static final RegExp _reKV = RegExp(
+      r'(lat|lon|lng|latitude|longitude)\s*[:=]\s*-?\d{1,3}\.\d+',
+      caseSensitive: false);
+  static final RegExp _rePoint = RegExp(
+      r'POINT\s*\(\s*-?\d{1,3}\.\d+\s+-?\d{1,3}\.\d+\s*\)',
+      caseSensitive: false);
+  static final RegExp _rePair = RegExp(
+      r'\(\s*3[3-9]\.\d{4,}\s*,\s*1(?:2[4-9]|3[0-2])\.\d{4,}\s*\)');
+  static final RegExp _reKorLat = RegExp(r'\b3[3-9]\.\d{4,}\b');
+  static final RegExp _reKorLng = RegExp(r'\b1(?:2[4-9]|3[0-2])\.\d{4,}\b');
+
+  static String _redactCoords(String s) {
+    try {
+      return s
+          .replaceAll(_rePoint, 'POINT(·)')
+          .replaceAllMapped(_reKV, (m) => '${m.group(1)}=·')
+          .replaceAll(_rePair, '(·)')
+          .replaceAll(_reKorLat, '·')
+          .replaceAll(_reKorLng, '·');
+    } catch (_) {
+      return s;
+    }
   }
 
   static String _2(int n) => n.toString().padLeft(2, '0');

@@ -6,7 +6,6 @@ import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
 import 'package:com.snowlive/core/util/pushNoitification.dart';
 import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
-import 'package:com.snowlive/mobile/service/auto_ride_task.dart';
 import 'package:flutter_background_geolocation/flutter_background_geolocation.dart'
     as bg;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -73,10 +72,9 @@ void _handleMessage(RemoteMessage message) {
 }
 
 /// iOS 완전종료 상태: bg_geo가 지오펜스 ENTER로 앱을 깨우면 이 헤드리스가 돈다.
-/// (안드로이드는 네이티브 지오펜스+autoRideHeadlessMain을 쓰므로 여기선 iOS만 처리.)
-/// 앱이 완전히 죽은 상태에서도 Android 헤드리스와 동일한 AutoRideRecorder를 띄워
-/// check-wb→폴리곤 기록→걸은 좌표 error_log 전송을 수행한다.
-/// ⚠️ iOS는 OS가 종료-깨어난 백그라운드 실행을 강하게 제한해 '짧은 창'만 보장된다.
+/// '도착 라이브 알림' 모델 → 여기선 무거운 기록 대신 로컬 '도착 알림'만 띄운다.
+/// 사용자가 알림을 탭하면 앱이 포그라운드로 열리며 경계 폴리곤 기준으로 라이브온(onArrivalTapped).
+/// (Android는 네이티브 리시버가 알림을 직접 띄운다 — 이 헤드리스는 iOS 전용.)
 @pragma('vm:entry-point')
 Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
   if (!Platform.isIOS) return;
@@ -97,7 +95,7 @@ Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
     if (gf.action != 'ENTER') return;
 
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('auto_liveon_enabled') != true) return; // 토글 OFF면 무시
+    if (prefs.getBool('auto_liveon_arrival_enabled') != true) return; // '도착 라이브 알림' OFF면 무시
 
     // 리조트 단위 합산: '밖→안(0→≥1)'일 때만 진짜 도착(멀티원 갈래 이동이면 중복 기록 방지).
     if (!await GeofenceAggregator.onEnter(rid, idx)) return;
@@ -106,7 +104,9 @@ Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
       await GeofenceAggregator.clearSuppressed(rid);
     }
     WidgetsFlutterBinding.ensureInitialized();
-    AutoRideRecorder().start(); // check-wb + 폴리곤 기록 + error_log 전송
+    // 완전종료 상태 반경 ENTER → 블루 애로우 없는 '도착 알림'을 띄운다. 사용자가 탭하면
+    // 앱이 포그라운드로 열리며 경계 폴리곤 기준으로 라이브온(AutoLiveOnService.onArrivalTapped).
+    await AutoLiveOnService.showArrivalNotification(rid);
   } catch (_) {}
 }
 

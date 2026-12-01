@@ -98,7 +98,16 @@ class GetDatetime{
 }
 
 Future<void> otherShare({required String contents}) async {
-  final Uri url = Uri.parse(contents);
+  // 스라웹(snowlive.kr / *.web.app)으로 열 때는 inapp=1을 붙여, 웹의 '앱으로 보기'
+  // 유도 바텀시트를 띄우지 않게 한다(앱에서 이미 들어온 유저에게 중복 안내 방지).
+  Uri url = Uri.parse(contents);
+  try {
+    final h = url.host.toLowerCase();
+    final isSlWeb = h.contains('snowlive.kr') || h.endsWith('.web.app');
+    if (isSlWeb && url.queryParameters['inapp'] != '1') {
+      url = url.replace(queryParameters: {...url.queryParameters, 'inapp': '1'});
+    }
+  } catch (_) {}
 
   if (!await launchUrl(url)) {
     throw "Could not launch $contents";

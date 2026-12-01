@@ -2,6 +2,7 @@ import 'package:com.snowlive/core/data/imgaUrls/Data_url_image.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
+import 'package:com.snowlive/core/api/api_seasonPass.dart';
 import 'package:com.snowlive/mobile/view/banner/v_banner_moreTab.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_noticeListPage.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_resortTab.dart';
@@ -33,6 +34,20 @@ class MoreTabMainView extends StatelessWidget {
   final CrewMemberListViewModel _crewMemberListViewModel = Get.find<CrewMemberListViewModel>();
   final EventAlarmViewModel _eventAlarmViewModel = Get.find<EventAlarmViewModel>();
   final ResortHomeViewModel _resortHomeViewModel = Get.find<ResortHomeViewModel>();
+
+  /// 카카오 채팅 문의 메뉴 노출 여부 — 어드민 메뉴설정의 kakao_chat 토글.
+  /// season/visibility 응답의 kakao_chat(기본 true). 실패 시 숨김.
+  Future<bool> _kakaoChatVisible() async {
+    try {
+      final uid = _userViewModel.user.user_id;
+      final res = await SeasonPassAPI()
+          .fetchVisibility(userId: uid is int ? uid : null);
+      if (!res.success || res.data == null) return false;
+      return (res.data['kakao_chat'] != false);
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -424,6 +439,36 @@ class MoreTabMainView extends StatelessWidget {
                         //     ),
                         //   ),
                         // ),
+                        // 카카오 채팅 문의 — 어드민 메뉴설정 토글(kakao_chat)로 노출 제어. 설정 메뉴 위.
+                        FutureBuilder<bool>(
+                          future: _kakaoChatVisible(),
+                          builder: (context, snap) {
+                            if (snap.data != true) return const SizedBox.shrink();
+                            return Container(
+                              height: 52,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                                onTap: () {
+                                  otherShare(contents: 'http://pf.kakao.com/_LxnDdG/chat');
+                                },
+                                leading: Image.asset('assets/imgs/logos/kakao_logo.png', width: 30),
+                                title: Transform.translate(
+                                  offset: Offset(-8, 0),
+                                  child: Text(
+                                    '카카오 채팅 문의',
+                                    style: SDSTextStyle.regular.copyWith(
+                                        fontSize: 15, color: SDSColor.gray900),
+                                  ),
+                                ),
+                                trailing: Image.asset(
+                                  'assets/imgs/icons/icon_arrow_g.png',
+                                  height: 24,
+                                  width: 24,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                         Container(
                           height: 52,
                           child: ListTile(

@@ -4,13 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import androidx.core.content.ContextCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 
 /**
  * 지오펜스 ENTER 수신. 앱이 완전히 종료돼 있어도 OS가 이 리시버를 깨운다.
- * 짧게 실행되므로 무거운 일은 GeofenceForegroundService에 위임한다.
+ * '도착 라이브 알림' 모델 → ENTER 시 로컬 알림만 띄운다(엔진 부트/백그라운드 기록 없음).
  */
 class GeofenceBroadcastReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -65,23 +64,41 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             GeofenceStore.removeSuppressed(context, toClear)
             FieldNativeLog.w(context, "geofence", "리조트 ENTER(진짜 재진입) → 억제 해제 rids=$toClear")
         }
-        val activeIds = arrivalIds
-        val loc = event.triggeringLocation
+        // 반경 도착 → 블루 애로우 없는 '도착 알림'을 띄운다(엔진 부팅/백그라운드 기록 안 함).
+        // 사용자가 탭하면 앱이 포그라운드로 열리며 MainActivity→Dart(arrivalTap)→경계 폴리곤 기준 라이브온.
+        val rid0 = arrivalRids.first()
+        val name0 = GeofenceStore.findById(context, arrivalIds.first())?.optString("name")
+            ?.takeIf { it.isNotBlank() } ?: "스키장"
+        postArrivalNotification(context, rid0, name0)
+        FieldNativeLog.w(context, "geofence", "ENTER → 도착 알림 발송(rid=$rid0, name=$name0)")
+    }
 
-        val svc = Intent(context, GeofenceForegroundService::class.java).apply {
-            putStringArrayListExtra("ids", ArrayList(activeIds))
-            if (loc != null) {
-                putExtra("lat", loc.latitude)
-                putExtra("lng", loc.longitude)
-                putExtra("hasLoc", true)
-            } else {
-                putExtra("hasLoc", false)
-            }
-        }
+    private fun postArrivalNotification(context: Context, rid: Int, name: String) {
+        val channelId = "auto_liveon_arrival"
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(context, svc)
-        } else {
-            context.startService(svc)
+            val ch = android.app.NotificationChannel(
+                channelId, "자동 라이브온", android.app.NotificationManager.IMPORTANCE_HIGH
+            ).apply { description = "스키장 도착 시 라이브 시작 안내" }
+            nm.createNotificationChannel(ch)
         }
+        val tapIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("auto_liveon_rid", rid)
+        }
+        var piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags = piFlags or android.app.PendingIntent.FLAG_IMMUTABLE
+        }
+        val pi = android.app.PendingIntent.getActivity(context, 90001, tapIntent, piFlags)
+        val notif = androidx.core.app.NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(context.applicationInfo.icon)
+            .setContentTitle("${name}에 도착했어요.")
+            .setContentText("탭해서 바로 라이브온 해보세요!")
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(90001, notif)
     }
 }

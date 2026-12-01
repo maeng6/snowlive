@@ -82,6 +82,19 @@ class PushNotification {
       onDidReceiveNotificationResponse: _handleNotificationTap,
       onDidReceiveBackgroundNotificationResponse: _backgroundNotificationHandler,
     );
+
+    // 완전종료 상태에서 로컬 알림 탭으로 앱이 콜드런치된 경우(iOS): 런치 payload를 라우팅한다.
+    // (백그라운드-생존 탭은 onDidReceiveNotificationResponse가 처리. Android 네이티브 알림은
+    //  이 플러그인을 안 거치므로 해당 경로에서 별도 처리된다.)
+    try {
+      final launch =
+          await _flutterLocalNotificationsPlugin.getNotificationAppLaunchDetails();
+      final p = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true && p != null && p.isNotEmpty) {
+        // GetX 서비스/네비게이터가 준비된 뒤 처리되도록 약간 지연.
+        Future.delayed(const Duration(milliseconds: 1500), () => _onNotificationTap?.call(p));
+      }
+    } catch (_) {}
   }
 
   // 포그라운드에서 알림 탭 처리

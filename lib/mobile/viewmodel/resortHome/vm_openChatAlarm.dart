@@ -101,9 +101,11 @@ class OpenChatAlarmViewModel extends GetxController {
     _alarmSubscription = null;
   }
 
-  /// 알람 스트림 재시작 (포어그라운드 복귀 시 호출)
+  /// 알람 스트림 재시작 (포어그라운드 복귀 시 호출).
+  /// ⚠️ 반드시 기존 [_myUserId]를 다시 넘긴다 — 안 그러면 '내 글' 판정(_latestIsMine)이
+  ///    깨져서, 내가 올린 글에도 뉴 뱃지가 사라지지 않는다.
   void resumeListening() {
-    if (_alarmSubscription == null) startListening();
+    if (_alarmSubscription == null) startListening(_myUserId);
   }
 
   /// 오픈채팅 읽음 처리 — 이 기기의 읽음 기준선을 최신으로 올린다.

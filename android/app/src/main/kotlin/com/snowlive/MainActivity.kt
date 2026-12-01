@@ -16,6 +16,10 @@ class MainActivity: FlutterActivity() {
     private val LIVE_ACTIVITY_CHANNEL = "live_activity"
     private val GEOFENCE_CHANNEL = "snowlive/geofence"
 
+    // 자동 라이브온 '도착 알림' 탭 → Dart로 전달하기 위한 채널/대기 rid.
+    private var geofenceChannel: MethodChannel? = null
+    private var pendingArrivalRid: Int = -1
+
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -167,7 +171,9 @@ class MainActivity: FlutterActivity() {
             }
 
         // MethodChannel 설정 - Geofence (자동 라이브온: 네이티브 GeofencingClient 등록/해제)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GEOFENCE_CHANNEL)
+        val geofenceCh = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GEOFENCE_CHANNEL)
+        geofenceChannel = geofenceCh
+        geofenceCh
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "register" -> {
@@ -203,8 +209,37 @@ class MainActivity: FlutterActivity() {
                             result.error("GEOFENCE_SUPPRESS_ERROR", e.message, null)
                         }
                     }
+                    "consumePendingArrival" -> {
+                        // 콜드스타트 경로: Dart(AutoLiveOnService)가 준비된 뒤 대기 중인 rid를 당겨간다.
+                        val rid = pendingArrivalRid
+                        pendingArrivalRid = -1
+                        result.success(rid)
+                    }
                     else -> result.notImplemented()
                 }
             }
+
+        // 콜드스타트(알림 탭으로 앱이 열린 경우): rid만 보관해 두고, Dart가 consumePendingArrival로 당겨간다.
+        // (여기서 바로 invoke하면 Dart 핸들러가 아직 안 붙어 유실될 수 있어 push하지 않는다.)
+        intent?.getIntExtra("auto_liveon_rid", -1)?.let { if (it > 0) pendingArrivalRid = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val rid = intent.getIntExtra("auto_liveon_rid", -1)
+        if (rid > 0) {
+            pendingArrivalRid = rid
+            flushArrival()
+        }
+    }
+
+    private fun flushArrival() {
+        val rid = pendingArrivalRid
+        val ch = geofenceChannel
+        if (rid > 0 && ch != null) {
+            ch.invokeMethod("arrivalTap", mapOf("rid" to rid))
+            pendingArrivalRid = -1
+        }
     }
 }

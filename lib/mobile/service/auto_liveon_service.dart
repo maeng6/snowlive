@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_background_geolocation/flutter_background_geolocation.dart' as bg;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,16 +47,23 @@ bool pointInPolygonRing(double lat, double lng, List<List<double>> ring) {
 ///   진실 소스는 기존대로 서버 within_boundary + vm_resortHome이며, 앱이 콜드스타트돼도
 ///   기존 비정상종료 복구 로직이 UI를 동기화한다.
 ///
-/// 플랫폼:
-/// - iOS: flutter_background_geolocation 지오펜스(무료). 앱 종료 상태에서도 OS가 깨움 →
-///   앱이 깨어나 이 서비스가 라이브온(기록까지 bg_geo로 수행).
-/// - Android: 네이티브 GeofencingClient가 ENTER를 받고(앱 완전종료 포함),
-///   GeofenceForegroundService가 백그라운드 FlutterEngine을 부트해
-///   autoRideHeadlessMain(auto_ride_task.dart)으로 **탭 없이 자동 기록**한다.
+/// 두 기능(독립 토글, 더보기>설정>라이브 알림):
+/// - [enabled] 자동 라이브온(FG): 포그라운드 + 스키장 '경계 폴리곤' 안이면 바로 라이브온.
+/// - [arrivalNotify] 도착 라이브 알림: 반경 지오펜스 ENTER(백그라운드/완전종료) → 로컬 알림.
+///   사용자가 알림을 탭하면 앱이 포그라운드로 열리며 경계 폴리곤 기준 라이브온([onArrivalTapped]).
+///
+/// 플랫폼(도착 알림):
+/// - iOS: flutter_background_geolocation 저전력 지오펜스(파란 화살표 없음). 완전종료는
+///   main.dart 헤드리스가 알림을 띄운다.
+/// - Android: 네이티브 GeofenceBroadcastReceiver가 ENTER 시 로컬 알림을 직접 띄운다
+///   (FlutterEngine 부트/백그라운드 기록 없음).
 class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
   static AutoLiveOnService get to => Get.find<AutoLiveOnService>();
 
+  // '스키장에서 앱 켜면 자동 라이브온'(포그라운드 경계 폴리곤 자동) 토글.
   static const String _prefEnabledKey = 'auto_liveon_enabled';
+  // '스키장에 도착하면 라이브 알림 받기'(반경 지오펜스 → 로컬 알림) 토글.
+  static const String _prefArrivalKey = 'auto_liveon_arrival_enabled';
   /// 수동 라이브온 성공 후 '자동 라이브온 켤까요?' 유도를 이미 띄웠는지(기기 단위, 1회만).
   static const String _prefPromptedKey = 'auto_liveon_prompt_asked';
   static const String _prefResortsKey = 'auto_liveon_resorts'; // 폴리곤 포함 로컬 영구 캐시
@@ -71,8 +79,15 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
   /// 어드민이 이 유저에게 자동 라이브온을 열어줬는지(설정 토글 노출 여부).
   final RxBool available = false.obs;
 
-  /// 사용자가 더보기>설정에서 켠 로컬 선택.
+  /// '스키장에서 앱 켜면 자동 라이브온'(포그라운드 경계 폴리곤 자동) 로컬 토글.
   final RxBool enabled = false.obs;
+
+  /// '스키장에 도착하면 라이브 알림 받기'(반경 지오펜스 → 로컬 알림) 로컬 토글.
+  final RxBool arrivalNotify = false.obs;
+
+  /// 도착 알림 탭 후 '5초만' 경계 진입을 지켜보는 임시 워치(자동라이브온 토글과 무관).
+  StreamSubscription<Position>? _arrivalPosSub;
+  Timer? _arrivalWatchTimer;
 
   /// 등록 대상 리조트 지오펜스 원 목록.
   final List<_ResortGeofence> _resorts = <_ResortGeofence>[];
@@ -213,8 +228,8 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
 
   Future<void> _foregroundLiveSyncTick() async {
     if (_fgTickBusy) return;
-    // 미사용(enabled=false)이거나 미대상(available=false)이면 감시 불필요 — 일반유저는 로직 자체를 안 탄다.
-    if (!enabled.value || !available.value) return;
+    // 미대상(available=false)이거나 두 토글 모두 꺼져 있으면 감시 불필요 — 일반유저는 로직 자체를 안 탄다.
+    if (!available.value || (!enabled.value && !arrivalNotify.value)) return;
     // 앱이 살아있는 동안 '마지막 활동 시각' 갱신 — 지오펜스 합산 집합의 신선도 기준(폰 방전/완전종료
     // 뒤 재방문이면 2h 초과로 집합이 리셋돼 재진입이 '밖→안'으로 잡힘).
     GeofenceAggregator.markActive();
@@ -262,6 +277,26 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     _startFgLiveWatch();
     // 포어그라운드 '폴리곤' 재진입 감시(지오펜스 원 죽은고리 우회) — enabled일 때만 실제 구독.
     _startFgPolygonWatch();
+    // Android: 네이티브가 '도착 알림' 탭을 전달(arrivalTap) → 포그라운드 라이브온 시도.
+    if (Platform.isAndroid) {
+      try {
+        _androidChannel.setMethodCallHandler((call) async {
+          if (call.method == 'arrivalTap') {
+            final a = call.arguments;
+            final rid = (a is Map) ? (a['rid'] as num?)?.toInt() : null;
+            if (rid != null) await onArrivalTapped(rid);
+          }
+          return null;
+        });
+        // 콜드스타트(알림 탭으로 앱이 켜진 경우): 네이티브가 보관한 rid를 당겨 처리.
+        Future.delayed(const Duration(milliseconds: 1500), () async {
+          try {
+            final rid = await _androidChannel.invokeMethod<int>('consumePendingArrival');
+            if (rid != null && rid > 0) await onArrivalTapped(rid);
+          } catch (_) {}
+        });
+      } catch (_) {}
+    }
   }
 
   @override
@@ -269,6 +304,8 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _stopFgLiveWatch();
     _stopFgPolygonWatch();
+    _arrivalPosSub?.cancel();
+    _arrivalWatchTimer?.cancel();
     super.onClose();
   }
 
@@ -314,6 +351,7 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       enabled.value = prefs.getBool(_prefEnabledKey) ?? false;
+      arrivalNotify.value = prefs.getBool(_prefArrivalKey) ?? false;
       // 지난 실행에서 저장한 리조트 폴리곤 캐시를 먼저 복원(서버 응답 전 판정 가능).
       final raw = prefs.getString(_prefResortsKey);
       if (raw != null && raw.isNotEmpty) {
@@ -462,36 +500,62 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
       return;
     }
     await FieldLog.w('ui', 'config',
-        'available=${available.value} enabled=${enabled.value} resorts=${_resorts.length}');
-    if (available.value && enabled.value) {
+        'available=${available.value} fgAuto=${enabled.value} arrival=${arrivalNotify.value} resorts=${_resorts.length}');
+    if (!available.value) {
+      // 미대상 → 전부 정리(일반유저는 로직 자체를 안 돈다).
+      await _removeGeofences();
+      _stopFgPolygonWatch();
+      return;
+    }
+    // 지오펜스(반경 도착 감지)는 '도착 라이브 알림'용. 포그라운드 폴리곤 워치는 '자동 라이브온'용.
+    if (arrivalNotify.value) {
       await _registerGeofences();
+    } else {
+      await _removeGeofences();
+    }
+    if (enabled.value) {
       _startFgPolygonWatch();
     } else {
-      // 미대상/미사용 → 지오펜스·포어그라운드 감시를 모두 정리(일반유저는 로직 자체를 안 돈다).
-      await _removeGeofences();
       _stopFgPolygonWatch();
     }
   }
 
-  /// 더보기>설정 토글에서 호출. 켜면 지오펜스 등록, 끄면 해제.
-  Future<void> setEnabled(bool on) async {
+  /// [토글1] '스키장에서 앱 켜면 자동 라이브온'(포그라운드 경계 폴리곤 자동).
+  /// 지오펜스와 무관 — 포그라운드 폴리곤 워치만 켜고, 켜는 순간 이미 경계 안이면 1회 즉시 라이브온.
+  Future<void> setFgAuto(bool on) async {
     enabled.value = on;
-    await FieldLog.w('ui', 'toggle', '자동 라이브온 토글 ${on ? "ON" : "OFF"} (available=${available.value})');
+    await FieldLog.w('ui', 'toggle', '자동 라이브온(FG) ${on ? "ON" : "OFF"} (available=${available.value})');
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefEnabledKey, on);
     } catch (_) {}
-    // 토글을 명시적으로 바꾸는 순간은 재-opt-in/정리 시점 → 억제 초기화(깨끗한 상태).
+    if (_suppressed.isNotEmpty) {
+      _suppressed.clear();
+      await _persistSuppressed();
+    }
+    if (on && available.value) {
+      _startFgPolygonWatch();
+      await _maybeStartIfAlreadyInside();
+    } else {
+      _stopFgPolygonWatch();
+    }
+  }
+
+  /// [토글2] '스키장에 도착하면 라이브 알림 받기'(반경 지오펜스 → 로컬 알림).
+  /// 지오펜스를 등록/해제한다. 켜는 순간 이미 반경 안이면 바로 1회 알림.
+  Future<void> setArrivalNotify(bool on) async {
+    arrivalNotify.value = on;
+    await FieldLog.w('ui', 'toggle', '도착 라이브 알림 ${on ? "ON" : "OFF"} (available=${available.value})');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefArrivalKey, on);
+    } catch (_) {}
     if (_suppressed.isNotEmpty) {
       _suppressed.clear();
       await _persistSuppressed();
     }
     if (on && available.value) {
       await _registerGeofences();
-      // 🟢 시나리오 2(B): 토글을 켜는 순간 이미 스키장(폴리곤/반경) 안이면 1회 자동 라이브온.
-      //    지오펜스는 ENTER(바깥→안 통과)에만 켜지므로, 안에서 설치/켠 유저는 이걸로 커버한다.
-      //    토글을 '켜는 명시적 순간'에만 수행 → 로지에서 쉬려고 라이브 끈 유저의 재오작동 없음.
-      await _maybeStartIfAlreadyInside();
     } else {
       await _removeGeofences();
     }
@@ -505,30 +569,33 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
   /// 별도 권한 요청 없이 setEnabled(true)만 하면 지오펜스가 바로 등록된다.
   Future<void> promptEnableAfterManualLiveOn() async {
     try {
-      if (!available.value || enabled.value) return;
+      if (!available.value) return;
+      // 둘 다 이미 켜져 있으면 물어볼 것 없음.
+      if (arrivalNotify.value && enabled.value) return;
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(_prefPromptedKey) == true) return; // 이미 물어봄 → 영구 안 띄움
       await prefs.setBool(_prefPromptedKey, true);
-      final ctx = Get.context;
-      if (ctx == null) return; // 포그라운드 UI 없으면(헤드리스 등) 생략
+      if (Get.context == null) return; // 포그라운드 UI 없으면(헤드리스 등) 생략
 
-      final yes = await _confirmDialog(
-        title: '자동 라이브온을 켜시겠습니까?',
-        message: '스키장에 도착하면 앱을 켜지 않아도\n자동으로 라이브가 시작돼요.',
-        yesText: '예',
-        noText: '아니오',
-      );
-      if (yes == true) {
-        await setEnabled(true);
-        await _infoDialog(
-          title: '자동 라이브온이 켜졌어요',
-          message: '이제부터 스키장에 오면 자동으로 라이브가 켜져요.\n해제는 [더보기]-[설정]에서 가능합니다.',
+      // ① 도착 라이브 알림
+      if (!arrivalNotify.value) {
+        final yes1 = await _confirmDialog(
+          title: '라이브 알림을 받으시겠어요?',
+          message: '앞으로 스키장에 도착하면\n라이브 알림을 보내드릴까요?',
+          yesText: '네, 받을게요',
+          noText: '아니오',
         );
-      } else {
-        await _infoDialog(
-          title: '자동 라이브온 안내',
-          message: '[더보기]-[설정]에서 언제든지 설정할 수 있어요.',
+        if (yes1 == true) await setArrivalNotify(true);
+      }
+      // ② 스키장에서 앱 켜면 자동 라이브온
+      if (!enabled.value) {
+        final yes2 = await _confirmDialog(
+          title: '자동 라이브온을 켤까요?',
+          message: '스키장에서 앱을 켜면\n라이브온을 자동으로 켜드릴까요?',
+          yesText: '네, 켤게요',
+          noText: '아니오',
         );
+        if (yes2 == true) await setFgAuto(true);
       }
     } catch (e) {
       debugPrint('[AutoLiveOn] promptEnableAfterManualLiveOn 오류: $e');
@@ -594,44 +661,6 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _infoDialog({required String title, required String message}) {
-    return Get.dialog(
-      AlertDialog(
-        backgroundColor: SDSColor.snowliveWhite,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding: const EdgeInsets.only(bottom: 20, left: 24, right: 24, top: 28),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(title,
-                style: SDSTextStyle.bold.copyWith(fontSize: 18, height: 1.4, color: SDSColor.gray900),
-                textAlign: TextAlign.center),
-            const SizedBox(height: 10),
-            Text(message,
-                style: SDSTextStyle.regular.copyWith(fontSize: 14, height: 1.5, color: SDSColor.gray600),
-                textAlign: TextAlign.center),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Get.back(),
-                style: ElevatedButton.styleFrom(
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  backgroundColor: SDSColor.snowliveBlue,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                child: Text('확인',
-                    style: SDSTextStyle.bold.copyWith(fontSize: 15, color: SDSColor.snowliveWhite)),
-              ),
-            ),
-          ],
-        ),
-      ),
-      barrierDismissible: false,
-    );
-  }
-
   /// 토글 ON 시점에 현재 위치가 캐시된 리조트 경계(폴리곤 우선, 없으면 반경) 안이면
   /// 수동 버튼과 동일 경로로 1회 라이브온. 이미 라이브면 아무것도 안 함.
   Future<void> _maybeStartIfAlreadyInside() async {
@@ -670,14 +699,142 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
           break;
         }
       }
-      await FieldLog.w('ui', 'enable_inside', '토글 ON 시점 폴리곤 안=$inside');
-      if (!inside) return;
+      await FieldLog.w('ui', 'enable_inside', '토글 ON 시점 폴리곤/반경 안=$inside');
+      if (!inside) {
+        // 반경 밖에서 켠 경우라도, 곧 스키장으로 이동할 수 있으니 포그라운드 폴리곤 워치는 가동.
+        _startFgPolygonWatch();
+        return;
+      }
 
       await Get.find<ResortHomeViewModel>().startLiveLocationService(user_id: uid);
-      await FieldLog.w('ui', 'enable_inside', '이미 스키장 안 → 1회 자동 라이브온 호출');
-      debugPrint('[AutoLiveOn] 토글 ON 시 이미 스키장 안 → 1회 자동 라이브온');
+      try {
+        await Get.find<UserViewModel>().updateUserModel_api(uid);
+      } catch (_) {}
+      // ✅ 실제 결과로 성공/반려 구분. 반려(반경 안이나 폴리곤 밖)면 폴리곤 워치로 슬로프 진입을 잡는다.
+      final live = Get.find<UserViewModel>().user.within_boundary == true;
+      if (live) {
+        await FieldLog.w('ui', 'enable_inside', '이미 스키장 안 → 자동 라이브온 성공');
+      } else {
+        _startFgPolygonWatch();
+        await FieldLog.w('ui', 'enable_inside',
+            '반경 안이나 폴리곤 밖(서버 반려) → 라이브 보류 · 폴리곤워치 가동');
+      }
+      debugPrint('[AutoLiveOn] 토글 ON 즉시시작 결과 live=$live');
     } catch (e) {
       debugPrint('[AutoLiveOn] 켤 때 즉시 시작 판정 실패: $e');
+    }
+  }
+
+  // ── 도착 알림(블루 애로우 없는 저전력 모델): 반경 ENTER(백그라운드/완전종료) 시 로컬 알림 →
+  //    사용자가 탭하면 포그라운드로 열리며 '스키장 경계 폴리곤' 기준으로 즉시 라이브온을 시도한다.
+  //    (라이브온 판정은 반드시 경계 폴리곤 r.boundary만 사용 — 슬로프 폴리곤은 쓰지 않는다.)
+  static const int _arrivalNotiId = 90001;
+
+  /// 어느 isolate에서도 동작하도록 플러그인을 즉석 초기화해 '도착 알림'을 띄운다.
+  /// (iOS 헤드리스/백그라운드에서 호출). rid로 캐시에서 리조트명을 찾아 제목에 넣는다.
+  static Future<void> showArrivalNotification(int rid, {String? resortName}) async {
+    try {
+      final name = (resortName != null && resortName.trim().isNotEmpty)
+          ? resortName.trim()
+          : (await _resortNameFromPrefs(rid) ?? '스키장');
+      final plugin = FlutterLocalNotificationsPlugin();
+      await plugin.initialize(const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        iOS: DarwinInitializationSettings(),
+      ));
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'auto_liveon_arrival', '자동 라이브온',
+          channelDescription: '스키장 도착 시 라이브 시작 안내',
+          importance: Importance.max, priority: Priority.high),
+        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+      );
+      await plugin.show(_arrivalNotiId, '$name에 도착했어요.', '탭해서 바로 라이브온 해보세요!',
+          details, payload: '{"type":"auto_liveon_enter","rid":$rid}');
+    } catch (_) {}
+  }
+
+  /// prefs에 캐시된 리조트 목록(JSON)에서 rid의 이름을 best-effort로 찾는다(헤드리스 호출용).
+  static Future<String?> _resortNameFromPrefs(int rid) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString(_prefResortsKey);
+      if (raw == null || raw.isEmpty) return null;
+      for (final m in (json.decode(raw) as List).whereType<Map>()) {
+        final id = (m['resortId'] ?? m['resort_id']) as num?;
+        if (id != null && id.toInt() == rid) {
+          final n = (m['name'] ?? m['fullname'])?.toString();
+          if (n != null && n.trim().isNotEmpty) return n.trim();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// 도착 알림 탭 → 포그라운드로 열린 직후 호출. '스키장 경계 폴리곤' 안이면 바로 라이브온을
+  /// 시도하고, 아직 경계 밖이면 **딱 5초만** 경계 진입을 지켜본다(그 안에 들어오면 켬).
+  Future<void> onArrivalTapped(int rid) async {
+    try {
+      if (!available.value) return;
+      final uid = _myUserId;
+      if (uid <= 0 || !Get.isRegistered<ResortHomeViewModel>()) return;
+      if (Get.find<UserViewModel>().user.within_boundary == true) return;
+      await _clearSuppressed(rid, reason: '도착알림 탭(사용자 의사표시)');
+      await FieldLog.w('ui', 'arrival_tap', '도착알림 탭(resort=$rid) → 라이브온 시도');
+      await _armArrivalWatch(uid);
+    } catch (e) {
+      await FieldLog.w('ui', 'arrival_tap', '도착알림 탭 처리 예외: $e');
+    }
+  }
+
+  /// 도착 알림 탭 전용: '경계 폴리곤' 안이면 라이브온. 첫 위치가 경계 밖이면 **5초만** 더 지켜본다.
+  /// (자동 라이브온 FG 토글과 무관한 일회성 워치 — 5초 뒤 자동 종료.)
+  Future<void> _armArrivalWatch(int uid) async {
+    _arrivalPosSub?.cancel();
+    _arrivalWatchTimer?.cancel();
+
+    Future<bool> tryLiveOn(Position pos) async {
+      for (final r in _resorts) {
+        final ring = r.boundary; // ★ 스키장 경계 폴리곤만 사용(슬로프 폴리곤 아님)
+        if (ring != null &&
+            ring.length >= 3 &&
+            pointInPolygonRing(pos.latitude, pos.longitude, ring)) {
+          _lastResortId = r.resortId;
+          if (Get.find<UserViewModel>().user.within_boundary == true) return true;
+          await Get.find<ResortHomeViewModel>().startLiveLocationService(user_id: uid);
+          try {
+            await Get.find<UserViewModel>().updateUserModel_api(uid);
+          } catch (_) {}
+          await FieldLog.w('ui', 'arrival_tap', '경계 폴리곤 안 → 라이브온');
+          return true;
+        }
+      }
+      return false;
+    }
+
+    void stop() {
+      _arrivalPosSub?.cancel();
+      _arrivalPosSub = null;
+      _arrivalWatchTimer?.cancel();
+      _arrivalWatchTimer = null;
+    }
+
+    try {
+      _arrivalPosSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high, distanceFilter: 0),
+      ).listen((pos) async {
+        if (await tryLiveOn(pos)) stop();
+      }, onError: (_) {});
+      // 딱 5초만 지켜보고 종료(그 안에 경계 못 들어오면 포기 — 사용자 요구).
+      _arrivalWatchTimer = Timer(const Duration(seconds: 5), () async {
+        if (_arrivalPosSub != null) {
+          await FieldLog.w('ui', 'arrival_tap', '5초 내 경계 진입 없음 → 워치 종료');
+        }
+        stop();
+      });
+    } catch (_) {
+      stop();
     }
   }
 
@@ -836,7 +993,8 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
   /// Android는 네이티브 GeofencingClient(bg_geo 무관)라 영향 없음 → iOS 전용.
   Future<void> reArmGeofencesAfterLiveStop() async {
     if (!Platform.isIOS) return;
-    if (!enabled.value || !available.value || _resorts.isEmpty) return;
+    // 지오펜스는 '도착 라이브 알림'용 → arrivalNotify 켜져 있을 때만 재무장.
+    if (!arrivalNotify.value || !available.value || _resorts.isEmpty) return;
     // removeListeners()로 실제 onGeofence 콜백이 날아갔으니, 재바인딩되도록 플래그를 리셋.
     _listenerBound = false;
     try {
@@ -863,11 +1021,20 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     }
     if (event.action != 'ENTER') return;
 
+    // 🔎 진단: OS가 전달한 '모든' ENTER를 먼저 찍는다(백그라운드 전달 여부 자체를 확인하려고).
+    final bool fgNow =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    await FieldLog.w('ui', 'geofence',
+        'RAW ENTER 수신(resort=$rid, idx=$idx, fg=$fgNow, arrival=${arrivalNotify.value})');
+
     _lastResortId = rid; // 수동오프 폴백 억제용
     // 리조트 단위 합산: '밖→안(0→≥1)'일 때만 리조트 레벨 ENTER로 취급(= 진짜 도착).
     // 원↔원 이동(이미 다른 원 안)은 세션 중 재점화를 막기 위해 무시한다.
     final resortEnter = await GeofenceAggregator.onEnter(rid, idx);
-    if (!resortEnter) return;
+    if (!resortEnter) {
+      await FieldLog.w('ui', 'geofence', 'ENTER 무시(이미 리조트 안/원↔원, resort=$rid)');
+      return;
+    }
 
     // 디바운스: 2분 내 재진입 트리거 무시(경계 근처 깜빡임 방지).
     final now = DateTime.now();
@@ -876,42 +1043,31 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
     }
     _lastEnterAt = now;
 
-    if (!enabled.value || !available.value) return;
-    final uid = _myUserId;
-    if (uid <= 0) return;
+    if (!available.value || !arrivalNotify.value) return;
 
-    // 수동-오프 억제 처리. 리조트 레벨 ENTER = '밖→안' = 진짜 재진입(집 갔다 돌아옴)이므로, 억제된
-    // 리조트라도 억제를 풀고 재점화한다(폰 방전으로 폴리곤 이탈을 못 봐도 ENTER로 복구). 단 bg_geo
-    // 재등록 직후의 '가짜 ENTER'(이미 원 안이라 OS가 쏘는 것)는 진짜 재진입이 아니므로 억제 유지.
+    // 수동-오프 억제 처리. 리조트 레벨 ENTER='밖→안'=진짜 재진입이면 억제 해제. 단 bg_geo
+    // 재등록 직후의 '가짜 ENTER'(이미 원 안이라 OS가 쏘는 것)는 억제 유지.
     if (_suppressedResortIds.contains(rid)) {
       final synthetic = _lastGeofenceArmAt != null &&
           now.difference(_lastGeofenceArmAt!).inSeconds < 12;
       if (synthetic) {
-        await FieldLog.w('ui', 'geofence_ios',
-            'ENTER(재등록 직후 가짜) 억제중(resort=$rid) → 보류');
+        await FieldLog.w('ui', 'geofence', 'ENTER(재등록 직후 가짜) 억제중(resort=$rid) → 보류');
         return;
       }
       await _clearSuppressed(rid, reason: 'ENTER(진짜 재진입)');
     }
 
-    // 라이브온. 입구 원 가장자리를 폴리곤 안쪽에 두므로 ENTER 순간 이미 폴리곤 안 → check-wb로
-    // 서버가 within_boundary=true 판정 → 즉시 라이브온(혹시 밖이면 서버가 반려, 2중 방어).
-    try {
-      if (!Get.isRegistered<ResortHomeViewModel>()) return;
-      final vm = Get.find<ResortHomeViewModel>();
-      final alreadyLive =
-          Get.find<UserViewModel>().user.within_boundary == true;
-      if (alreadyLive) return;
-      await vm.startLiveLocationService(user_id: uid);
-      try {
-        await Get.find<UserViewModel>().updateUserModel_api(uid);
-      } catch (_) {}
-      await FieldLog.w('ui', 'geofence_ios',
-          'iOS 지오펜스 진입(리조트ENTER) → 자동 라이브온(resort=${event.identifier})');
-      debugPrint('[AutoLiveOn] 지오펜스 진입 → 자동 라이브온(resort=${event.identifier})');
-    } catch (e) {
-      debugPrint('[AutoLiveOn] 자동 라이브온 실패: $e');
+    // 간단 모델: 지오펜스 진입 → '도착 라이브 알림'만 띄운다. 라이브온은 사용자가 알림을 탭하면
+    // (onArrivalTapped) 포그라운드에서 경계 폴리곤 기준으로 시도된다. 앱이 이미 포그라운드면
+    // 알림은 생략('자동 라이브온(FG)' 토글이 켜져 있으면 폴리곤 워치가 이미 처리).
+    final fg = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (fg) {
+      await FieldLog.w('ui', 'geofence', '포그라운드 ENTER(resort=$rid) → 알림 생략');
+      return;
     }
+    await showArrivalNotification(rid);
+    await FieldLog.w('ui', 'geofence',
+        '백그라운드 ENTER → 도착 알림 발송(resort=${event.identifier})');
   }
 
   /// 지오펜스 id('resort_<rid>' 또는 'resort_<rid>_<i>')에서 리조트 id 추출.
@@ -1034,6 +1190,19 @@ class GeofenceAggregator {
     try {
       final p = await SharedPreferences.getInstance();
       await p.remove(_prefInsideKey);
+    } catch (_) {}
+  }
+
+  /// 반경 원엔 들어왔지만 서버가 '폴리곤 밖'이라 라이브를 반려했을 때 호출.
+  /// 이 리조트의 '원 안' 박제를 풀어, 다음 ENTER(앱 재시작 시 OS가 쏘는 재진입 포함)가
+  /// 다시 '밖→안(0→≥1)'으로 잡혀 라이브온을 재시도하게 한다(iOS 원-ENTER 死고리 우회).
+  static Future<void> markOutside(int rid) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final m = _load(p);
+      if (m.remove(rid) != null) {
+        await _save(p, m);
+      }
     } catch (_) {}
   }
 

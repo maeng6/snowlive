@@ -2163,6 +2163,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             final name = resp?['latest_slope_fullname'] as String?;
             if (name != null && name.isNotEmpty) _lastSlopeName = name;
             print('[POLY] 커밋 ${ev.name} → inserted=$inserted, session=$_sessionRideCount');
+            // 서버가 세션을 올렸는데 하나도 저장 안 됐으면(=거부/중복/글리치) 사유를 로그에 명시.
+            // (라이브 중 커밋거부가 기기 로그에 반드시 남도록 — 좌표 없이 사유만 기록)
+            if (inserted == 0) {
+              final reason = resp?['rejected_reason'] ?? resp?['message'] ?? '알수없음';
+              print('[POLY] ⚠️ 커밋됐으나 저장 0건(거부/중복/글리치) — 사유: $reason / resp=$resp');
+            }
             // 서버 dailyTotalCount 갱신 후 라이브 액티비티 반영(백그라운드 가드는 _updateLiveActivity 내부)
             fetchResortHome(uid).then((_) => _updateLiveActivity());
           } catch (e) {
@@ -2855,13 +2861,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> checkForPopUp() async {
     try {
       final currentVersion = await getCurrentAppVersion();
-      final latestVersion = await getLatestAppVersion();
-      final useUpdatePopup = await getUseUpdatePopup();
-      print('로컬버전 : ${currentVersion}');
-      print('서버버전 : ${latestVersion}');
-      print('강제업데이트 사용 : ${useUpdatePopup}');
+      final bool needUpdate = await _needForceUpdate(currentVersion);
 
-      if ((currentVersion != latestVersion) && (useUpdatePopup == true)) {
+      if (needUpdate) {
         Get.dialog(
           WillPopScope(
             onWillPop: () async {
@@ -2970,22 +2972,63 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<String> getLatestAppVersion() async {
-    DocumentReference<Map<String, dynamic>> documentReference =
-    ref.collection('version').doc('1');
-    final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
-    await documentReference.get();
-    String latestAppVersion = documentSnapshot.get('version');
-    return latestAppVersion;
+  /// 강제 업데이트 판정 (Firestore version/1).
+  /// 스토어별(appleForce/playForce ∈ off|old|new)로 독립 제어:
+  ///  - 'old' → 구버전(forceOldVersion) 미만 유저만 강제
+  ///  - 'new' → 신버전(forceNewVersion) 미만 유저 전체 강제
+  /// 신필드가 없는 구 문서는 (version/useUpdatePopup) 하위호환 로직으로 처리.
+  Future<bool> _needForceUpdate(String currentVersion) async {
+    try {
+      final snap = await ref.collection('version').doc('1').get();
+      final Map<String, dynamic> cfg = snap.data() ?? {};
+      final bool hasNew =
+          cfg.containsKey('appleForce') || cfg.containsKey('playForce');
+
+      if (hasNew) {
+        final String store = (Platform.isIOS
+                ? (cfg['appleForce'] ?? 'off')
+                : (cfg['playForce'] ?? 'off'))
+            .toString();
+        if (store != 'old' && store != 'new') {
+          print('강제업데이트: $store (해당 스토어 OFF) · 현재 $currentVersion');
+          return false;
+        }
+        final String target = (store == 'new'
+                ? (cfg['forceNewVersion'] ?? '')
+                : (cfg['forceOldVersion'] ?? ''))
+            .toString();
+        if (target.trim().isEmpty) return false;
+        final bool below = _cmpVersion(currentVersion, target) < 0;
+        print('강제업데이트: store=$store target=$target 현재=$currentVersion → $below');
+        return below;
+      }
+
+      // 하위호환: 구 문서(단일 version + useUpdatePopup)
+      final String latest = (cfg['version'] ?? '').toString();
+      final bool use = cfg['useUpdatePopup'] == true;
+      print('강제업데이트(구): 현재=$currentVersion 서버=$latest use=$use');
+      return use && latest.isNotEmpty && currentVersion != latest;
+    } catch (e) {
+      print('강제업데이트 설정 조회 실패: $e');
+      return false; // 설정을 못 읽으면 막지 않는다(안전측).
+    }
   }
 
-  Future<bool> getUseUpdatePopup() async {
-    DocumentReference<Map<String, dynamic>> documentReference =
-    ref.collection('version').doc('1');
-    final DocumentSnapshot<Map<String, dynamic>> documentSnapshot =
-    await documentReference.get();
-    bool useUpdatePopup = documentSnapshot.get('useUpdatePopup');
-    return useUpdatePopup;
+  /// 'X.Y.Z' 형태 버전 비교. a<b → -1, a==b → 0, a>b → 1. (자릿수 다르면 0으로 패딩)
+  int _cmpVersion(String a, String b) {
+    List<int> p(String s) => s
+        .trim()
+        .split('.')
+        .map((e) => int.tryParse(e.trim()) ?? 0)
+        .toList();
+    final pa = p(a), pb = p(b);
+    final n = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < n; i++) {
+      final x = i < pa.length ? pa[i] : 0;
+      final y = i < pb.length ? pb[i] : 0;
+      if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
   }
 
   /// 🛡️ 메모리 누수 방지: StreamSubscription 패턴 사용

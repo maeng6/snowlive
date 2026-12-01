@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_udid/flutter_udid.dart';
 import 'package:get/get.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -285,6 +286,12 @@ class NotificationController extends GetxController {
         _handleFleamarketReplyNotification(data);
       } else if (type == 'live_interrupted') {
         _handleLiveInterruptedNotification();
+      } else if (type == 'auto_liveon_enter') {
+        // 자동 라이브온 '도착 알림' 탭 → 포그라운드에서 경계 폴리곤 기준 라이브온 시도.
+        final rid = (data['rid'] as num?)?.toInt();
+        if (rid != null && Get.isRegistered<AutoLiveOnService>()) {
+          AutoLiveOnService.to.onArrivalTapped(rid);
+        }
       }
     } catch (e) {
       print('❌ 로컬 알림 payload 파싱 실패: $e');
