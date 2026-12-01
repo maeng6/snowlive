@@ -94,7 +94,6 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
 
   bool _geofencesRegistered = false;
   bool _listenerBound = false;
-  DateTime? _lastEnterAt; // 진입 디바운스(중복 트리거 방지)
 
   /// 수동-오프 억제 중인 리조트 id 집합. **TTL 없음**(사용자 요구: 수동으로 껐으면 실제로
   /// 스키장을 나갔다 돌아오기 전엔 절대 자동 재점화 금지).
@@ -833,6 +832,25 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
         }
         stop();
       });
+      // 🚀 즉시 선판정: 고정밀 스트림 첫 fix를 기다리면 집안/콜드 상태에서 5초 안에 못 받아
+      //    '이미 경계 안'인데도 놓친다(필드 확인). last-known(즉시) → current(빠름) 순으로
+      //    바로 폴리곤 판정해, 이미 안이면 스트림 tick 없이 즉시 라이브온한다.
+      () async {
+        try {
+          final last = await Geolocator.getLastKnownPosition();
+          if (last != null && _arrivalPosSub != null && await tryLiveOn(last)) {
+            stop();
+            return;
+          }
+        } catch (_) {}
+        try {
+          final cur = await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.high,
+            timeLimit: const Duration(seconds: 5),
+          );
+          if (_arrivalPosSub != null && await tryLiveOn(cur)) stop();
+        } catch (_) {}
+      }();
     } catch (_) {
       stop();
     }
@@ -1028,33 +1046,32 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
         'RAW ENTER 수신(resort=$rid, idx=$idx, fg=$fgNow, arrival=${arrivalNotify.value})');
 
     _lastResortId = rid; // 수동오프 폴백 억제용
-    // 리조트 단위 합산: '밖→안(0→≥1)'일 때만 리조트 레벨 ENTER로 취급(= 진짜 도착).
-    // 원↔원 이동(이미 다른 원 안)은 세션 중 재점화를 막기 위해 무시한다.
+    // 원 안 집계(onEnter 0→≥1)는 **억제 해제 보조로만** 쓴다(알림 발송과 분리).
+    // ⚠️ 과거엔 알림 발송을 이 집계에 묶었는데, iOS는 저전력 리전 모니터링에서 EXIT가 유실돼
+    //    집계가 '원 안'으로 영구 박제되면 진짜 ENTER도 '이미 안'으로 무시돼 알림이 영영 안 떴다
+    //    (필드로그 확인). → 알림은 아래 독립 게이트(available·arrival·non-fg·non-live·디바운스)로만.
     final resortEnter = await GeofenceAggregator.onEnter(rid, idx);
-    if (!resortEnter) {
-      await FieldLog.w('ui', 'geofence', 'ENTER 무시(이미 리조트 안/원↔원, resort=$rid)');
-      return;
-    }
-
-    // 디바운스: 2분 내 재진입 트리거 무시(경계 근처 깜빡임 방지).
-    final now = DateTime.now();
-    if (_lastEnterAt != null && now.difference(_lastEnterAt!).inMinutes < 2) {
-      return;
-    }
-    _lastEnterAt = now;
 
     if (!available.value || !arrivalNotify.value) return;
 
-    // 수동-오프 억제 처리. 리조트 레벨 ENTER='밖→안'=진짜 재진입이면 억제 해제. 단 bg_geo
-    // 재등록 직후의 '가짜 ENTER'(이미 원 안이라 OS가 쏘는 것)는 억제 유지.
+    final now = DateTime.now();
+    // bg_geo 재등록 직후의 '가짜 ENTER'(이미 원 안이라 OS가 쏘는 것)는 알림/억제해제 모두 스킵.
+    final synthetic = _lastGeofenceArmAt != null &&
+        now.difference(_lastGeofenceArmAt!).inSeconds < 12;
+    if (synthetic) {
+      await FieldLog.w('ui', 'geofence', 'ENTER(재등록 직후 가짜, resort=$rid) → 스킵');
+      return;
+    }
+
+    // 수동-오프 억제 처리: 진짜 재진입(0→≥1 전이)이면 해제, 전이가 아니면(집계상 이미 안)
+    // 아직 억제 유지 → 알림도 보류(사용자가 수동으로 껐고 실제 재진입 신호가 약함).
     if (_suppressedResortIds.contains(rid)) {
-      final synthetic = _lastGeofenceArmAt != null &&
-          now.difference(_lastGeofenceArmAt!).inSeconds < 12;
-      if (synthetic) {
-        await FieldLog.w('ui', 'geofence', 'ENTER(재등록 직후 가짜) 억제중(resort=$rid) → 보류');
+      if (resortEnter) {
+        await _clearSuppressed(rid, reason: 'ENTER(진짜 재진입)');
+      } else {
+        await FieldLog.w('ui', 'geofence', 'ENTER(억제중·전이아님, resort=$rid) → 알림 보류');
         return;
       }
-      await _clearSuppressed(rid, reason: 'ENTER(진짜 재진입)');
     }
 
     // 간단 모델: 지오펜스 진입 → '도착 라이브 알림'만 띄운다. 라이브온은 사용자가 알림을 탭하면
@@ -1065,9 +1082,20 @@ class AutoLiveOnService extends GetxService with WidgetsBindingObserver {
       await FieldLog.w('ui', 'geofence', '포그라운드 ENTER(resort=$rid) → 알림 생략');
       return;
     }
+
+    // 이미 라이브 중이면 알림 불필요.
+    try {
+      if (Get.find<UserViewModel>().user.within_boundary == true) return;
+    } catch (_) {}
+
+    // 디바운스(원 안 집계와 무관, prefs 공유) — rid별 3분. 집계가 박제돼도 알림은 산다.
+    if (!await GeofenceAggregator.tryArrivalNotify(rid)) {
+      await FieldLog.w('ui', 'geofence', 'ENTER 알림 디바운스 스킵(resort=$rid)');
+      return;
+    }
     await showArrivalNotification(rid);
     await FieldLog.w('ui', 'geofence',
-        '백그라운드 ENTER → 도착 알림 발송(resort=${event.identifier})');
+        '백그라운드 ENTER → 도착 알림 발송(resort=$rid, enter=$resortEnter)');
   }
 
   /// 지오펜스 id('resort_<rid>' 또는 'resort_<rid>_<i>')에서 리조트 id 추출.
@@ -1100,6 +1128,7 @@ class GeofenceAggregator {
   static const String _prefInsideKey = 'auto_liveon_inside_circles'; // {"rid":[idx,...]}
   static const String _prefActiveKey = 'auto_liveon_last_active_ms';
   static const String _prefSuppressedKey = 'auto_liveon_suppressed'; // [rid,...] (구형 map 호환)
+  static const String _prefArrivalNotiKey = 'auto_liveon_last_arrival_ms'; // {"rid":ms}
 
   /// 비활성 이 시간 초과면 집합 신선도 상실(폰 방전/완전종료 뒤 재방문) → 전부 비움.
   /// 그래야 재방문 ENTER가 '밖→안'으로 잡혀 억제 자동복구된다. 라이딩 중엔 markActive가 갱신.
@@ -1183,6 +1212,34 @@ class GeofenceAggregator {
     if (nowEmpty) m.remove(rid);
     await _save(p, m);
     return nowEmpty;
+  }
+
+  /// 도착 알림 디바운스(**원 안 집계와 완전 분리**, prefs 기반이라 모든 isolate 공유).
+  /// iOS는 저전력 리전 모니터링에서 EXIT가 유실돼 '원 안 집계'가 영구 박제될 수 있다. 과거엔
+  /// 알림 발송을 그 집계(0→≥1 전이)에 묶어서, 집계가 박제되면 진짜 ENTER도 '이미 안'으로
+  /// 무시돼 알림이 영영 안 떴다(필드 확인). → 알림은 이 rid별 디바운스만으로 판단한다.
+  /// windowMs 이내 재알림이면 false(스킵). 허용되면 now로 기록하고 true. 재무장 직후의
+  /// 가짜 ENTER/경계 깜빡임 중복도 이 창으로 흡수된다.
+  static Future<bool> tryArrivalNotify(int rid,
+      {int windowMs = 3 * 60 * 1000}) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final map = <String, int>{};
+      final raw = p.getString(_prefArrivalNotiKey);
+      if (raw != null && raw.isNotEmpty) {
+        (json.decode(raw) as Map).forEach((k, v) {
+          if (v is num) map[k.toString()] = v.toInt();
+        });
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final last = map['$rid'] ?? 0;
+      if (last > 0 && now - last < windowMs) return false;
+      map['$rid'] = now;
+      await p.setString(_prefArrivalNotiKey, json.encode(map));
+      return true;
+    } catch (_) {
+      return true; // prefs 실패 시엔 알림을 보내는 쪽(놓치는 것보다 낫다).
+    }
   }
 
   /// 콜드부팅/토글 등에서 전체 리셋(밖으로 간주).

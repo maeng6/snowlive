@@ -97,12 +97,16 @@ Future<void> backgroundGeolocationHeadlessTask(bg.HeadlessEvent event) async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool('auto_liveon_arrival_enabled') != true) return; // '도착 라이브 알림' OFF면 무시
 
-    // 리조트 단위 합산: '밖→안(0→≥1)'일 때만 진짜 도착(멀티원 갈래 이동이면 중복 기록 방지).
-    if (!await GeofenceAggregator.onEnter(rid, idx)) return;
+    // 원 안 집계는 억제 해제 보조로만(알림 발송과 분리). iOS는 EXIT 유실로 집계가 '원 안'으로
+    // 영구 박제될 수 있어, 집계로 알림을 막으면 진짜 ENTER도 '이미 안'으로 무시돼 알림이 영영
+    // 안 떴다(필드 확인) → 알림은 아래 rid별 디바운스만으로 판단한다.
+    await GeofenceAggregator.onEnter(rid, idx);
     // 완전종료 헤드리스 = 떠났다 돌아온 상태 → 억제됐으면 진짜 재진입이므로 해제하고 진행.
     if (await GeofenceAggregator.isSuppressed(rid)) {
       await GeofenceAggregator.clearSuppressed(rid);
     }
+    // 디바운스(집계와 무관, prefs 공유) — 재무장 가짜 ENTER/중복 스팸 억제(rid별 3분).
+    if (!await GeofenceAggregator.tryArrivalNotify(rid)) return;
     WidgetsFlutterBinding.ensureInitialized();
     // 완전종료 상태 반경 ENTER → 블루 애로우 없는 '도착 알림'을 띄운다. 사용자가 탭하면
     // 앱이 포그라운드로 열리며 경계 폴리곤 기준으로 라이브온(AutoLiveOnService.onArrivalTapped).
