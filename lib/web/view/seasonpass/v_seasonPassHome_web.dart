@@ -7,10 +7,11 @@ import 'package:com.snowlive/core/widget/ride/w_ride_detail_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/v_dataLabDashboard_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/v_dataLabPaywall_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:lottie/lottie.dart';
 
 /// 웹 데이터랩 페이지 — 시즌권 혜택으로 내 라이딩 상세 데이터를 제공한다.
 /// 유료 이용 중이면 라이딩 세션 리스트(최신순)를 바로 보여주고, 미결제면
@@ -184,85 +185,22 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   @override
   Widget build(BuildContext context) {
     final vm = Get.find<SeasonPassViewModelWeb>();
-    return Container(
-      color: SDSColor.snowliveWhite,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: Center(
-          child: ConstrainedBox(
-            // 라이딩 그리드(9열)가 가로스크롤 없이 들어가도록 넉넉히 넓힌다.
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('데이터랩',
-                    style: SDSTextStyle.extraBold
-                        .copyWith(fontSize: 24, color: SDSColor.gray900)),
-                const SizedBox(height: 4),
-                Text('시즌권 혜택으로 내 라이딩 상세 데이터를 확인하세요.',
-                    style: SDSTextStyle.regular
-                        .copyWith(fontSize: 14, color: SDSColor.gray600)),
-                const SizedBox(height: SDSSpacing.lg),
-                Obx(() {
-                  // 구독 판별 중(자동로그인 복원 중·상태조회 중·아직 1회도 확정 안 됨)에는
-                  // 결제화면이 번쩍 떴다 사라지지 않게 스라 풀스크린 인디케이터를 띄운다.
-                  final authStatus = Get.isRegistered<AuthCheckViewModelWeb>()
-                      ? Get.find<AuthCheckViewModelWeb>().statusRx.value
-                      : WebAuthStatus.authenticated;
-                  final determining = authStatus == WebAuthStatus.checking ||
-                      vm.isLoading.value ||
-                      (authStatus == WebAuthStatus.authenticated &&
-                          !vm.statusResolved.value);
-                  if (determining) {
-                    return _fullScreenLoading();
-                  }
-                  final children = <Widget>[];
-                  if (vm.isPaid.value) {
-                    children
-                      ..add(_statusCard(vm))
-                      ..add(const SizedBox(height: SDSSpacing.md))
-                      ..add(_dataSummaryCard())
-                      ..add(const SizedBox(height: SDSSpacing.md))
-                      ..add(_ridingListCard());
-                  } else {
-                    children
-                      ..add(_benefitsCard())
-                      ..add(const SizedBox(height: SDSSpacing.md))
-                      ..add(_purchaseCard(context, vm));
-                  }
-                  children
-                    ..add(const SizedBox(height: SDSSpacing.md))
-                    ..add(_historyCard(context, vm))
-                    ..add(const SizedBox(height: SDSSpacing.md))
-                    ..add(_messageBox(vm));
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: children,
-                  );
-                }),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return Obx(() {
+      // 구독 판별 중(자동로그인 복원 중·상태조회 중·아직 1회도 확정 안 됨)에는
+      // 결제화면이 번쩍 떴다 사라지지 않게 로딩 화면을 띄운다.
+      final authStatus = Get.isRegistered<AuthCheckViewModelWeb>()
+          ? Get.find<AuthCheckViewModelWeb>().statusRx.value
+          : WebAuthStatus.authenticated;
+      final determining = authStatus == WebAuthStatus.checking ||
+          vm.isLoading.value ||
+          (authStatus == WebAuthStatus.authenticated &&
+              !vm.statusResolved.value);
+      if (determining) return const DataLabLoadingView();
+      // 미결제: 새 다크 구매 화면(피그마 3193:22233).
+      if (!vm.isPaid.value) return const DataLabPaywallView();
+      return const DataLabDashboardView();
+    });
   }
-
-  /// 구독 판별 중 표시하는 스라 풀스크린 인디케이터(CustomFullScreenDialog와 동일 로티).
-  Widget _fullScreenLoading() => Container(
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(vertical: 120),
-        child: Container(
-          width: 90,
-          height: 90,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            color: SDSColor.snowliveBlack.withOpacity(0.8),
-          ),
-          child: Lottie.asset('assets/json/loadings_wht_final.json'),
-        ),
-      );
 
   Widget _card({required Widget child}) => Container(
         padding: const EdgeInsets.all(20),
@@ -276,126 +214,6 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
 
   Widget _sectionTitle(String t) => Text(t,
       style: SDSTextStyle.bold.copyWith(fontSize: 16, color: SDSColor.gray900));
-
-  // ───────────────────────── 혜택/구매 (미결제) ─────────────────────────
-
-  Widget _benefitsCard() => _card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionTitle('시즌권 혜택 — 라이딩 상세 데이터'),
-            const SizedBox(height: SDSSpacing.md),
-            _benefitRow('라이딩 세션별 상세 기록',
-                '세션마다 라이딩 시간 · 경사 · 거리 · 속도 · 점수를 한눈에'),
-            const SizedBox(height: SDSSpacing.sm),
-            _benefitRow('라이딩 궤적 · 애니메이션',
-                '내 라이딩 경로를 궤적 이미지로 보고 재생 애니메이션으로 다시보기'),
-          ],
-        ),
-      );
-
-  Widget _benefitRow(String title, String desc) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: 14, color: SDSColor.gray900)),
-          const SizedBox(height: 2),
-          Text(desc,
-              style: SDSTextStyle.regular
-                  .copyWith(fontSize: 13, color: SDSColor.gray600)),
-        ],
-      );
-
-  Widget _purchaseCard(BuildContext context, SeasonPassViewModelWeb vm) {
-    return Obx(() {
-      final priceText = '${_comma(vm.price.value)}원';
-      final until = vm.validUntil.value ?? '시즌 종료일';
-      return _card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _sectionTitle('구매'),
-            const SizedBox(height: SDSSpacing.sm),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(priceText,
-                    style: SDSTextStyle.extraBold
-                        .copyWith(fontSize: 22, color: SDSColor.snowliveBlue)),
-                const SizedBox(width: 8),
-                Text('/ $until 까지',
-                    style: SDSTextStyle.regular
-                        .copyWith(fontSize: 13, color: SDSColor.gray500)),
-              ],
-            ),
-            const SizedBox(height: SDSSpacing.md),
-            _consentRow(
-              value: vm.agreeTerms,
-              text:
-                  '본 시즌권은 $until까지 이용 가능하며, 결제 시점과 무관하게 종료일은 동일합니다.',
-            ),
-            const SizedBox(height: SDSSpacing.sm),
-            _consentRow(
-              value: vm.agreeRefund,
-              text: '유료 기능 이용을 시작한 이후에는 환불이 제한됨에 동의합니다.',
-            ),
-            const SizedBox(height: SDSSpacing.md),
-            SizedBox(
-              height: 48,
-              child: Obx(() => ElevatedButton(
-                    onPressed: vm.canPurchase ? () => vm.purchase() : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SDSColor.snowliveBlue,
-                      disabledBackgroundColor: SDSColor.gray200,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: vm.isSubmitting.value
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white))
-                        : Text('구매하기',
-                            style: SDSTextStyle.bold.copyWith(
-                                fontSize: 15, color: SDSColor.snowliveWhite)),
-                  )),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  Widget _consentRow({required RxBool value, required String text}) {
-    return Obx(() => InkWell(
-          onTap: () => value.value = !value.value,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: Checkbox(
-                  value: value.value,
-                  onChanged: (v) => value.value = v ?? false,
-                  activeColor: SDSColor.snowliveBlue,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(text,
-                    style: SDSTextStyle.regular
-                        .copyWith(fontSize: 13, color: SDSColor.gray700)),
-              ),
-            ],
-          ),
-        ));
-  }
 
   // ───────────────────────── 이용 중 / 라이딩 리스트 ─────────────────────────
 

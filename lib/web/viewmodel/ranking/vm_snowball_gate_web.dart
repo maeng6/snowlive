@@ -15,7 +15,7 @@ class SnowballGateWeb extends GetxService {
   final Rxn<Map<String, dynamic>> market = Rxn<Map<String, dynamic>>();
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
 
-  int get _myUserId => _userViewModel.user.user_id;
+  int? get _myUserId => _userViewModel.user.user_id as int?;
 
   bool get _shopOpen => (market.value?['open'] as bool?) ?? false;
   bool get _toEveryone => (market.value?['to_everyone'] as bool?) ?? false;
@@ -31,8 +31,10 @@ class SnowballGateWeb extends GetxService {
   }
 
   bool get _inUserList {
+    final id = _myUserId;
+    if (id == null) return false;
     final list = (market.value?['user_list'] as List?) ?? const [];
-    return list.map(_asInt).contains(_myUserId);
+    return list.map(_asInt).contains(id);
   }
 
   /// 메뉴 노출 여부: 숨김 아님 + open + (전체공개 or 허용 크루 or 허용 유저).

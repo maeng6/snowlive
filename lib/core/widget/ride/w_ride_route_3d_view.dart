@@ -37,6 +37,13 @@ class RideRoute3DView extends StatelessWidget {
   /// 라이딩 총 거리(m). 있으면 점수 아래에 실시간 누적 거리 표시.
   final double? distance;
 
+  /// 캔버스 좌상단의 배속·도움말 컨트롤 노출 여부.
+  /// 웹 궤적 팝업처럼 **바깥(하단바)에 같은 컨트롤이 따로 있는 화면**은 끈다.
+  final bool showControls;
+
+  /// 재생 배속을 바깥에서 지정할 때. null이면 내부 기본값(4배).
+  final double? speed;
+
   const RideRoute3DView(
       {super.key,
       required this.samples,
@@ -44,7 +51,9 @@ class RideRoute3DView extends StatelessWidget {
       this.height = 470,
       this.follow = false,
       this.score,
-      this.distance});
+      this.distance,
+      this.showControls = true,
+      this.speed});
 
   List<RoutePoint> _routePoints() {
     final n = samples.length;
@@ -72,6 +81,8 @@ class RideRoute3DView extends StatelessWidget {
         slope: slope,
         height: height,
         follow: follow,
+        showControls: showControls,
+        speed: speed,
         score: score,
         distance: distance);
   }
@@ -620,6 +631,8 @@ class RideRoute25DView extends StatefulWidget {
   final bool follow; // 카메라 추적(플라이다운) 모드
   final double? score; // 최종 점수(있으면 내려가며 실시간 누적 표시)
   final double? distance; // 총 거리(m)
+  final bool showControls; // 캔버스 안 배속·도움말 노출
+  final double? speed; // 바깥에서 지정한 배속
   const RideRoute25DView(
       {super.key,
       required this.samples,
@@ -627,7 +640,9 @@ class RideRoute25DView extends StatefulWidget {
       this.height = 470,
       this.follow = false,
       this.score,
-      this.distance});
+      this.distance,
+      this.showControls = true,
+      this.speed});
 
   @override
   State<RideRoute25DView> createState() => _RideRoute25DViewState();
@@ -663,7 +678,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   bool _showDist = true; // 실시간 누적 거리 표시
 
   // 재생 속도 배율. 1배속 = 실제 라이딩 경과시간. 컨트롤러 duration = 실제시간 / 배율.
-  double _speed = 4.0; // 기본 4배(실측 주행은 수 분이라 너무 느리지 않게). 1x=실제시간.
+  late double _speed; // 기본 4배(실측 주행은 수 분이라 너무 느리지 않게). 1x=실제시간.
   static const List<double> _speedOptions = [1.0, 2.0, 4.0, 8.0, 16.0];
   // 1배속 기준시간 = 실제 라이딩 경과시간(샘플 t, ms). (최소 3초, 최대 15분)
   int get _baseMs {
@@ -678,11 +693,19 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   @override
   void initState() {
     super.initState();
+    _speed = widget.speed ?? 4.0;
     _build();
     _ctrl = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: (_baseMs / _speed).round()),
     )..repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant RideRoute25DView old) {
+    super.didUpdateWidget(old);
+    final sp = widget.speed;
+    if (sp != null && sp != _speed) _setSpeed(sp);
   }
 
   void _setSpeed(double sp) {
@@ -1087,15 +1110,16 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
               ),
             ),
             // 재생 속도 조절 + 도움말(i) (좌상단).
-            Positioned(
-              top: 8,
-              left: 8,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _speedControl(),
-                const SizedBox(width: 6),
-                _helpButton(),
-              ]),
-            ),
+            if (widget.showControls)
+              Positioned(
+                top: 8,
+                left: 8,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  _speedControl(),
+                  const SizedBox(width: 6),
+                  _helpButton(),
+                ]),
+              ),
             // 슬로프명(우상단).
             if ((widget.slope?.fullname ?? '').isNotEmpty)
               Positioned(
