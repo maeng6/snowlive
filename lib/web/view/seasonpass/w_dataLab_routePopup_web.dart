@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:com.snowlive/core/widget/ride/w_ride_charts_painter.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
 import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
@@ -13,20 +14,38 @@ import 'package:flutter/material.dart';
 
 /// 라이딩 궤적 팝업(피그마 194:29206 / 195:29514).
 ///
-/// 모달 1021×821 — 위는 캔버스(#1D1E1F) 755, 아래는 **흰색** 하단바 66.
+/// 모달은 목업 1021×821을 기준으로 **창 크기를 따라 커진다**([DataLabPopupSize]).
+/// 위는 캔버스(#1D1E1F), 아래는 **흰색** 하단바 66(고정) — 늘어난 높이는 캔버스가 먹는다.
 /// 하단바: 좌 `라이딩 궤적 ｜ 슬로프명` · 가운데 탭 5개 · 우 배속/가이드.
 ///
 /// 탭 다섯은 모두 기존 공용 위젯을 그대로 쓴다 — 이 팝업은 껍데기다.
-const double _kModalW = 1021;
-const double _kModalH = 821;
+const Size _kGuideSize = Size(1021, 821);
+
+/// 폭 상한 — 여러 경로 팝업(1920)과 목업 비율(1021:1157)을 맞춘 값.
+const double _kMaxW = 1700;
 const double _kBarH = 66;
 
-/// 캔버스 바탕(목업 #1D1E1F).
-const Color _kCanvasBg = Color(0xFF1D1E1F);
+/// 하단바 글자 크기 — 목업은 12인데 실제 화면에서 작아 보여 키웠다.
+/// 탭 알약 폭도 같이 넓혔다(14에서 '루트 트래킹'이 78에 안 들어간다).
+const double _kBarFont = 14;
+const double _kTabW = 86;
 
-/// 하단바 알약 버튼 바탕(목업 4x #E1E1E1 / 가이드 #EFEFEF).
-const Color _kPillStrong = Color(0xFFE1E1E1);
-const Color _kPillSoft = Color(0xFFEFEFEF);
+/// 탭 알약과 저장·가이드 알약의 높이(목업 32).
+const double _kBarPillH = 38;
+
+/// 하단바 알약 — 배속은 **흰 바탕 + gray100 테두리**, 저장·가이드는 gray100 채움.
+/// 글자는 둘 다 gray900이다.
+const Color _kPillBorder = SDSColor.gray100;
+const Color _kPillSoft = SDSColor.gray100;
+
+/// 비활성 탭 글자색.
+const Color _kTabOffText = Color(0xFF949494);
+
+/// 하단바 좌측 제목 구분선 — 토큰 사이 값이라 따로 둔다.
+const Color _kTitleDivider = Color(0xFFD9D9D9);
+
+/// 이미지/영상 토글 테두리.
+const Color _kToggleBorder = Color(0xFFECECEC);
 
 enum _RouteTab { route3d, tracking, map, route2d, chart }
 
@@ -101,16 +120,18 @@ class _RoutePopupState extends State<_RoutePopup>
 
   @override
   Widget build(BuildContext context) {
+    final size = DataLabPopupSize.of(context,
+        guide: _kGuideSize, maxWidth: _kMaxW);
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: _kCanvasBg,
-          borderRadius: BorderRadius.circular(12),
+          color: DataLabStyle.canvasBg,
+          borderRadius: BorderRadius.circular(6),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: _kModalW,
-            height: _kModalH,
+            width: size.width,
+            height: size.height,
             child: Column(
               children: [
                 Expanded(child: _canvas()),
@@ -191,13 +212,17 @@ class _RoutePopupState extends State<_RoutePopup>
           Positioned.fill(
             child: Padding(
               padding: const EdgeInsets.all(24),
+              // 토글은 저장 포맷이자 **미리보기 상태**다 —
+              // 이미지는 완성된 궤적 한 장, 영상은 재생 애니메이션.
               child: AnimatedBuilder(
                 animation: _ctrl,
                 builder: (_, __) => CustomPaint(
                   painter: RideTrackPainter(
                     detail: widget.detail,
-                    progress: _ctrl.value == 0 ? 0.001 : _ctrl.value,
-                    showMovingMarker: true,
+                    progress: _videoMode
+                        ? (_ctrl.value == 0 ? 0.001 : _ctrl.value)
+                        : 1.0,
+                    showMovingMarker: _videoMode,
                     showGpsPoints: false,
                     smooth: true,
                   ),
@@ -215,18 +240,22 @@ class _RoutePopupState extends State<_RoutePopup>
         ],
       );
 
+  /// 이미지/영상 토글 — 목업 116×42 흰 알약, 항목 42×32(아이콘 20 + 라벨 12).
+  /// 전용 아이콘 에셋이 없어 구글 Material 아이콘을 쓴다.
   Widget _saveModeToggle() => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: SDSColor.snowliveWhite,
-          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: _kToggleBorder),
+          borderRadius: BorderRadius.circular(24),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             _saveModeItem('이미지', Icons.image_outlined, !_videoMode,
                 () => setState(() => _videoMode = false)),
-            const SizedBox(width: 6),
+            const SizedBox(width: 10),
             _saveModeItem('영상', Icons.videocam_outlined, _videoMode,
                 () => setState(() => _videoMode = true)),
           ],
@@ -237,23 +266,26 @@ class _RoutePopupState extends State<_RoutePopup>
           String label, IconData icon, bool on, VoidCallback onTap) =>
       InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: on ? SDSColor.gray100 : Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-          ),
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 54,
+          height: 36,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon,
-                  size: 16,
-                  color: on ? SDSColor.gray900 : SDSColor.gray500),
-              Text(label,
-                  style: SDSTextStyle.regular.copyWith(
-                      fontSize: 11,
-                      color: on ? SDSColor.gray900 : SDSColor.gray500)),
+                  size: 20,
+                  color: on ? SDSColor.gray900 : SDSColor.gray400),
+              const SizedBox(height: 2),
+              SizedBox(
+                height: 14,
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: SDSTextStyle.bold.copyWith(
+                        fontSize: 12,
+                        height: 14 / 12,
+                        color: on ? SDSColor.gray900 : SDSColor.gray400)),
+              ),
             ],
           ),
         ),
@@ -264,12 +296,14 @@ class _RoutePopupState extends State<_RoutePopup>
     final cum = _cumulativeDistance(s);
     final alt = [for (final a in s.alt) a ?? double.nan];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 32, 32, 32),
+      padding: const EdgeInsets.all(32),
       child: Column(
         children: [
-          Expanded(child: _chartBox('속도 (km/h)', cum, s.spd, SDSColor.snowliveBlue)),
+          Expanded(
+              child: _chartBox('속도 (km/h)', cum, s.spd, SDSColor.snowliveBlue)),
           const SizedBox(height: 24),
-          Expanded(child: _chartBox('고도 (m)', cum, alt, const Color(0xFF46A2B9))),
+          Expanded(
+              child: _chartBox('고도 (m)', cum, alt, const Color(0xFF46A2B9))),
         ],
       ),
     );
@@ -324,30 +358,42 @@ class _RoutePopupState extends State<_RoutePopup>
 
   // ───────────────────────── 하단바 ─────────────────────────
 
+  /// 탭은 **카드 기준 정중앙**이라 Row의 가운데 칸이 아니라 Stack으로 둔다
+  /// (좌측 제목과 우측 알약 폭이 달라 Row로는 중앙이 어긋난다).
   Widget _bottomBar() => Container(
         height: _kBarH,
         color: SDSColor.snowliveWhite,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Row(
+        child: Stack(
+          alignment: Alignment.center,
           children: [
-            Expanded(child: _title()),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 24),
+                child: _title(),
+              ),
+            ),
             _tabs(),
-            Expanded(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  // 2D 루트에서 '영상'을 고르면 저장 버튼을 숨긴다 —
-                  // 웹에서는 영상을 만들 수 없다(앱 전용).
-                  if (_tab == _RouteTab.route2d && !_videoMode) ...[
-                    _pill('이미지 저장', _kPillSoft, _saveImage),
-                    const SizedBox(width: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 13),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 2D 루트에서 '영상'을 고르면 저장 버튼을 숨긴다 —
+                    // 웹에서는 영상을 만들 수 없다(앱 전용).
+                    if (_tab == _RouteTab.route2d && !_videoMode) ...[
+                      _pill('이미지 저장', _kPillSoft, _saveImage),
+                      const SizedBox(width: 8),
+                    ],
+                    if (_speedVisible) ...[
+                      _speedDropdown(),
+                      const SizedBox(width: 8),
+                    ],
+                    _pill('가이드', _kPillSoft, _openGuide),
                   ],
-                  if (_speedVisible) ...[
-                    _speedDropdown(),
-                    const SizedBox(width: 8),
-                  ],
-                  _pill('가이드', _kPillSoft, _openGuide),
-                ],
+                ),
               ),
             ),
           ],
@@ -358,23 +404,23 @@ class _RoutePopupState extends State<_RoutePopup>
         children: [
           Text('라이딩 궤적',
               style: SDSTextStyle.bold
-                  .copyWith(fontSize: 15, color: SDSColor.gray900)),
+                  .copyWith(fontSize: 16, color: SDSColor.gray900)),
           Container(
             width: 1,
             height: 11,
             margin: const EdgeInsets.symmetric(horizontal: 14),
-            color: SDSColor.gray300,
+            color: _kTitleDivider,
           ),
           Text(widget.slopeName,
               style: SDSTextStyle.bold
-                  .copyWith(fontSize: 15, color: SDSColor.gray900)),
+                  .copyWith(fontSize: 16, color: SDSColor.gray900)),
         ],
       );
 
   /// 탭 5개 — 목업은 402×40 안에 78×32짜리 다섯.
   /// **컨테이너 배경은 없다**(하단바와 같은 흰색). 활성 탭만 검정 알약이다.
   Widget _tabs() => SizedBox(
-        height: 40,
+        height: _kBarPillH + 8,
         child: Padding(
           padding: const EdgeInsets.all(4),
           child: Row(
@@ -393,20 +439,21 @@ class _RoutePopupState extends State<_RoutePopup>
     final on = t == _tab;
     return InkWell(
       onTap: () => setState(() => _tab = t),
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(4),
       child: Container(
-        width: 78,
-        height: 32,
+        width: _kTabW,
+        height: _kBarPillH,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: on ? SDSColor.snowliveBlack : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           _kTabLabels[t]!,
-          style: SDSTextStyle.bold.copyWith(
-            fontSize: 13,
-            color: on ? SDSColor.snowliveWhite : SDSColor.gray500,
+          style: (on ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
+            fontSize: _kBarFont,
+            height: 18 / _kBarFont,
+            color: on ? SDSColor.snowliveWhite : _kTabOffText,
           ),
         ),
       ),
@@ -419,22 +466,35 @@ class _RoutePopupState extends State<_RoutePopup>
   /// 앵커 연결이 끊겨 패널이 아예 그려지지 않는다(showWhenUnlinked: false).
   Widget _speedDropdown() => InkWell(
         onTap: () => setState(() => _speedMenuOpen = !_speedMenuOpen),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          height: 32,
-          padding: const EdgeInsets.only(left: 12, right: 8),
+          height: _kBarPillH,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: _kPillStrong,
-            borderRadius: BorderRadius.circular(16),
+            color: SDSColor.snowliveWhite,
+            border: Border.all(color: _kPillBorder),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(_speedLabel(_speed),
-                  style: SDSTextStyle.bold
-                      .copyWith(fontSize: 13, color: SDSColor.gray900)),
-              const Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 16, color: SDSColor.gray900),
+                  style: SDSTextStyle.regular.copyWith(
+                      fontSize: _kBarFont,
+                      height: 18 / _kBarFont,
+                      color: SDSColor.gray900)),
+              const SizedBox(width: 6),
+              // 화살표는 검정 원 안의 흰 ∨(목업 16×16).
+              Container(
+                width: 16,
+                height: 16,
+                decoration: const BoxDecoration(
+                  color: SDSColor.snowliveBlack,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.keyboard_arrow_down_rounded,
+                    size: 12, color: SDSColor.snowliveWhite),
+              ),
             ],
           ),
         ),
@@ -461,25 +521,30 @@ class _RoutePopupState extends State<_RoutePopup>
 
   Widget _pill(String label, Color bg, VoidCallback onTap) => InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          height: 32,
+          height: _kBarPillH,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: bg),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Text(label,
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: 13, color: SDSColor.gray900)),
+              style: SDSTextStyle.regular.copyWith(
+                  fontSize: _kBarFont,
+                  height: 18 / _kBarFont,
+                  color: SDSColor.gray900)),
         ),
       );
 
   /// 닫기 — 모달 카드 **바깥**이라 Material 조상이 없다. InkWell을 쓰려면
   /// 자기 Material을 들고 있어야 한다(없으면 "No Material widget found"로 터짐).
+  /// 닫기 — 목업은 **흰 원 + 검정 X**다. 모달 카드 바깥이라 Material 조상이
+  /// 없으므로 자기 Material을 들고 있어야 한다.
   Widget _closeButton() => Material(
-        color: SDSColor.gray900,
+        color: SDSColor.snowliveWhite,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -487,8 +552,7 @@ class _RoutePopupState extends State<_RoutePopup>
           child: const SizedBox(
             width: 48,
             height: 48,
-            child: Icon(Icons.close,
-                size: 22, color: SDSColor.snowliveWhite),
+            child: Icon(Icons.close, size: 22, color: SDSColor.gray900),
           ),
         ),
       );

@@ -34,6 +34,9 @@ class DataLabStyle {
   /// 표 행의 '경로 보기' 버튼 — 카드(#222)보다 한 단계 밝다(목업 #2C2C2C).
   static const Color rowButtonBg = Color(0xFF2C2C2C);
 
+  /// 궤적 캔버스 바탕 — 궤적 팝업·여러 경로 팝업이 같이 쓴다(목업 #1D1E1F).
+  static const Color canvasBg = Color(0xFF1D1E1F);
+
   /// 표 행 구분선 — 흰색이 아니라 **검정 20%**다(목업 방식).
   static const Color tableLine = Color(0x33000000);
 
@@ -77,6 +80,37 @@ class DataLabStyle {
           return Center(child: SizedBox(width: w, child: child));
         },
       );
+}
+
+/// 데이터랩 팝업(궤적·여러 경로)의 실제 크기.
+///
+/// 목업 한 벌로 고정하면 넓은 모니터에서 팝업만 작게 떠 있어 허전하다 →
+/// **목업의 바깥 여백을 유지한 채** 창 크기를 따라가고, 너무 커지지 않게 상한을 둔다.
+/// 목업 프레임(1440×1081)에서는 정확히 목업 크기가 나온다.
+class DataLabPopupSize {
+  /// 목업 프레임 크기 — 바깥 여백을 뽑는 기준.
+  static const Size guideFrame = Size(1440, 1081);
+
+  /// 창이 아주 좁거나 낮을 때의 바닥값.
+  static const double minWidth = 760;
+  static const double minHeight = 520;
+
+  /// 창을 아무리 키워도 여기까지만.
+  static const double maxHeight = 1100;
+
+  /// [guide]는 목업 크기, [maxWidth]는 그 팝업의 폭 상한.
+  static Size of(BuildContext context,
+      {required Size guide, required double maxWidth}) {
+    final v = MediaQuery.of(context).size;
+    // 목업이 쓰던 바깥 여백(가로 283 / 세로 260)을 그대로 떼고 남는 만큼 쓴다.
+    final w = (v.width - (guideFrame.width - guide.width))
+        .clamp(minWidth, maxWidth)
+        .toDouble();
+    final h = (v.height - (guideFrame.height - guide.height))
+        .clamp(minHeight, maxHeight)
+        .toDouble();
+    return Size(w, h);
+  }
 }
 
 /// 천단위 콤마(7700 → 7,700).

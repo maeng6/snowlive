@@ -7,6 +7,8 @@ import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_charts_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routePopup_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_datePopup_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_multiRoutePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
@@ -184,8 +186,18 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 선택 기간의 모든 날짜(과거 → 최신). 기록이 없는 날도 자리를 차지한다.
   List<DateTime> get _days {
-    final s = _sumStart, e = _sumEnd;
-    if (s == null || e == null) return const [];
+    var s = _sumStart, e = _sumEnd;
+    // 전체 기간 — 축을 비우면 차트가 통째로 사라진다 → 불러온 기록의 처음~마지막 날.
+    if (s == null || e == null) {
+      final days = <DateTime>[
+        for (final t in _filteredTracks)
+          if (DateTime.tryParse(_datePart(_when(t))) != null)
+            DateTime.parse(_datePart(_when(t)))
+      ]..sort();
+      if (days.isEmpty) return const [];
+      s ??= days.first;
+      e ??= days.last;
+    }
     final out = <DateTime>[];
     for (var d = s; !d.isAfter(e); d = d.add(const Duration(days: 1))) {
       out.add(d);
@@ -308,19 +320,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Widget _dateChip() => _chip(
         padding: const EdgeInsets.symmetric(horizontal: 18),
         onTap: _pickRange,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_ymdDot(_sumStart), style: _chipTextStyle),
-            Container(
-              width: 8,
-              height: 1,
-              margin: const EdgeInsets.symmetric(horizontal: 8),
-              color: DataLabStyle.chipBorder,
-            ),
-            Text(_ymdDot(_sumEnd), style: _chipTextStyle),
-          ],
-        ),
+        child: (_sumStart == null || _sumEnd == null)
+            // 전체 기간이면 '전체 기간 — 전체 기간'이 되지 않게 한 줄로 둔다.
+            ? Text('전체 기간', style: _chipTextStyle)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_ymdDot(_sumStart), style: _chipTextStyle),
+                  Container(
+                    width: 8,
+                    height: 1,
+                    margin: const EdgeInsets.symmetric(horizontal: 8),
+                    color: DataLabStyle.chipBorder,
+                  ),
+                  Text(_ymdDot(_sumEnd), style: _chipTextStyle),
+                ],
+              ),
       );
 
   Widget _resortChip() {
@@ -892,21 +907,21 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   // ───────────────────────── 팝업·액션 ─────────────────────────
 
-  /// 기간 선택 — 목업의 휠 피커 팝업은 다음 단계. 지금은 기본 범위 선택기를 쓴다.
+  /// 기간 선택 — 목업의 연·월·일 휠 팝업.
+  /// `전체 기간 보기`를 고르면 start·end가 null로 와서 기간 제한이 사라진다.
   Future<void> _pickRange() async {
     final now = DateTime.now();
-    final picked = await showDateRangePicker(
-      context: context,
+    final picked = await showDataLabDatePopup(
+      context,
+      start: _sumStart,
+      end: _sumEnd,
       firstDate: DateTime(2020, 1, 1),
       lastDate: DateTime(now.year + 1, 12, 31),
-      initialDateRange: (_sumStart != null && _sumEnd != null)
-          ? DateTimeRange(start: _sumStart!, end: _sumEnd!)
-          : null,
     );
     if (picked == null) return;
     setState(() {
-      _sumStart = DateTime(picked.start.year, picked.start.month, picked.start.day);
-      _sumEnd = DateTime(picked.end.year, picked.end.month, picked.end.day);
+      _sumStart = picked.start;
+      _sumEnd = picked.end;
     });
   }
 
@@ -930,8 +945,16 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         detail: detail, slopeName: slopeName);
   }
 
-  void _openMultiRoute() =>
-      showWebToast(context, '여러 경로 한 번에 보기는 다음 단계에서 붙입니다.');
+  /// 여러 경로 한 번에 보기 — 지금 화면의 **필터가 걸린 목록**을 그대로 넘긴다.
+  Future<void> _openMultiRoute() async {
+    final uid = Get.isRegistered<UserViewModel>()
+        ? Get.find<UserViewModel>().user?.user_id
+        : null;
+    final userId = (uid is int) ? uid : int.tryParse('$uid');
+    if (userId == null) return;
+    await showDataLabMultiRoutePopup(context,
+        tracks: _filteredTracks, userId: userId);
+  }
 
   /// 우측 하단 플로팅 배지 — 누르면 시즌권 상태 팝업.
   Widget _floatingBadge() => Positioned(

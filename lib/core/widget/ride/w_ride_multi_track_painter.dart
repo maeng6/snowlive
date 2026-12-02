@@ -79,7 +79,14 @@ class RideMultiTrackPainter extends CustomPainter {
   final List<RideTrackLine> lines;
   final bool showGpsPoints;
 
-  RideMultiTrackPainter({required this.lines, this.showGpsPoints = false});
+  /// 캔버스 바탕. 데이터랩 팝업처럼 자기 배경색이 있는 화면에서 맞춰 넘긴다.
+  final Color? background;
+
+  RideMultiTrackPainter({
+    required this.lines,
+    this.showGpsPoints = false,
+    this.background,
+  });
 
   static const Color _bg = Color(0xFF0B1220);
   static const Color _poly = Color(0xFF94A3B8);
@@ -138,7 +145,8 @@ class RideMultiTrackPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     const pad = 22.0;
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = _bg);
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, w, h), Paint()..color = background ?? _bg);
     if (lines.isEmpty) {
       _text(canvas, '기록을 선택하면 궤적이 표시됩니다', Offset(w / 2, h / 2),
           const Color(0xFF64748B), 13);
@@ -284,5 +292,7 @@ class RideMultiTrackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant RideMultiTrackPainter old) =>
-      old.lines != lines || old.showGpsPoints != showGpsPoints;
+      old.lines != lines ||
+      old.showGpsPoints != showGpsPoints ||
+      old.background != background;
 }
