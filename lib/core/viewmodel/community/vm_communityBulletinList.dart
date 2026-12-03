@@ -128,11 +128,41 @@ class CommunityBulletinListViewModel extends GetxController {
     await fetchAllCommunity();
   }
 
+  // ── 공지(게시판/공지) 전용 목록 ─────────────────────────────────────────
+  // 공지는 관리자 글로 소량이라 별도 페이지네이션 없이 단일 조회만 한다.
+  var _communityList_notice = <Community>[].obs;
+  List<Community> get communityList_notice => _communityList_notice;
+  RxBool _isLoadingList_notice = false.obs;
+  bool get isLoadingList_notice => _isLoadingList_notice.value;
+
+  Future<void> fetchCommunityList_notice({int? userId}) async {
+    try {
+      final response = await CommunityAPI().fetchCommunityList(
+        categoryMain: '게시판',
+        categorySub: Community_Category_sub_bulletin.notice.korean, // '공지'
+        userId: userId?.toString(),
+      );
+      if (response.success) {
+        final communityResponse = CommunityListResponse.fromJson(response.data!);
+        _communityList_notice.value = communityResponse.results ?? [];
+      } else {
+        print('Failed to load notice list: ${response.error}');
+      }
+    } catch (e) {
+      print('Error fetching notice list: $e');
+    }
+  }
+
+  Future<void> onRefresh_bulletin_notice() async {
+    await fetchCommunityList_notice(userId: _userViewModel.user.user_id);
+  }
+
   Future<void> fetchAllCommunity() async{
     _isLoadingList_total.value = true;
     _isLoadingList_free.value = true;
     _isLoadingList_room.value = true;
     _isLoadingList_crew.value = true;
+    _isLoadingList_notice.value = true;
     // [이벤트·소식 탭 비활성화] _isLoadingList_event.value = true;
 
     // 라이브톡 데이터 먼저 로딩 (게시판과 병렬로)
@@ -148,6 +178,8 @@ class CommunityBulletinListViewModel extends GetxController {
     _isLoadingList_room.value = false;
     await fetchCommunityList_crew(userId: _userViewModel.user.user_id, categoryMain:'게시판',categorySub: Community_Category_sub_bulletin.crew.korean);
     _isLoadingList_crew.value = false;
+    await fetchCommunityList_notice(userId: _userViewModel.user.user_id);
+    _isLoadingList_notice.value = false;
     // [이벤트·소식 탭 비활성화] await fetchCommunityList_event(userId: _userViewModel.user.user_id, categoryMain:'이벤트');
     // [이벤트·소식 탭 비활성화] _isLoadingList_event.value = false;
 
@@ -716,6 +748,7 @@ class CommunityBulletinListViewModel extends GetxController {
     fetchCommunityList_free(userId:  _userViewModel.user.user_id,categoryMain: '게시판',categorySub: Community_Category_sub_bulletin.chat.korean);
     fetchCommunityList_room(userId:  _userViewModel.user.user_id,categoryMain: '게시판',categorySub: Community_Category_sub_bulletin.room.korean);
     fetchCommunityList_crew(userId:  _userViewModel.user.user_id,categoryMain: '게시판',categorySub: Community_Category_sub_bulletin.crew.korean);
+    fetchCommunityList_notice(userId:  _userViewModel.user.user_id);
     // [이벤트·소식 탭 비활성화] fetchCommunityList_event(userId:  _userViewModel.user.user_id,categoryMain: '이벤트');
   }
   Future<void> onRefresh_bulletin_free() async {

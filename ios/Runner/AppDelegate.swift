@@ -1,6 +1,5 @@
 import UIKit
 import Flutter
-import GoogleMaps
 import ActivityKit
 import UserNotifications
 import WidgetKit
@@ -42,8 +41,7 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
   ) -> Bool {
 
-    // ✅ Google Maps API Key
-    GMSServices.provideAPIKey("YOUR_API_KEY")
+    // (GoogleMaps 제거: 미사용 네이티브 SDK였음 — 앱 지도는 카카오맵 webview 사용)
 
     // ✅ 플러그인 등록
     GeneratedPluginRegistrant.register(with: self)

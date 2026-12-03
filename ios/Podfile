@@ -4,6 +4,10 @@ source 'https://cdn.cocoapods.org/'
 platform :ios, '16.4'
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
+# 광고 식별자(IDFA)/온디바이스 광고 전환 측정 미사용 → GoogleAppMeasurement에서 광고 부분 제외.
+# (Firebase 공식 플래그. 앱 이벤트 분석은 그대로 동작, GoogleAdsOnDeviceConversion 등 광고 모듈만 빠져 iOS 용량 절감)
+$FirebaseAnalyticsWithoutAdIdSupport = true
+
 project 'Runner', {
   'Debug' => :debug,
   'Profile' => :release,
@@ -32,8 +36,7 @@ target 'Runner' do
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
 
-  # 🔥 Google Maps iOS SDK 추가 (필수)
-  pod 'GoogleMaps'
+  # (GoogleMaps 제거: 미사용 네이티브 SDK였음 — 앱 지도는 카카오맵 webview. iOS 용량 ~89MB 절감)
 
   # Firebase Analytics
   pod 'Firebase/Analytics', :modular_headers => true
