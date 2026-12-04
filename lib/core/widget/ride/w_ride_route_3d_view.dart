@@ -44,27 +44,34 @@ class RideRoute3DView extends StatelessWidget {
   /// 재생 배속을 바깥에서 지정할 때. null이면 내부 기본값(4배).
   final double? speed;
 
-  const RideRoute3DView(
-      {super.key,
-      required this.samples,
-      this.slope,
-      this.height = 470,
-      this.follow = false,
-      this.score,
-      this.distance,
-      this.showControls = true,
-      this.speed});
+  /// 캔버스 우상단 슬로프명 칩. 바깥에 슬로프명을 따로 쓰는 화면은 끈다.
+  final bool showSlopeChip;
+
+  const RideRoute3DView({
+    super.key,
+    required this.samples,
+    this.slope,
+    this.height = 470,
+    this.follow = false,
+    this.score,
+    this.distance,
+    this.showControls = true,
+    this.speed,
+    this.showSlopeChip = true,
+  });
 
   List<RoutePoint> _routePoints() {
     final n = samples.length;
     final out = <RoutePoint>[];
     for (int i = 0; i < n; i++) {
       final a = (i < samples.alt.length) ? samples.alt[i] : null;
-      out.add(RoutePoint(
-        latitude: samples.lat[i],
-        longitude: samples.lng[i],
-        altitude: (a != null && a.isFinite) ? a : null,
-      ));
+      out.add(
+        RoutePoint(
+          latitude: samples.lat[i],
+          longitude: samples.lng[i],
+          altitude: (a != null && a.isFinite) ? a : null,
+        ),
+      );
     }
     return out;
   }
@@ -77,22 +84,28 @@ class RideRoute3DView extends StatelessWidget {
     // 말미 저속 '꼬리' 트림(어드민 riding_browser·2D painter와 동일 규칙) — 리프트 접근/정차
     // 꼬리를 3D에서도 그리지 않도록 샘플 단계에서 잘라 넘긴다.
     return RideRoute25DView(
-        samples: _trimmedSamples(samples, slope),
-        slope: slope,
-        height: height,
-        follow: follow,
-        showControls: showControls,
-        speed: speed,
-        score: score,
-        distance: distance);
+      samples: _trimmedSamples(samples, slope),
+      slope: slope,
+      height: height,
+      follow: follow,
+      showControls: showControls,
+      speed: speed,
+      showSlopeChip: showSlopeChip,
+      score: score,
+      distance: distance,
+    );
   }
 
   /// 두 경위도점 사이 직선거리(m, haversine).
   static double _havM(double lng1, double lat1, double lng2, double lat2) {
     const r = math.pi / 180, radius = 6371000.0;
     final d1 = (lat2 - lat1) * r, d2 = (lng2 - lng1) * r;
-    final x = math.sin(d1 / 2) * math.sin(d1 / 2) +
-        math.cos(lat1 * r) * math.cos(lat2 * r) * math.sin(d2 / 2) * math.sin(d2 / 2);
+    final x =
+        math.sin(d1 / 2) * math.sin(d1 / 2) +
+        math.cos(lat1 * r) *
+            math.cos(lat2 * r) *
+            math.sin(d2 / 2) *
+            math.sin(d2 / 2);
     return 2 * radius * math.asin(math.min(1.0, math.sqrt(x)));
   }
 
@@ -113,8 +126,12 @@ class RideRoute3DView extends StatelessWidget {
       if (hasSpd) {
         riding = s.spd[last] >= tailKmh;
       } else {
-        final d =
-            _havM(s.lng[last - 1], s.lat[last - 1], s.lng[last], s.lat[last]);
+        final d = _havM(
+          s.lng[last - 1],
+          s.lat[last - 1],
+          s.lng[last],
+          s.lat[last],
+        );
         if (hasT) {
           final dts = (s.t[last] - s.t[last - 1]) / 1000.0;
           riding = dts > 0 ? (d / dts) * 3.6 >= tailKmh : d >= tailM;
@@ -130,7 +147,9 @@ class RideRoute3DView extends StatelessWidget {
     // 역행 꼬리(바닥 드리프트·리프트접근=축 진행률 역행) 추가 컷. 둘 중 더 짧게.
     final axis = slope?.axis;
     if (axis != null && axis.length >= 2) {
-      final track = <List<double>>[for (int i = 0; i < n; i++) [s.lng[i], s.lat[i]]];
+      final track = <List<double>>[
+        for (int i = 0; i < n; i++) [s.lng[i], s.lat[i]],
+      ];
       final keepRetreat = rideTailKeepLenByRetreat(track, axis);
       if (keepRetreat < keep) keep = keepRetreat;
     }
@@ -208,8 +227,12 @@ List<three.Vector3> convertRoutePoints(List<RoutePoint> routePoints) {
   List<three.Vector3> points = [];
 
   for (final point in routePoints) {
-    double x = lngRange > 0 ? ((point.longitude - minLng) / lngRange) * 2 - 1 : 0;
-    double z = latRange > 0 ? ((point.latitude - minLat) / latRange) * 2 - 1 : 0;
+    double x = lngRange > 0
+        ? ((point.longitude - minLng) / lngRange) * 2 - 1
+        : 0;
+    double z = latRange > 0
+        ? ((point.latitude - minLat) / latRange) * 2 - 1
+        : 0;
     double y = altRange > 0 && point.altitude != null
         ? ((point.altitude! - minAlt) / altRange) * yMultiplier
         : 0;
@@ -317,11 +340,7 @@ void updateMarkerOnCurve(
 /// 고도 기반 그라데이션 색상 (0=white → 1=warmAccent 0xFFECFF90)
 List<double> elevationColor(double t) {
   t = t.clamp(0.0, 1.0);
-  return [
-    1.0 - 0.0746 * t,
-    1.0,
-    1.0 - 0.4353 * t,
-  ];
+  return [1.0 - 0.0746 * t, 1.0, 1.0 - 0.4353 * t];
 }
 
 // ─────────────────────────────────────────────
@@ -386,7 +405,10 @@ class Route3DThreeJsWidgetState extends State<Route3DThreeJsWidget> {
       }
     });
     if (widget.renderMode == Route3DRenderMode.rotating) {
-      _healthCheckTimer = Timer.periodic(const Duration(seconds: 2), _checkHealth);
+      _healthCheckTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        _checkHealth,
+      );
     }
   }
 
@@ -512,7 +534,12 @@ class Route3DThreeJsWidgetState extends State<Route3DThreeJsWidget> {
     final tubularSegments = math.max(pathPoints.length * 2, 64);
     const radialSegments = 8;
     final tubeGeometry = three.TubeGeometry(
-        _curve, tubularSegments, 0.016, radialSegments, false);
+      _curve,
+      tubularSegments,
+      0.016,
+      radialSegments,
+      false,
+    );
 
     final r = widget.ribbonColor.r;
     final g = widget.ribbonColor.g;
@@ -541,8 +568,9 @@ class Route3DThreeJsWidgetState extends State<Route3DThreeJsWidget> {
     }
 
     final tubeMaterial = three.MeshBasicMaterial({
-      three.MaterialProperty.color:
-          useGradient ? three.Color(1.0, 1.0, 1.0) : three.Color(r, g, b),
+      three.MaterialProperty.color: useGradient
+          ? three.Color(1.0, 1.0, 1.0)
+          : three.Color(r, g, b),
       three.MaterialProperty.vertexColors: useGradient,
     });
 
@@ -550,8 +578,15 @@ class Route3DThreeJsWidgetState extends State<Route3DThreeJsWidget> {
     _routeGroup!.add(_tubeMesh!);
 
     // 경사도 커튼
-    _routeGroup!.add(buildCurtainMesh(_curve!, tubularSegments, minY, maxY,
-        color: widget.graphColor ?? widget.ribbonColor));
+    _routeGroup!.add(
+      buildCurtainMesh(
+        _curve!,
+        tubularSegments,
+        minY,
+        maxY,
+        color: widget.graphColor ?? widget.ribbonColor,
+      ),
+    );
 
     final markerGeometry = three.SphereGeometry(0.04, 16, 12);
     final markerMaterial = three.MeshPhongMaterial({
@@ -633,16 +668,20 @@ class RideRoute25DView extends StatefulWidget {
   final double? distance; // 총 거리(m)
   final bool showControls; // 캔버스 안 배속·도움말 노출
   final double? speed; // 바깥에서 지정한 배속
-  const RideRoute25DView(
-      {super.key,
-      required this.samples,
-      this.slope,
-      this.height = 470,
-      this.follow = false,
-      this.score,
-      this.distance,
-      this.showControls = true,
-      this.speed});
+  /// 우상단 슬로프명 칩. 바깥에서 슬로프명을 따로 보여주면 중복이라 끈다.
+  final bool showSlopeChip;
+  const RideRoute25DView({
+    super.key,
+    required this.samples,
+    this.slope,
+    this.height = 470,
+    this.follow = false,
+    this.score,
+    this.distance,
+    this.showControls = true,
+    this.speed,
+    this.showSlopeChip = true,
+  });
 
   @override
   State<RideRoute25DView> createState() => _RideRoute25DViewState();
@@ -657,7 +696,8 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   List<_P25> _pts = const []; // 라이딩 궤적(아크길이 균일 리샘플)
-  List<bool> _gapAt = const []; // _pts와 1:1 — 해당 점으로 오는 구간이 '갭'(>70m)이면 true(끊음)
+  List<bool> _gapAt =
+      const []; // _pts와 1:1 — 해당 점으로 오는 구간이 '갭'(>70m)이면 true(끊음)
   List<_P25> _ring = const []; // 슬로프 면(외곽 폴리곤, 진행축으로 기울임)
   double _maxR = 1, _maxY = 0;
   double _aux = 1, _auz = 0; // 진행축 단위벡터(플라이다운 카메라가 쓴다)
@@ -764,9 +804,8 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
-    final altDrag = kIsWeb &&
-        d.pointerCount <= 1 &&
-        HardwareKeyboard.instance.isAltPressed;
+    final altDrag =
+        kIsWeb && d.pointerCount <= 1 && HardwareKeyboard.instance.isAltPressed;
     setState(() {
       if (d.pointerCount >= 2) {
         // 두 손가락: 회전과 줌 중 "먼저 임계를 넘은 쪽" 하나만 적용(동시 금지).
@@ -805,30 +844,28 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
 
   /// 도움말 버튼 — 탭하면 조작법 말풍선.
   Widget _helpButton() => Tooltip(
-        triggerMode: TooltipTriggerMode.tap,
-        preferBelow: true,
-        margin: const EdgeInsets.symmetric(horizontal: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xF20B1220),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: _kBlue.withValues(alpha: 0.5)),
-        ),
-        textStyle: const TextStyle(
-            color: Colors.white, fontSize: 12, height: 1.5),
-        message: 'alt+휠 = 줌인아웃\nalt+드래그 = 회전 (앱: 두 손가락 비틀기)\n더블클릭 = 원위치',
-        child: Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            color: const Color(0xCC0B1220),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-          ),
-          child: const Icon(Icons.info_outline,
-              size: 15, color: Colors.white),
-        ),
-      );
+    triggerMode: TooltipTriggerMode.tap,
+    preferBelow: true,
+    margin: const EdgeInsets.symmetric(horizontal: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0xF20B1220),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: _kBlue.withValues(alpha: 0.5)),
+    ),
+    textStyle: const TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
+    message: 'alt+휠 = 줌인아웃\nalt+드래그 = 회전 (앱: 두 손가락 비틀기)\n더블클릭 = 원위치',
+    child: Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: const Color(0xCC0B1220),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+      ),
+      child: const Icon(Icons.info_outline, size: 15, color: Colors.white),
+    ),
+  );
 
   @override
   void dispose() {
@@ -840,31 +877,48 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     final s = widget.samples;
     final n = s.length;
     if (n < 2) return;
-    final ring = (widget.slope?.hasPolygon ?? false) ? widget.slope!.area : const <List<double>>[];
-    final axis = (widget.slope?.hasPolygon ?? false) ? widget.slope!.axis : const <List<double>>[];
+    final ring = (widget.slope?.hasPolygon ?? false)
+        ? widget.slope!.area
+        : const <List<double>>[];
+    final axis = (widget.slope?.hasPolygon ?? false)
+        ? widget.slope!.axis
+        : const <List<double>>[];
 
     // 궤적 + 슬로프 외곽을 모두 담는 공통 경위도 bbox(같은 좌표계로 정규화해야 겹쳐 그린다).
     double minLat = double.infinity, maxLat = -double.infinity;
     double minLng = double.infinity, maxLng = -double.infinity;
     double minAlt = double.infinity, maxAlt = -double.infinity;
     void acc(double lng, double lat) {
-      minLat = math.min(minLat, lat); maxLat = math.max(maxLat, lat);
-      minLng = math.min(minLng, lng); maxLng = math.max(maxLng, lng);
+      minLat = math.min(minLat, lat);
+      maxLat = math.max(maxLat, lat);
+      minLng = math.min(minLng, lng);
+      maxLng = math.max(maxLng, lng);
     }
+
     for (int i = 0; i < n; i++) {
       acc(s.lng[i], s.lat[i]);
       final a = (i < s.alt.length) ? s.alt[i] : null;
-      if (a != null && a.isFinite) { minAlt = math.min(minAlt, a); maxAlt = math.max(maxAlt, a); }
+      if (a != null && a.isFinite) {
+        minAlt = math.min(minAlt, a);
+        maxAlt = math.max(maxAlt, a);
+      }
     }
     for (final p in ring) acc(p[0], p[1]);
-    if (minAlt == double.infinity) { minAlt = 0; maxAlt = 0; }
-    final latR = maxLat - minLat, lngR = maxLng - minLng, altR = maxAlt - minAlt;
+    if (minAlt == double.infinity) {
+      minAlt = 0;
+      maxAlt = 0;
+    }
+    final latR = maxLat - minLat,
+        lngR = maxLng - minLng,
+        altR = maxAlt - minAlt;
     final midLat = (minLat + maxLat) / 2;
     final midLng = (minLng + maxLng) / 2;
     final cosLat = math.cos(midLat * math.pi / 180);
     final latM = latR * 111320, lngM = lngR * 111320 * cosLat;
     final ext = math.max(latM, lngM);
-    final yMult = (altR <= 0 || ext <= 0) ? 0.0 : (altR / ext * 2 * 3.0).clamp(0.08, 0.8);
+    final yMult = (altR <= 0 || ext <= 0)
+        ? 0.0
+        : (altR / ext * 2 * 3.0).clamp(0.08, 0.8);
 
     // ⚠️ 경도/위도를 각각 꽉 채워 정규화하면 가로세로가 뭉개져 폴리곤 모양·면적이
     // 틀어진다. 경도에 cos(위도) 보정을 주고 **x·z를 같은(공통) 스케일**로 정규화해
@@ -880,18 +934,22 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     final raw = <List<double>>[];
     for (int i = 0; i < n; i++) {
       final a = (i < s.alt.length) ? s.alt[i] : null;
-      final y = (altR > 0 && a != null && a.isFinite) ? ((a - minAlt) / altR) * yMult : 0.0;
+      final y = (altR > 0 && a != null && a.isFinite)
+          ? ((a - minAlt) / altR) * yMult
+          : 0.0;
       raw.add([nx(s.lng[i]), y, nz(s.lat[i])]);
     }
     final cum = <double>[0];
     for (int i = 1; i < raw.length; i++) {
-      final dx = raw[i][0]-raw[i-1][0], dy = raw[i][1]-raw[i-1][1], dz = raw[i][2]-raw[i-1][2];
-      cum.add(cum[i-1] + math.sqrt(dx*dx+dy*dy+dz*dz));
+      final dx = raw[i][0] - raw[i - 1][0],
+          dy = raw[i][1] - raw[i - 1][1],
+          dz = raw[i][2] - raw[i - 1][2];
+      cum.add(cum[i - 1] + math.sqrt(dx * dx + dy * dy + dz * dz));
     }
     // 지점별 속도(km/h) — 원본 샘플에서 가져와 리샘플 때 함께 보간한다(계기판용).
     final rawSpd = <double>[
       for (int i = 0; i < n; i++)
-        (i < s.spd.length && s.spd[i].isFinite) ? s.spd[i] : 0.0
+        (i < s.spd.length && s.spd[i].isFinite) ? s.spd[i] : 0.0,
     ];
     final total = cum.last;
     // 희소한(1초) 샘플을 직선보간하면 S자가 각진다 → Catmull-Rom 스플라인으로
@@ -905,6 +963,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
               (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
               (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
     }
+
     double crAt(int idx, int comp, double t) {
       final i0 = (idx - 1).clamp(0, rawN - 1);
       final i1 = idx.clamp(0, rawN - 1);
@@ -912,12 +971,18 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       final i3 = (idx + 2).clamp(0, rawN - 1);
       return crc(raw[i0][comp], raw[i1][comp], raw[i2][comp], raw[i3][comp], t);
     }
+
     // 실제 경위도 70m 초과 세그먼트 = '갭'(GPS 유실·세션 병합 점프). 이 세그먼트를 지나는
     // 출력점을 끊어(어드민 2D와 동일) 리본이 직선으로 가로지르지 않게 한다. 멈춤(근거리)은 실선.
     final gapRawAfter = List<bool>.filled(rawN, false);
     for (int i = 0; i + 1 < n; i++) {
-      gapRawAfter[i] = RideRoute3DView._havM(
-              s.lng[i], s.lat[i], s.lng[i + 1], s.lat[i + 1]) >
+      gapRawAfter[i] =
+          RideRoute3DView._havM(
+            s.lng[i],
+            s.lat[i],
+            s.lng[i + 1],
+            s.lat[i + 1],
+          ) >
           70.0;
     }
     const outN = 500;
@@ -946,9 +1011,11 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     // ── 슬로프 면: 외곽 폴리곤을 진행축 기준으로 기울인다(입구=높음, 출구=낮음) ──
     double ex = 0, ez = 0, avx = 1, avz = 0, len2 = 1;
     if (axis.length >= 2) {
-      ex = nx(axis.first[0]); ez = nz(axis.first[1]);
+      ex = nx(axis.first[0]);
+      ez = nz(axis.first[1]);
       final xx = nx(axis.last[0]), xz = nz(axis.last[1]);
-      avx = xx - ex; avz = xz - ez;
+      avx = xx - ex;
+      avz = xz - ez;
       len2 = (avx * avx + avz * avz);
       if (len2 <= 0) len2 = 1;
     }
@@ -970,7 +1037,10 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     if (axis.length >= 2 && yMult > 0) {
       for (int i = 0; i < out.length; i++) {
         final p = out[i];
-        final u = (((p.x - ex) * avx + (p.z - ez) * avz) / len2).clamp(0.0, 1.0);
+        final u = (((p.x - ex) * avx + (p.z - ez) * avz) / len2).clamp(
+          0.0,
+          1.0,
+        );
         out[i] = _P25(p.x, (1 - u) * yMult, p.z, p.t);
       }
     }
@@ -981,11 +1051,16 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     //    슬로프 폭 안에 유지되고, **모델 좌표에 반영**돼 회전해도 왜곡이 없다.
     double aux = 1, auz = 0;
     if (axis.length >= 2 && len2 > 1e-9) {
-      final l = math.sqrt(len2); aux = avx / l; auz = avz / l;
+      final l = math.sqrt(len2);
+      aux = avx / l;
+      auz = avz / l;
     } else if (out.length >= 2) {
       final dx = out.last.x - out.first.x, dz = out.last.z - out.first.z;
       final l = math.sqrt(dx * dx + dz * dz);
-      if (l > 1e-9) { aux = dx / l; auz = dz / l; }
+      if (l > 1e-9) {
+        aux = dx / l;
+        auz = dz / l;
+      }
     }
     double cMax = 1e-9, aMax = 1e-9;
     void measure(double x, double z) {
@@ -994,6 +1069,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       if (al > aMax) aMax = al;
       if (cr > cMax) cMax = cr;
     }
+
     for (final p in out) measure(p.x, p.z);
     for (final p in rp) measure(p.x, p.z);
     // 가로폭 반경이 세로(진행) 반경의 최소 0.6배가 되도록(좁으면 확대, 넓으면 그대로, 최대 8배).
@@ -1073,11 +1149,12 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                                   ring: _ring,
                                   gapAt: _gapAt,
                                   // 자동 90° 스윕(상호작용 전) 또는 수동 회전(상호작용 후).
-                                  rotation: math.atan2(-_aux, _auz) +
+                                  rotation:
+                                      math.atan2(-_aux, _auz) +
                                       (_userRotated
                                           ? _manualRot
                                           : (_ctrl.value - 0.5) *
-                                              (math.pi / 2)),
+                                                (math.pi / 2)),
                                   markerProgress: _ctrl.value,
                                   maxR: _maxR,
                                   maxY: _maxY,
@@ -1114,32 +1191,38 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
               Positioned(
                 top: 8,
                 left: 8,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  _speedControl(),
-                  const SizedBox(width: 6),
-                  _helpButton(),
-                ]),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _speedControl(),
+                    const SizedBox(width: 6),
+                    _helpButton(),
+                  ],
+                ),
               ),
             // 슬로프명(우상단).
-            if ((widget.slope?.fullname ?? '').isNotEmpty)
+            if (widget.showSlopeChip &&
+                (widget.slope?.fullname ?? '').isNotEmpty)
               Positioned(
                 top: 12,
                 right: 12,
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xCC0B1220),
                     borderRadius: BorderRadius.circular(16),
-                    border:
-                        Border.all(color: _kBlue.withValues(alpha: 0.5)),
+                    border: Border.all(color: _kBlue.withValues(alpha: 0.5)),
                   ),
                   child: Text(
                     widget.slope!.fullname!,
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700),
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -1147,13 +1230,22 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
             Positioned(
               bottom: 8,
               left: 8,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _toggle('점수', _showScore,
-                    (v) => setState(() => _showScore = v)),
-                const SizedBox(width: 6),
-                _toggle('거리', _showDist,
-                    (v) => setState(() => _showDist = v)),
-              ]),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _toggle(
+                    '점수',
+                    _showScore,
+                    (v) => setState(() => _showScore = v),
+                  ),
+                  const SizedBox(width: 6),
+                  _toggle(
+                    '거리',
+                    _showDist,
+                    (v) => setState(() => _showDist = v),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1171,16 +1263,25 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(on ? Icons.check_box : Icons.check_box_outline_blank,
-                size: 15, color: on ? _kBlue : Colors.white54),
-            const SizedBox(width: 4),
-            Text(label,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                on ? Icons.check_box : Icons.check_box_outline_blank,
+                size: 15,
+                color: on ? _kBlue : Colors.white54,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
                 style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600)),
-          ]),
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       );
 
@@ -1245,7 +1346,8 @@ class _Ride25DPainter extends CustomPainter {
   static const Color _accent = _kBlue;
 
   // 고도 그라데이션: 0=흰색 → 1=accent
-  Color _elev(double t) => Color.lerp(Colors.white, _accent, t.clamp(0.0, 1.0))!;
+  Color _elev(double t) =>
+      Color.lerp(Colors.white, _accent, t.clamp(0.0, 1.0))!;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1258,9 +1360,12 @@ class _Ride25DPainter extends CustomPainter {
     const double kFill = 1.4;
     final halfW = maxR;
     final halfH = maxR * _depthK + maxY * _yScale;
-    final s = kFill *
-        math.min((size.width / 2 - pad) / (halfW <= 0 ? 1 : halfW),
-            (size.height / 2 - pad) / (halfH <= 0 ? 1 : halfH));
+    final s =
+        kFill *
+        math.min(
+          (size.width / 2 - pad) / (halfW <= 0 ? 1 : halfW),
+          (size.height / 2 - pad) / (halfH <= 0 ? 1 : halfH),
+        );
     final cx = size.width / 2;
     final cy = size.height / 2 + maxY * _yScale * s * 0.5;
 
@@ -1270,15 +1375,23 @@ class _Ride25DPainter extends CustomPainter {
       return Offset(cx + rx * s, cy + (rz * _depthK - y * _yScale) * s);
     }
 
-    final top = List<Offset>.generate(n, (i) => proj(pts[i].x, pts[i].y, pts[i].z));
+    final top = List<Offset>.generate(
+      n,
+      (i) => proj(pts[i].x, pts[i].y, pts[i].z),
+    );
 
     // 1) 슬로프 면 — 외곽 폴리곤(진행축으로 기울임)을 반투명 면 + 경계선으로 그린다.
     if (ring.length >= 3) {
-      final rp = List<Offset>.generate(ring.length, (i) => proj(ring[i].x, ring[i].y, ring[i].z));
+      final rp = List<Offset>.generate(
+        ring.length,
+        (i) => proj(ring[i].x, ring[i].y, ring[i].z),
+      );
       // 1-a) 눈 커튼 — 슬로프 경계(폴리곤 라인) 아래로 바닥까지 떨어지는 흰색 그라데이션
       //      벽(눈 슬로프 느낌). 면/궤적보다 먼저 그려 뒤에 깔리게 한다.
       final rfloor = List<Offset>.generate(
-          ring.length, (i) => proj(ring[i].x, 0, ring[i].z));
+        ring.length,
+        (i) => proj(ring[i].x, 0, ring[i].z),
+      );
       // 스무딩된 폴리곤 라인에 맞춰 커튼 윗변도 매끄럽게: top·floor를 같은 방식으로
       // 리샘플해 대응 인덱스끼리 벽을 세운다(각진 커튼 방지).
       final sTop = _smoothClosedPoints(rp);
@@ -1293,22 +1406,29 @@ class _Ride25DPainter extends CustomPainter {
           ..lineTo(sFloor[a].dx, sFloor[a].dy)
           ..close();
         canvas.drawPath(
-            path,
-            Paint()
-              ..shader = ui.Gradient.linear(sTop[b], sFloor[b], [
-                Colors.white.withValues(alpha: 0.20),
-                Colors.white.withValues(alpha: 0.0),
-              ]));
+          path,
+          Paint()
+            ..shader = ui.Gradient.linear(sTop[b], sFloor[b], [
+              Colors.white.withValues(alpha: 0.20),
+              Colors.white.withValues(alpha: 0.0),
+            ]),
+        );
       }
       final surf = _smoothClosedPath(rp); // 각진 경계를 부드럽게
       // 면: 은은한 청백색 채움(눈 슬로프 느낌).
-      canvas.drawPath(surf, Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10));
+      canvas.drawPath(
+        surf,
+        Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10),
+      );
       // 경계: 또렷한 외곽선.
-      canvas.drawPath(surf, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55));
+      canvas.drawPath(
+        surf,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
+      );
     }
 
     // 2) 궤적 — 라이딩 진행(markerProgress)에 따라 "현재 지점까지만" 그린다.
@@ -1344,7 +1464,10 @@ class _Ride25DPainter extends CustomPainter {
       // 구간 (a,b] 안에 갭이 있으면 커튼 쿼드를 건너뛴다(끊긴 리본 위에 벽 안 세움).
       bool anyGap = false;
       for (int k = a + 1; k <= b; k++) {
-        if (k < dGap.length && dGap[k]) { anyGap = true; break; }
+        if (k < dGap.length && dGap[k]) {
+          anyGap = true;
+          break;
+        }
       }
       if (anyGap) continue;
       final path = Path()
@@ -1353,10 +1476,10 @@ class _Ride25DPainter extends CustomPainter {
         ..lineTo(dFloor[b].dx, dFloor[b].dy)
         ..lineTo(dFloor[a].dx, dFloor[a].dy)
         ..close();
-      final shader = ui.Gradient.linear(
-        dTop[b], dFloor[b],
-        [_accent.withValues(alpha: 0.26), _accent.withValues(alpha: 0.0)],
-      );
+      final shader = ui.Gradient.linear(dTop[b], dFloor[b], [
+        _accent.withValues(alpha: 0.26),
+        _accent.withValues(alpha: 0.0),
+      ]);
       canvas.drawPath(path, Paint()..shader = shader);
     }
 
@@ -1391,20 +1514,30 @@ class _Ride25DPainter extends CustomPainter {
     }
 
     // 3) 마커 — 현재 지점. 글로우 펄스 + 바닥 수직선.
-    canvas.drawLine(mPos, mFloor, Paint()
-      ..strokeWidth = 1.0
-      ..color = Colors.white.withValues(alpha: 0.18));
+    canvas.drawLine(
+      mPos,
+      mFloor,
+      Paint()
+        ..strokeWidth = 1.0
+        ..color = Colors.white.withValues(alpha: 0.18),
+    );
     final pulse = 0.5 + 0.5 * math.sin(markerProgress * 2 * math.pi * 3);
-    canvas.drawCircle(mPos, 12 + pulse * 3, Paint()
-      ..color = Colors.white.withValues(alpha: 0.22)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+    canvas.drawCircle(
+      mPos,
+      12 + pulse * 3,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
     canvas.drawCircle(mPos, 5.5, Paint()..color = Colors.white);
     // 속도계·점수는 고정 HUD(_HudPainter)에서 따로 그린다(줌/팬 영향 없음).
   }
 
   @override
   bool shouldRepaint(covariant _Ride25DPainter old) =>
-      old.rotation != rotation || old.markerProgress != markerProgress || old.pts != pts;
+      old.rotation != rotation ||
+      old.markerProgress != markerProgress ||
+      old.pts != pts;
 }
 
 // ─────────────────────────────────────────────
@@ -1431,7 +1564,8 @@ class _RideFollowPainter extends CustomPainter {
   static const double _yS = 0.5; // 고도 들어올림
   static const double _ob = 0.22; // 3/4 사선 기울기
 
-  Color _elev(double t) => Color.lerp(Colors.white, _accent, t.clamp(0.0, 1.0))!;
+  Color _elev(double t) =>
+      Color.lerp(Colors.white, _accent, t.clamp(0.0, 1.0))!;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1482,18 +1616,24 @@ class _RideFollowPainter extends CustomPainter {
     final mWorld = proj(mp);
     canvas.save();
     canvas.translate(
-        size.width * 0.5 - mWorld.dx, size.height * 0.56 - mWorld.dy);
+      size.width * 0.5 - mWorld.dx,
+      size.height * 0.56 - mWorld.dy,
+    );
 
     final top = List<Offset>.generate(n, (i) => proj(pts[i]));
-    final floor =
-        List<Offset>.generate(n, (i) => proj(_P25(pts[i].x, 0, pts[i].z, 0)));
+    final floor = List<Offset>.generate(
+      n,
+      (i) => proj(_P25(pts[i].x, 0, pts[i].z, 0)),
+    );
 
     // 슬로프 면
     if (ring.length >= 3) {
       final rp = List<Offset>.generate(ring.length, (i) => proj(ring[i]));
       // 눈 커튼 — 슬로프 경계(폴리곤 라인) 아래로 바닥까지 떨어지는 흰색 그라데이션.
       final rfloor = List<Offset>.generate(
-          ring.length, (i) => proj(_P25(ring[i].x, 0, ring[i].z, 0)));
+        ring.length,
+        (i) => proj(_P25(ring[i].x, 0, ring[i].z, 0)),
+      );
       // 스무딩된 폴리곤 라인에 맞춰 커튼 윗변도 매끄럽게 리샘플.
       final sTop = _smoothClosedPoints(rp);
       final sFloor = _smoothClosedPoints(rfloor);
@@ -1507,23 +1647,27 @@ class _RideFollowPainter extends CustomPainter {
           ..lineTo(sFloor[a].dx, sFloor[a].dy)
           ..close();
         canvas.drawPath(
-            path,
-            Paint()
-              ..shader = ui.Gradient.linear(sTop[b], sFloor[b], [
-                Colors.white.withValues(alpha: 0.20),
-                Colors.white.withValues(alpha: 0.0),
-              ]));
+          path,
+          Paint()
+            ..shader = ui.Gradient.linear(sTop[b], sFloor[b], [
+              Colors.white.withValues(alpha: 0.20),
+              Colors.white.withValues(alpha: 0.0),
+            ]),
+        );
       }
       final surf = _smoothClosedPath(rp); // 각진 경계를 부드럽게
-      canvas.drawPath(surf,
-          Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10));
       canvas.drawPath(
-          surf,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6
-            ..strokeJoin = StrokeJoin.round
-            ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55));
+        surf,
+        Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10),
+      );
+      canvas.drawPath(
+        surf,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
+      );
     }
     // 궤적 — 라이딩 진행(progress)에 따라 "현재 지점까지만" 그린다(미리 그려두지 않음).
     final mFloor = proj(_P25(mp.x, 0, mp.z, 0));
@@ -1546,7 +1690,10 @@ class _RideFollowPainter extends CustomPainter {
       if (a >= b) break;
       bool anyGap = false;
       for (int k = a + 1; k <= b; k++) {
-        if (k < dGap.length && dGap[k]) { anyGap = true; break; }
+        if (k < dGap.length && dGap[k]) {
+          anyGap = true;
+          break;
+        }
       }
       if (anyGap) continue;
       final path = Path()
@@ -1556,12 +1703,13 @@ class _RideFollowPainter extends CustomPainter {
         ..lineTo(dFloor[a].dx, dFloor[a].dy)
         ..close();
       canvas.drawPath(
-          path,
-          Paint()
-            ..shader = ui.Gradient.linear(dTop[b], dFloor[b], [
-              _accent.withValues(alpha: 0.26),
-              _accent.withValues(alpha: 0.0),
-            ]));
+        path,
+        Paint()
+          ..shader = ui.Gradient.linear(dTop[b], dFloor[b], [
+            _accent.withValues(alpha: 0.26),
+            _accent.withValues(alpha: 0.0),
+          ]),
+      );
     }
     // 리본
     final glow = Paint()
@@ -1594,11 +1742,12 @@ class _RideFollowPainter extends CustomPainter {
     // 마커(앵커 위치)
     final pulse = 0.5 + 0.5 * math.sin(progress * 2 * math.pi * 6);
     canvas.drawCircle(
-        mWorld,
-        14 + pulse * 3,
-        Paint()
-          ..color = Colors.white.withValues(alpha: 0.22)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      mWorld,
+      14 + pulse * 3,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
     canvas.drawCircle(mWorld, 6, Paint()..color = Colors.white);
     canvas.restore();
     // 속도계·점수는 고정 HUD(_HudPainter)에서 따로 그린다.
@@ -1639,8 +1788,18 @@ class _HudPainter extends CustomPainter {
     final curSpd = spd[i0] + (spd[i1] - spd[i0]) * f;
     double peak = 0;
     for (final v in spd) if (v > peak) peak = v;
-    _drawSpeedometer(canvas, size, curSpd, maxSpd, finalScore * progress,
-        finalScore, finalDistance * progress, peak, showScore, showDist);
+    _drawSpeedometer(
+      canvas,
+      size,
+      curSpd,
+      maxSpd,
+      finalScore * progress,
+      finalScore,
+      finalDistance * progress,
+      peak,
+      showScore,
+      showDist,
+    );
   }
 
   @override
@@ -1692,10 +1851,12 @@ List<Offset> _smoothClosedPoints(List<Offset> p, {int perSeg = 6}) {
     final m = mid(p[i], p[(i + 1) % n]); // 세그먼트 끝점(중점)
     for (int s = 0; s < perSeg; s++) {
       final t = s / perSeg, u = 1 - t;
-      out.add(Offset(
-        u * u * prevM.dx + 2 * u * t * c.dx + t * t * m.dx,
-        u * u * prevM.dy + 2 * u * t * c.dy + t * t * m.dy,
-      ));
+      out.add(
+        Offset(
+          u * u * prevM.dx + 2 * u * t * c.dx + t * t * m.dx,
+          u * u * prevM.dy + 2 * u * t * c.dy + t * t * m.dy,
+        ),
+      );
     }
     prevM = m;
   }
@@ -1704,12 +1865,18 @@ List<Offset> _smoothClosedPoints(List<Offset> p, {int perSeg = 6}) {
 
 /// 자동차 계기판형 속도계를 우하단에 그리고, 그 아래에 실시간 누적점수(현재/획득)를 쓴다.
 /// 빠를수록 바늘이 더 돌아가고(0→270°), 색은 블루 테마. (3D·플라이다운 공용)
-void _drawSpeedometer(Canvas canvas, Size size, double spd, double maxSpd,
-    double curScore, double finalScore,
-    [double curDist = 0,
-    double peakSpd = 0,
-    bool drawScore = true,
-    bool drawDist = true]) {
+void _drawSpeedometer(
+  Canvas canvas,
+  Size size,
+  double spd,
+  double maxSpd,
+  double curScore,
+  double finalScore, [
+  double curDist = 0,
+  double peakSpd = 0,
+  bool drawScore = true,
+  bool drawDist = true,
+]) {
   final r = (math.min(size.width, size.height) * 0.16).clamp(30.0, 48.0);
   final cx = size.width - r - 14;
   // 점수·거리 줄(아래 2줄, 각 ~20px)이 잘리지 않게 계기판을 충분히 위로 올린다.
@@ -1724,36 +1891,39 @@ void _drawSpeedometer(Canvas canvas, Size size, double spd, double maxSpd,
   // 배경 원판
   canvas.drawCircle(center, r + 6, Paint()..color = const Color(0xCC0B1220));
   canvas.drawCircle(
-      center,
-      r + 6,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = Colors.white.withValues(alpha: 0.12));
+    center,
+    r + 6,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..color = Colors.white.withValues(alpha: 0.12),
+  );
 
   final rect = Rect.fromCircle(center: center, radius: r);
   // 트랙 아크(회색)
   canvas.drawArc(
-      rect,
-      start,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..strokeCap = StrokeCap.round
-        ..color = Colors.white.withValues(alpha: 0.18));
+    rect,
+    start,
+    sweep,
+    false,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(alpha: 0.18),
+  );
   // 속도 비율만큼 채운 아크
   canvas.drawArc(
-      rect,
-      start,
-      sweep * ratio,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..strokeCap = StrokeCap.round
-        ..color = fillColor);
+    rect,
+    start,
+    sweep * ratio,
+    false,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..color = fillColor,
+  );
 
   // 눈금 11개
   final tickPaint = Paint()
@@ -1771,41 +1941,51 @@ void _drawSpeedometer(Canvas canvas, Size size, double spd, double maxSpd,
     final pa = start + sweep * pr;
     final dir = Offset(math.cos(pa), math.sin(pa));
     canvas.drawLine(
-        center + dir * (r - 8),
-        center + dir * (r + 3),
-        Paint()
-          ..strokeWidth = 2.4
-          ..strokeCap = StrokeCap.round
-          ..color = const Color(0xFFFF4D4D));
+      center + dir * (r - 8),
+      center + dir * (r + 3),
+      Paint()
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0xFFFF4D4D),
+    );
   }
 
   // 바늘
   final na = start + sweep * ratio;
   final needleEnd = center + Offset(math.cos(na), math.sin(na)) * (r - 6);
   canvas.drawLine(
-      center,
-      needleEnd,
-      Paint()
-        ..strokeWidth = 2.6
-        ..strokeCap = StrokeCap.round
-        ..color = fillColor);
+    center,
+    needleEnd,
+    Paint()
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..color = fillColor,
+  );
   canvas.drawCircle(center, 3.5, Paint()..color = Colors.white);
 
   // 숫자(km/h)
   final tp = TextPainter(
-    text: TextSpan(children: [
-      TextSpan(
+    text: TextSpan(
+      children: [
+        TextSpan(
           text: spd.round().toString(),
           style: const TextStyle(
-              color: Colors.white,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              height: 1.0)),
-      const TextSpan(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            height: 1.0,
+          ),
+        ),
+        const TextSpan(
           text: ' km/h',
           style: TextStyle(
-              color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w600)),
-    ]),
+            color: Colors.white70,
+            fontSize: 8,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
     textDirection: TextDirection.ltr,
     textAlign: TextAlign.center,
   )..layout();
@@ -1817,32 +1997,42 @@ void _drawSpeedometer(Canvas canvas, Size size, double spd, double maxSpd,
   // 실시간 누적점수 — "현재점수 / 획득점수"(소수 1자리).
   if (drawScore && finalScore > 0) {
     final sp = TextPainter(
-      text: TextSpan(children: [
-        TextSpan(
+      text: TextSpan(
+        children: [
+          TextSpan(
             text: curScore.toStringAsFixed(1),
             style: const TextStyle(
-                color: _kBlue, fontSize: 13, fontWeight: FontWeight.w900)),
-        TextSpan(
+              color: _kBlue,
+              fontSize: 13,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          TextSpan(
             text: ' / ${finalScore.toStringAsFixed(1)}',
             style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 11,
-                fontWeight: FontWeight.w700)),
-      ]),
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
     )..layout();
     final boxW = sp.width + 14;
     final boxRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(cx - boxW / 2, ly, boxW, 20),
-        const Radius.circular(10));
+      Rect.fromLTWH(cx - boxW / 2, ly, boxW, 20),
+      const Radius.circular(10),
+    );
     canvas.drawRRect(boxRect, Paint()..color = const Color(0xCC0B1220));
     canvas.drawRRect(
-        boxRect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = _kBlue.withValues(alpha: 0.5));
+      boxRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = _kBlue.withValues(alpha: 0.5),
+    );
     sp.paint(canvas, Offset(cx - sp.width / 2, ly + 4));
     ly += 24;
   }
@@ -1853,27 +2043,34 @@ void _drawSpeedometer(Canvas canvas, Size size, double spd, double maxSpd,
         ? '${curDist.round()}m'
         : '${(curDist / 1000).toStringAsFixed(2)}km';
     final dp = TextPainter(
-      text: TextSpan(children: [
-        const TextSpan(
+      text: TextSpan(
+        children: [
+          const TextSpan(
             text: '거리 ',
             style: TextStyle(
-                color: Colors.white54,
-                fontSize: 10,
-                fontWeight: FontWeight.w600)),
-        TextSpan(
+              color: Colors.white54,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          TextSpan(
             text: distStr,
             style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w800)),
-      ]),
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
     )..layout();
     final dBoxW = dp.width + 14;
     final dRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(cx - dBoxW / 2, ly, dBoxW, 18),
-        const Radius.circular(9));
+      Rect.fromLTWH(cx - dBoxW / 2, ly, dBoxW, 18),
+      const Radius.circular(9),
+    );
     canvas.drawRRect(dRect, Paint()..color = const Color(0xCC0B1220));
     dp.paint(canvas, Offset(cx - dp.width / 2, ly + 3));
   }

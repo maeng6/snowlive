@@ -1,5 +1,6 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
 import 'package:com.snowlive/web/widget/w_web_toast_web.dart';
@@ -43,14 +44,18 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
     super.dispose();
   }
 
+  /// 타블렛/모바일 — 웹 공통 브레이크포인트(1024).
+  bool get _tablet => !context.isDesktop;
+
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(gradient: DataLabStyle.pageGradient),
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: DataLabStyle.pagePadding,
+          // 페이지 좌우 여백 — PC 40 / 타블렛 24(목업).
+          padding: EdgeInsets.symmetric(
+            horizontal: _tablet ? 24 : DataLabStyle.pagePadding,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,7 +164,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                 child: Text(
                   '라이딩 상세 데이터',
                   style: SDSTextStyle.regular.copyWith(
-                    fontSize: 13,
+                    fontSize: _tablet ? 12 : 13,
                     color: SDSColor.snowliveWhite,
                   ),
                 ),
@@ -168,15 +173,17 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
           ),
           const SizedBox(height: 20),
           _benefitRow('라이딩 세션별 상세 기록', '세션마다 라이딩 시간 · 경사 · 거리 · 속도 · 점수를 한 눈에'),
-          const SizedBox(height: 10),
+          // 행 간격 — PC 10 / 타블렛 8(목업).
+          SizedBox(height: _tablet ? 8 : 10),
           _benefitRow('라이딩 궤적 애니메이션', '내 라이딩 경로를 궤적 이미지로 보고 재생 애니메이션으로 보기'),
         ],
       ),
     ),
   );
 
+  /// 혜택 행 — 높이 PC 72 / 타블렛 64(목업).
   Widget _benefitRow(String title, String desc) => Container(
-    height: 72,
+    height: _tablet ? 64 : 72,
     padding: const EdgeInsets.symmetric(horizontal: 20),
     decoration: BoxDecoration(
       color: DataLabStyle.rowBg.withOpacity(DataLabStyle.rowOpacity),
@@ -189,7 +196,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         Text(
           title,
           style: SDSTextStyle.bold.copyWith(
-            fontSize: 15,
+            fontSize: _tablet ? 14 : 15,
             color: SDSColor.snowliveWhite,
           ),
         ),
@@ -207,7 +214,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               maxLines: 1,
               softWrap: false,
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 13,
+                fontSize: _tablet ? 12 : 13,
                 color: SDSColor.snowliveWhite,
               ),
             ),
@@ -251,22 +258,14 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 미체크 에셋은 밝은 배경용이라 다크 위에서 눌러서 쓴다.
-          Opacity(
-            opacity: checked ? 1 : DataLabStyle.uncheckedOpacity,
-            child: Image.asset(
-              checked ? DataLabStyle.checkOnAsset : DataLabStyle.checkOffAsset,
-              width: 24,
-              height: 24,
-            ),
-          ),
+          DataLabCheck(checked: checked, size: 24),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               text,
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 14,
-                height: 20 / 14,
+                fontSize: _tablet ? 13 : 14,
+                height: 20 / (_tablet ? 13 : 14),
                 color: SDSColor.snowliveWhite,
               ),
             ),

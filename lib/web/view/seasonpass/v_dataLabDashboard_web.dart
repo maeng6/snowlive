@@ -732,7 +732,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 열 구성은 **지금 코드가 보여주던 항목 그대로**다(디자인 열은 최신이 아님).
   /// 날짜는 그룹 머리글로 빠지고, 최고속도는 노이즈가 커서 넣지 않는다.
+  /// **'경로'가 맨 앞**이다 — 가로 스크롤 끝에 두면 버튼을 누를 때마다 표를
+  /// 오른쪽으로 밀어야 한다(사용자 확정). 앞에 두면 고정 영역에 들어가 항상 보인다.
   static const List<String> _colHeads = [
+    '경로',
     '시간',
     '스키장',
     '슬로프',
@@ -745,11 +748,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     '경사점수',
     '속도점수',
     '총점',
-    '경로',
   ];
 
-  /// 슬로프(index 2)는 고정폭이라 flex를 쓰지 않는다(값은 자리 맞춤용).
+  /// 슬로프(index 3)는 고정폭이라 flex를 쓰지 않는다(값은 자리 맞춤용).
   static const List<int> _colFlex = [
+    80,
     55,
     85,
     0,
@@ -762,9 +765,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     65,
     65,
     60,
-    80,
   ];
-  static const int _slopeCol = 2;
+  static const int _slopeCol = 3;
+
+  /// '경로' 열 폭(버튼 + 좌우 여백).
+  static const double _kRouteColW = 97;
+
+  /// 가로 스크롤 때 왼쪽에 고정하는 열 — 경로 · 시간.
+  static const int _stickyCols = 2;
 
   Widget _ridingCard() => Container(
     // 타이틀·버튼 행이 커진 만큼 위 여백도 같이 늘린다.
@@ -827,6 +835,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 폭을 나누므로 스크롤 안에서는 폭을 고정해 줘야 한다(무한 폭이면 터진다).
   static const double _kTableMinW = 1130;
 
+  /// 표가 제 폭([_kTableMinW])보다 좁은 자리에 들어가면 **가로로 스크롤**한다.
+  /// 열이 13개라 타블렛에서는 그대로는 다 안 들어간다.
+  ///
+  /// 열을 왼쪽에 고정하지 않는다 — 고정하면 경계에서 내용이 잘려 표가 둘로
+  /// 나뉘어 보인다(사용자 확정). 대신 `경로 보기`를 **맨 앞 열**에 둬서
+  /// 기본 상태에서 바로 누를 수 있게 했다.
+  /// 행이 `Expanded`로 폭을 나누므로 스크롤 안에서는 폭을 고정해 줘야 한다
+  /// (무한 폭이면 터진다).
   Widget _scrollableTable() => LayoutBuilder(
     builder: (context, c) {
       final full = math.max(c.maxWidth, _kTableMinW);
@@ -844,26 +860,29 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           ],
         );
       }
-      // 좁으면 가로로 스크롤하되 **시간 열은 왼쪽에 고정**한다.
+      // 좁으면 가로로 스크롤하되 **경로·시간 두 열은 왼쪽에 고정**한다.
       // 고정 열을 Stack 위에 올려야 스크롤 내용이 그 뒤로 지나간다.
       return Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: _kTimeColW),
+            padding: EdgeInsets.only(left: _stickyContentW),
             child: ScrollConfiguration(
               // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
               behavior: const _TableScrollBehavior(),
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                // 끝에서 튕기지 않고 딱 멈춘다 — macOS/iOS 기본은 Bouncing이라
+                // 오른쪽 끝을 지나쳤다 되돌아온다.
+                physics: const ClampingScrollPhysics(),
                 child: SizedBox(
-                  width: full - _kTimeColW,
+                  width: full - _stickyContentW,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final g in _byDate) ...[
                         const SizedBox(height: _kDateHeadH),
-                        _tableHeader(skipTime: true),
-                        for (final t in g.value) _tableRow(t, skipTime: true),
+                        _tableHeader(skipSticky: true),
+                        for (final t in g.value) _tableRow(t, skipSticky: true),
                         const SizedBox(height: _kGroupGap),
                       ],
                     ],
@@ -873,14 +892,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             ),
           ),
           SizedBox(
-            width: _kTimeColW,
+            width: _stickyContentW + _kStickyFadeW,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final g in _byDate) ...[
                   _dateHead(g.key, pinned: true),
-                  _timeStripCell(_colHeads[0], header: true),
-                  for (final t in g.value) _timeStripCell(_hm(_when(t))),
+                  _stickyCell(header: true),
+                  for (final t in g.value) _stickyCell(track: t),
                   const ColoredBox(
                     color: DataLabStyle.cardBg,
                     child: SizedBox(height: _kGroupGap, width: double.infinity),
@@ -894,15 +913,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     },
   );
 
-  /// 고정 폭 '시간' 열. 표 왼쪽 여백 + 셀 좌우 여백까지 포함한 값이다.
+  /// 고정 열이 글자를 그리는 폭. 표 왼쪽 여백은 타블렛 10 / PC 20이라
+  /// const가 될 수 없다.
+  double get _stickyContentW => _tableInset.left + _kRouteColW + _kTimeColW;
   static const double _kTimeColW = 78;
 
+  /// 고정 열 오른쪽에 덧대는 페이드 — 스크롤되는 글자가 경계에서 뚝 잘리지
+  /// 않고 흐려지며 뒤로 들어가게 한다.
+  static const double _kStickyFadeW = 16;
+
   /// 날짜 머리글 한 덩어리(글줄 18 + 아래 간격)와 그룹 사이 간격.
-  /// 고정 열과 스크롤 열의 높이가 어긋나면 행이 틀어지므로 둘 다 이 값을 쓴다.
   static const double _kDateHeadH = 45;
   static const double _kGroupGap = 36;
 
-  /// 날짜 머리글. 고정 열 쪽에서는 폭이 78뿐이라 [OverflowBox]로 넘겨 그린다
+  /// 날짜 머리글. 고정 열 쪽은 폭이 좁아 [OverflowBox]로 넘겨 그린다
   /// (스크롤되는 표 위에 겹쳐 그려지므로 가려지지 않는다).
   Widget _dateHead(String key, {bool pinned = false}) {
     final text = Text(
@@ -936,34 +960,78 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// 고정 열의 셀 한 칸 — 뒤로 표가 지나가므로 바탕을 꼭 칠한다.
-  Widget _timeStripCell(String text, {bool header = false}) => Container(
-    height: _rowH,
-    padding: EdgeInsets.only(left: _tableInset.left),
-    decoration: BoxDecoration(
-      color: header ? DataLabStyle.chipBg : DataLabStyle.cardBg,
-      border: header
-          ? null
-          : const Border(bottom: BorderSide(color: DataLabStyle.tableLine)),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: SDSTextStyle.regular.copyWith(
-            fontSize: _cellFont,
-            color: SDSColor.snowliveWhite.withOpacity(
-              header ? DataLabStyle.subText : 0.8,
+  /// 고정 열 한 줄(경로 + 시간) — 뒤로 표가 지나가므로 바탕을 꼭 칠한다.
+  Widget _stickyCell({Map<String, dynamic>? track, bool header = false}) {
+    final bg = header ? DataLabStyle.chipBg : DataLabStyle.cardBg;
+    const line = Border(bottom: BorderSide(color: DataLabStyle.tableLine));
+    return SizedBox(
+      height: _rowH,
+      child: Row(
+        children: [
+          Container(
+            width: _stickyContentW,
+            padding: EdgeInsets.only(left: _tableInset.left),
+            decoration: BoxDecoration(color: bg, border: header ? null : line),
+            child: Row(
+              children: [
+                if (header)
+                  SizedBox(
+                    width: _kRouteColW,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: _routeBtnW,
+                        child: Center(
+                          child: Text(
+                            _colHeads[0],
+                            style: SDSTextStyle.regular.copyWith(
+                              fontSize: _cellFont,
+                              color: SDSColor.snowliveWhite.withOpacity(
+                                DataLabStyle.subText,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  _routeCell(track!),
+                SizedBox(
+                  width: _kTimeColW,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        header ? _colHeads[1] : _hm(_when(track!)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SDSTextStyle.regular.copyWith(
+                          fontSize: _cellFont,
+                          color: SDSColor.snowliveWhite.withOpacity(
+                            header ? DataLabStyle.subText : 0.8,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
+          // 페이드 — 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
+          Container(
+            width: _kStickyFadeW,
+            decoration: BoxDecoration(
+              border: header ? null : line,
+              gradient: LinearGradient(colors: [bg, bg.withOpacity(0)]),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 
   /// PC는 좌 20 / 우 10(버튼이 끝에 붙게). 타블렛은 폭이 빠듯해 좌우 10이다.
   EdgeInsets get _tableInset => _tablet
@@ -981,20 +1049,23 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   double get _cellFont => _tablet ? 15 : 14;
 
   /// [skipTime]이면 0번(시간) 열을 빼고 그린다 — 그 열은 왼쪽에 고정돼 있다.
-  Widget _tableHeader({bool skipTime = false}) => Container(
+  /// [skipSticky]면 고정된 앞 두 열(경로·시간)을 빼고 그린다.
+  Widget _tableHeader({bool skipSticky = false}) => Container(
     height: _rowH,
-    padding: skipTime ? EdgeInsets.only(right: _tableInset.right) : _tableInset,
+    padding: skipSticky
+        ? EdgeInsets.only(right: _tableInset.right)
+        : _tableInset,
     decoration: const BoxDecoration(color: DataLabStyle.chipBg),
     child: Row(
       children: [
-        for (var i = skipTime ? 1 : 0; i < _colHeads.length; i++)
-          if (i == _slopeCol)
-            _fixedCell(_colHeads[i], _slopeColW, header: true)
-          else if (i == _colHeads.length - 1)
-            Expanded(
-              flex: _colFlex[i],
+        for (var i = skipSticky ? _stickyCols : 0; i < _colHeads.length; i++)
+          if (i == 0)
+            // '경로'는 **버튼 폭 안에서** 가운데로 선다. Align 없이 SizedBox만
+            // 겹치면 바깥(열 폭 97)의 꽉 찬 제약이 이겨서 열 가운데로 간다.
+            SizedBox(
+              width: _kRouteColW,
               child: Align(
-                alignment: Alignment.centerRight,
+                alignment: Alignment.centerLeft,
                 child: SizedBox(
                   width: _routeBtnW,
                   child: Center(
@@ -1011,6 +1082,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 ),
               ),
             )
+          else if (i == _slopeCol)
+            _fixedCell(_colHeads[i], _slopeColW, header: true)
           else
             // 모든 항목은 좌측 정렬이다(사용자 확정) — 숫자 열도 오른쪽으로
             // 붙이지 않는다.
@@ -1019,12 +1092,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     ),
   );
 
-  Widget _tableRow(Map<String, dynamic> t, {bool skipTime = false}) {
-    final viewable = t['viewable'] == true;
+  Widget _tableRow(Map<String, dynamic> t, {bool skipSticky = false}) {
     final cov = t['coverage'];
     return Container(
       height: _rowH,
-      padding: skipTime
+      padding: skipSticky
           ? EdgeInsets.only(right: _tableInset.right)
           : _tableInset,
       decoration: const BoxDecoration(
@@ -1032,44 +1104,49 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       ),
       child: Row(
         children: [
-          if (!skipTime) _cell(_hm(_when(t)), _colFlex[0]),
-          _cell('${t['resort_name'] ?? '-'}', _colFlex[1]),
+          if (!skipSticky) ...[
+            _routeCell(t),
+            _cell(_hm(_when(t)), _colFlex[1]),
+          ],
+          _cell('${t['resort_name'] ?? '-'}', _colFlex[2]),
           _fixedCell('${t['slope'] ?? '-'}', _slopeColW),
-          _cell('${t['distance'] ?? 0}', _colFlex[3]),
-          _cell('${t['max_speed'] ?? 0}', _colFlex[4]),
-          _cell('${t['avg_speed'] ?? 0}', _colFlex[5]),
-          _cell('${t['gradient'] ?? 0}%', _colFlex[6]),
-          _cell(cov == null ? '-' : '$cov%', _colFlex[7]),
-          _cell(_numStr(t['score_dist']), _colFlex[8]),
-          _cell(_numStr(t['score_grad']), _colFlex[9]),
-          _cell(_numStr(t['score_speed']), _colFlex[10]),
+          _cell('${t['distance'] ?? 0}', _colFlex[4]),
+          _cell('${t['max_speed'] ?? 0}', _colFlex[5]),
+          _cell('${t['avg_speed'] ?? 0}', _colFlex[6]),
+          _cell('${t['gradient'] ?? 0}%', _colFlex[7]),
+          _cell(cov == null ? '-' : '$cov%', _colFlex[8]),
+          _cell(_numStr(t['score_dist']), _colFlex[9]),
+          _cell(_numStr(t['score_grad']), _colFlex[10]),
+          _cell(_numStr(t['score_speed']), _colFlex[11]),
           _cell(
             '${t['score'] ?? 0}',
-            _colFlex[11],
+            _colFlex[12],
             color: SDSColor.snowliveWhite,
-          ),
-          Expanded(
-            flex: _colFlex[12],
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: viewable
-                  ? _smallChip(
-                      '경로 보기',
-                      () => _openRideDialog(
-                        (t['riding_track_id'] as num).toInt(),
-                        '${t['slope'] ?? ''}',
-                      ),
-                      fontSize: 14,
-                      vertical: 9,
-                      background: DataLabStyle.rowButtonBg,
-                    )
-                  : const SizedBox.shrink(),
-            ),
           ),
         ],
       ),
     );
   }
+
+  /// 경로 열 — 고정폭이라 가로 스크롤 때 왼쪽에 붙어 있는다.
+  Widget _routeCell(Map<String, dynamic> t) => SizedBox(
+    width: _kRouteColW,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: t['viewable'] == true
+          ? _smallChip(
+              '경로 보기',
+              () => _openRideDialog(
+                (t['riding_track_id'] as num).toInt(),
+                '${t['slope'] ?? ''}',
+              ),
+              fontSize: 14,
+              vertical: 9,
+              background: DataLabStyle.rowButtonBg,
+            )
+          : const SizedBox.shrink(),
+    ),
+  );
 
   /// 폭이 내용에 맞춰 정해지는 셀(슬로프 전용).
   Widget _fixedCell(String text, double width, {bool header = false}) =>
@@ -1473,6 +1550,11 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
 /// 손으로 끌 수 없다. 휠 스크롤만으로는 가로 이동이 어려워 마우스를 넣는다.
 class _TableScrollBehavior extends MaterialScrollBehavior {
   const _TableScrollBehavior();
+
+  /// 끝에서 튕기지 않게(= 딱 멈추게) 고정한다.
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const ClampingScrollPhysics();
 
   @override
   Set<PointerDeviceKind> get dragDevices => const {

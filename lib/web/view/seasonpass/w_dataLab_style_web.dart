@@ -87,14 +87,6 @@ class DataLabStyle {
   static const String badgeAsset =
       'assets/imgs/datalab/snowlive_pro_badge.webp';
 
-  /// 동의 체크 — 온보딩 약관과 같은 에셋을 쓴다.
-  /// 미체크 에셋은 밝은 배경용(연회색 원)이라 다크 위에서는 체크된 것처럼
-  /// 보인다 → [uncheckedOpacity]로 눌러서 어두운 회색 원으로 보이게 한다.
-  static const String checkOnAsset = 'assets/imgs/icons/icon_check_filled.png';
-  static const String checkOffAsset =
-      'assets/imgs/icons/icon_check_unfilled.png';
-  static const double uncheckedOpacity = 0.22;
-
   /// 배지 원본(600 캔버스)은 그림 둘레에 여백이 있다. 피그마도 150.15%로
   /// 확대해 중앙을 잘라 쓰므로 같은 비율로 맞춘다.
   static const double badgeZoom = 1.5015;
@@ -183,4 +175,73 @@ class _DataLabHoverState extends State<DataLabHover> {
     onExit: (_) => setState(() => _on = false),
     child: widget.builder(_on),
   );
+}
+
+/// 데이터랩 체크 아이콘 — 피그마 `icon_list`를 그대로 그린다.
+///
+/// 24 기준 좌표: 반지름 12 원 + `M6.5 11.5 L11 16 L18.5 8.5`(stroke 2, 라운드 조인).
+/// 체크/미체크가 **모양은 같고 색만 다르다**(다크 197:59376 · 197:59380,
+/// 흰 배경 목록 195:29928). 기존 PNG는 밝은 배경용 한 벌뿐이라 다크에서는
+/// 켜진 것처럼 보였다 → 색만 갈아끼우도록 직접 그린다.
+class DataLabCheck extends StatelessWidget {
+  final bool checked;
+  final double size;
+
+  /// 어두운 바탕(구매 화면) 위면 true, 흰 바탕(여러 경로 목록)이면 false.
+  final bool onDark;
+
+  const DataLabCheck({
+    super.key,
+    required this.checked,
+    this.size = 24,
+    this.onDark = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: size,
+    child: CustomPaint(
+      painter: _CheckPainter(
+        // 다크 미체크는 목업 그대로 gray700(#444) 원 + gray500(#949494) 체크,
+        // 흰 배경 미체크는 gray200(#DEDEDE) 원 + 흰 체크다.
+        fill: checked
+            ? SDSColor.snowliveBlue
+            : (onDark ? SDSColor.gray700 : SDSColor.gray200),
+        stroke: checked
+            ? SDSColor.snowliveWhite
+            : (onDark ? SDSColor.gray500 : SDSColor.snowliveWhite),
+      ),
+    ),
+  );
+}
+
+class _CheckPainter extends CustomPainter {
+  final Color fill;
+  final Color stroke;
+
+  _CheckPainter({required this.fill, required this.stroke});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 24;
+    final c = Offset(size.width / 2, size.height / 2);
+    canvas.drawCircle(c, 12 * k, Paint()..color = fill);
+    final path = Path()
+      ..moveTo(6.5 * k, 11.5 * k)
+      ..lineTo(11 * k, 16 * k)
+      ..lineTo(18.5 * k, 8.5 * k);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 * k
+        ..strokeJoin = StrokeJoin.round
+        ..color = stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _CheckPainter old) =>
+      old.fill != fill || old.stroke != stroke;
 }

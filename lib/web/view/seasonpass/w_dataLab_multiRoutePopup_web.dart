@@ -1,6 +1,9 @@
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
+import 'dart:math' as math;
+
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
 import 'package:flutter/material.dart';
@@ -30,8 +33,6 @@ const double _kGapCheckTime = 18;
 const double _kColTimeW = 60;
 const double _kGapTimeSlope = 20;
 
-/// 왼쪽 여백에서 줄인 8을 여기로 넘겨 **소요시간 열은 제자리**에 둔다.
-const double _kColSlopeW = 148;
 const double _kGapSlopeDur = 18;
 
 /// 체크 옆 간격에서 줄인 12만큼 넓혀 오른쪽 끝을 그대로 둔다
@@ -43,6 +44,16 @@ const double _kColDurW = 72;
 const double _kGuideCanvasW = 720;
 const double _kBadgeSize = 140;
 const double _kBadgeMaxSize = 240;
+
+/// 타블렛 — 카드 좌우 여백, 제목 블록 높이(캔버스 아래 24 + 글줄 + 16),
+/// 목록이 최소한 보여야 하는 높이.
+const double _kTabletMargin = 48;
+const double _kTabletTitleH = 24 + 22 + 16;
+const double _kTabletListMin = 240;
+
+/// 닫기 버튼(48)이 카드 아래에 설 자리.
+const double _kCloseGap = 20;
+const double _kCloseSize = 48;
 
 /// 목록 글자 — 목업(헤더·행 13 / 날짜 14 / 타이틀 16)보다 한 단계씩 키우되,
 /// 웹이 쓰는 단계(12·13·14·16·18)에 올려 뒤에 깔린 대시보드와 같은 크기로 맞춘다.
@@ -164,13 +175,31 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
 
   // ───────────────────────── 빌드 ─────────────────────────
 
+  /// 타블렛/모바일 — 웹 공통 브레이크포인트(1024).
+  bool get _tablet => !context.isDesktop;
+
+  /// 타블렛 카드(목업 197:64301) — 캔버스가 **정사각**이고 그 아래 목록이 붙는다.
+  /// 창 크기를 따라 늘고 줄되, 목록이 [_kTabletListMin]만큼은 보이게 캔버스를 깎는다.
+  Size _tabletSize(BuildContext context) {
+    final v = MediaQuery.of(context).size;
+    // 모달은 화면 **정중앙**에 선다 → 카드 아래 닫기 자리를 확보하려면
+    // 위아래 **양쪽**에서 그만큼씩 빼야 한다. 한쪽만 빼면 카드가 커져서
+    // 닫기 버튼이 화면 밖으로 밀린다.
+    final availH = v.height - (_kCloseGap + _kCloseSize + 16) * 2;
+    var canvas = (v.width - _kTabletMargin * 2).clamp(300.0, 900.0).toDouble();
+    if (canvas + _kTabletTitleH + _kTabletListMin > availH) {
+      canvas = (availH - _kTabletTitleH - _kTabletListMin)
+          .clamp(260.0, canvas)
+          .toDouble();
+    }
+    return Size(canvas, math.min(availH, canvas + _kTabletTitleH + 640));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final size = DataLabPopupSize.of(
-      context,
-      guide: _kGuideSize,
-      maxWidth: _kMaxW,
-    );
+    final size = _tablet
+        ? _tabletSize(context)
+        : DataLabPopupSize.of(context, guide: _kGuideSize, maxWidth: _kMaxW);
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -181,16 +210,36 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
           child: SizedBox(
             width: size.width,
             height: size.height,
-            child: Row(
-              children: [
-                Expanded(child: _canvas()),
-                SizedBox(width: _kPanelW, child: _panel()),
-              ],
-            ),
+            child: _tablet
+                // 타블렛은 세로로 쌓는다 — 위 정사각 캔버스, 아래 목록.
+                ? Column(
+                    children: [
+                      SizedBox(
+                        height: size.width,
+                        width: double.infinity,
+                        child: _canvas(),
+                      ),
+                      Expanded(child: _panel()),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: _canvas()),
+                      SizedBox(width: _kPanelW, child: _panel()),
+                    ],
+                  ),
           ),
         ),
-        // 닫기 — 모달 **바깥** 우측 상단(목업 48 흰 원 + 검정 X, 카드에서 20).
-        Positioned(right: -68, top: 0, child: _closeButton()),
+        // 닫기 — PC는 모달 바깥 우측 상단, 타블렛은 **카드 아래 중앙**(사용자 확정).
+        if (_tablet)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: -(_kCloseGap + _kCloseSize),
+            child: Center(child: _closeButton()),
+          )
+        else
+          Positioned(right: -68, top: 0, child: _closeButton()),
       ],
     );
   }
@@ -255,9 +304,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   Widget _panel() {
     final groups = _byDate;
     return Padding(
-      padding: const EdgeInsets.only(
-        left: _kListGapL,
-        right: _kListPadR,
+      padding: EdgeInsets.only(
+        left: _tablet ? 20 : _kListGapL,
+        right: _tablet ? 20 : _kListPadR,
         top: 24,
       ),
       child: Column(
@@ -378,7 +427,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
       const SizedBox(width: _kGapCheckTime),
       SizedBox(width: _kColTimeW, child: time),
       const SizedBox(width: _kGapTimeSlope),
-      SizedBox(width: _kColSlopeW, child: slope),
+      // 슬로프는 남는 폭을 먹는다 — 목록 폭이 PC 388 / 타블렛은 창 크기에 따라
+      // 달라서, 고정폭이면 '소요시간'이 오른쪽 끝에 안 붙는다.
+      Expanded(child: slope),
       const SizedBox(width: _kGapSlopeDur),
       SizedBox(width: _kColDurW, child: dur),
       const SizedBox(width: _kInsetR),
@@ -408,11 +459,7 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   Widget _check(bool on, VoidCallback onTap) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
-    child: Image.asset(
-      on ? DataLabStyle.checkOnAsset : DataLabStyle.checkOffAsset,
-      width: _kCheckSize,
-      height: _kCheckSize,
-    ),
+    child: DataLabCheck(checked: on, size: _kCheckSize, onDark: false),
   );
 
   Widget _closeButton() => Material(
