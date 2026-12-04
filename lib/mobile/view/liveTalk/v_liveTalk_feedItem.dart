@@ -13,7 +13,6 @@ import 'package:get/get.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 class LiveTalkFeedItem extends StatelessWidget {
   final FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
@@ -536,7 +535,8 @@ class _LiveTalkVideoPlayer extends StatefulWidget {
   State<_LiveTalkVideoPlayer> createState() => _LiveTalkVideoPlayerState();
 }
 
-class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
+class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer>
+    with AutomaticKeepAliveClientMixin {
   VideoPlayerController? _controller;
   bool _initialized = false;
   bool _loading = false;
@@ -544,10 +544,16 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
 
   // 피드에서 '화면에 보이면' 자동으로 로드·재생한다(음소거·반복). 60% 이상 보이면 재생,
   // 거의 안 보이면(20% 미만) 일시정지해 리스트를 스크롤해도 한 번에 한 영상만 재생된다.
-  // 다운로드 트래픽을 아끼려 한 번 로드한 컨트롤러는 유지(스크롤로 돌아오면 재생 재개).
+  // 🔒 캐싱: 한 번 로드하면 AutomaticKeepAliveClientMixin으로 이 위젯을 리스트에서
+  //    살려둔다 → 스크롤로 벗어났다 돌아와도 컨트롤러가 그대로라 재다운로드·재초기화 없이
+  //    즉시 재생된다. (networkUrl 기반 — ExoPlayer가 캐시 파일 포맷을 못 읽어 영상이
+  //    안 뜨던 file 캐시 방식은 폐기)
   // 탭하면 소리 on/off 토글.
   bool _muted = true;
   bool _disposed = false;
+
+  @override
+  bool get wantKeepAlive => _initialized; // 로드된 영상만 리스트에서 살려둔다
 
   Future<void> _ensureInitAndPlay() async {
     if (_disposed || _failed) return;
@@ -559,17 +565,14 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      // 디스크 캐시: 한 번 받은 영상은 로컬 파일로 저장 → 피드를 내렸다 다시 올려도
-      // 네트워크 재다운로드 없이 로컬 파일에서 즉시 재생(캐시 히트). 첫 1회만 네트워크.
-      final cached =
-          await DefaultCacheManager().getSingleFile(widget.url);
-      if (_disposed || !mounted) return;
-      final controller = VideoPlayerController.file(cached);
+      final controller =
+          VideoPlayerController.networkUrl(Uri.parse(widget.url));
       await controller.initialize();
       controller.setLooping(true);
       controller.setVolume(_muted ? 0 : 1);
       if (_disposed || !mounted) {
         controller.dispose();
+        if (mounted) setState(() => _loading = false);
         return;
       }
       controller.play();
@@ -578,6 +581,7 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
         _initialized = true;
         _loading = false;
       });
+      updateKeepAlive(); // 로드 완료 → 리스트에서 살려두기 시작
     } catch (e) {
       print('LiveTalk video init error: $e');
       if (mounted) setState(() {
@@ -627,6 +631,7 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // AutomaticKeepAliveClientMixin 필수
     if (_failed) {
       return Container(
         color: SDSColor.gray100,
