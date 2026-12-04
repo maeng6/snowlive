@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_capture.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -334,12 +336,27 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
   }
 
   Widget _buildHint() {
-    return Text(
-      '꾹 눌러서 영상을 최대 5초간 촬영해보세요',
-      style: SDSTextStyle.regular.copyWith(
-        color: SDSColor.snowliveWhite.withOpacity(0.85),
-        fontSize: 13,
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '한 번 누르면 사진 촬영',
+          textAlign: TextAlign.center,
+          style: SDSTextStyle.regular.copyWith(
+            color: SDSColor.snowliveWhite.withOpacity(0.85),
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '꾹 눌러서 영상 촬영 (최대 5초)',
+          textAlign: TextAlign.center,
+          style: SDSTextStyle.regular.copyWith(
+            color: SDSColor.snowliveWhite.withOpacity(0.85),
+            fontSize: 13,
+          ),
+        ),
+      ],
     );
   }
 
@@ -365,11 +382,30 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
   }
 
   Widget _buildShutter() {
-    return GestureDetector(
-      onTap: _busy ? null : _takePhoto,
-      onLongPressStart: _busy ? null : (_) => _startVideo(),
-      onLongPressEnd: (_) {
-        if (_recording) _stopVideo();
+    // 기본 GestureDetector의 롱프레스 판정(500ms)은 "꾹 눌렀는데 늦게 시작"의 원인.
+    // 커스텀 LongPressGestureRecognizer로 판정시간을 180ms로 줄이고, 시작 즉시 햅틱 + 녹화.
+    return RawGestureDetector(
+      gestures: {
+        TapGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+          () => TapGestureRecognizer(),
+          (r) => r.onTap = _busy ? null : _takePhoto,
+        ),
+        LongPressGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(
+              duration: const Duration(milliseconds: 180)),
+          (r) {
+            r.onLongPressStart = (_) {
+              if (_busy || _recording) return;
+              HapticFeedback.mediumImpact(); // 꾹 누른 즉시 진동
+              _startVideo(); // 바로 녹화 시작
+            };
+            r.onLongPressEnd = (_) {
+              if (_recording) _stopVideo();
+            };
+          },
+        ),
       },
       child: Container(
         width: 78,
