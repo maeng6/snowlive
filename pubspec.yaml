@@ -51,6 +51,8 @@ dependencies:
   google_fonts: ^6.0.0
   flutter_secure_storage: ^9.0.0
   image_picker: ^1.0.4
+  # 실시간현황 정방형 촬영(커스텀 카메라: 1:1 뷰파인더, 탭=사진/꾹=최대5초 영상).
+  camera: ^0.11.0+2
   # 웹 라이브톡 올리기의 파일 드래그앤드롭에 필요(dragover 기본동작 차단).
   web: ^1.1.1
   permission_handler: ^12.0.1
@@ -67,6 +69,7 @@ dependencies:
   firebase_analytics: ^11.5.2
   table_calendar: ^3.0.9
   geolocator: ^9.0.2
+  sensors_plus: ^6.1.1   # IMU(자이로/가속도) — 고속 숏턴 검출(B안 턴 보강)
   image_cropper: ^9.1.0
   flutter_colorpicker: ^1.0.3
   flutter_background_geolocation: ^4.16.5

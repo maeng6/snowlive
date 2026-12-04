@@ -2,7 +2,7 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_liveTalk.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_liveTalk_feedItem.dart';
-import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_capture.dart';
+import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_camera.dart';
 import 'package:com.snowlive/core/viewmodel/liveTalk/vm_liveTalk.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:flutter/material.dart';
@@ -49,8 +49,8 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
   }
 
   /// 카메라 FAB — 라이브온 상태에서만 촬영 가능.
-  /// [isVideo]=true 면 최대 5초 영상 녹화 모드로 진입(꾹 누르기).
-  void _onCameraTap({bool isVideo = false}) {
+  /// 정방형 커스텀 카메라를 연다(그 안에서 셔터 탭=사진 / 꾹=최대 5초 영상).
+  void _onCameraTap() {
     final isLiveOn = _userViewModel.user.within_boundary == true;
     if (!isLiveOn) {
       if (Get.isSnackbarOpen) Get.closeAllSnackbars();
@@ -64,7 +64,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
       );
       return;
     }
-    Get.to(() => RealtimeCaptureView(isVideo: isVideo));
+    Get.to(() => const RealtimeCameraView());
   }
 
   @override
@@ -194,36 +194,31 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                   return const SizedBox.shrink();
                 }),
 
-                // 카메라 FAB — 탭=사진, 꾹=최대 5초 영상
+                // 카메라 FAB — 정방형 커스텀 카메라 진입(셔터 탭=사진 / 꾹=최대 5초 영상)
                 Positioned(
                   right: 16,
                   bottom: 16,
-                  child: Tooltip(
-                    message: '꾹 눌러서 영상을 최대 5초간 촬영해보세요',
-                    triggerMode: TooltipTriggerMode.longPress,
-                    child: GestureDetector(
-                      onTap: () => _onCameraTap(),
-                      onLongPress: () => _onCameraTap(isVideo: true),
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: SDSColor.snowliveBlue,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.16),
-                              blurRadius: 12,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.photo_camera,
-                            color: SDSColor.snowliveWhite,
-                            size: 26,
+                  child: GestureDetector(
+                    onTap: _onCameraTap,
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: SDSColor.snowliveBlue,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.16),
+                            blurRadius: 12,
+                            offset: const Offset(0, 2),
                           ),
+                        ],
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.photo_camera,
+                          color: SDSColor.snowliveWhite,
+                          size: 26,
                         ),
                       ),
                     ),

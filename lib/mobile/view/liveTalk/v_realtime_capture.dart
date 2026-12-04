@@ -19,7 +19,12 @@ import 'package:video_player/video_player.dart';
 /// 캡션·워터마크는 "위젯 오버레이"로만 표시하고 픽셀/영상에 굽지 않는다.
 class RealtimeCaptureView extends StatefulWidget {
   final bool isVideo;
-  const RealtimeCaptureView({Key? key, this.isVideo = false}) : super(key: key);
+  /// 커스텀 카메라(RealtimeCameraView)에서 이미 촬영해 넘긴 파일.
+  /// 있으면 image_picker로 다시 카메라를 열지 않고 이 파일로 바로 미리보기한다.
+  /// (사진은 여기서 정방형 크롭, 영상은 그대로 사용)
+  final File? prefilledFile;
+  const RealtimeCaptureView({Key? key, this.isVideo = false, this.prefilledFile})
+      : super(key: key);
 
   @override
   State<RealtimeCaptureView> createState() => _RealtimeCaptureViewState();
@@ -54,7 +59,51 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   void initState() {
     super.initState();
     _loadAnonPref();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openCamera());
+    if (widget.prefilledFile != null) {
+      // 커스텀 카메라에서 촬영물을 받은 경우: image_picker를 열지 않고 바로 처리.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _processPrefilled());
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openCamera());
+    }
+  }
+
+  /// 커스텀 카메라에서 넘어온 파일 처리(사진=정방형 크롭, 영상=그대로).
+  Future<void> _processPrefilled() async {
+    setState(() => _processing = true);
+    try {
+      final f = widget.prefilledFile!;
+      _snapshotContext();
+      if (widget.isVideo) {
+        await _videoController?.dispose();
+        final controller = VideoPlayerController.file(f);
+        await controller.initialize();
+        await controller.setLooping(true);
+        await controller.setVolume(0);
+        await controller.play();
+        if (!mounted) {
+          controller.dispose();
+          return;
+        }
+        setState(() {
+          _videoFile = f;
+          _videoController = controller;
+          _processing = false;
+        });
+      } else {
+        final bytes = await f.readAsBytes();
+        final square = await _cropToSquare(bytes);
+        if (!mounted) return;
+        setState(() {
+          _squareFile = square;
+          _processing = false;
+        });
+      }
+    } catch (e) {
+      print('prefilled 처리 실패: $e');
+      if (mounted) {
+        Get.back(result: false); // 카메라로 복귀
+      }
+    }
   }
 
   Future<void> _loadAnonPref() async {
@@ -86,13 +135,12 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         (_resortHomeViewModel.resort_info['fullname'] as String?);
     _resortId = _resortHomeViewModel.currentResortId ??
         _userViewModel.user.instant_resort;
-    if (_resortHomeViewModel.isRidingSlope) {
-      _slopeName = _resortHomeViewModel.currentRidingSlopeName;
-      _slopeId = _resortHomeViewModel.currentRidingSlopeId;
-    } else {
-      _slopeName = null;
-      _slopeId = null;
-    }
+    // 슬로프명 = '현재 좌표가 들어있는 슬로프 폴리곤'(세션 여부와 무관).
+    // 폴리곤 세션머신의 inside 판정(currentRidingSlopeId/Name)을 그대로 쓴다.
+    //  - 슬로프 폴리곤 안: 그 슬로프명 표시
+    //  - 슬로프 밖(스키장 경계 안): null → 캡션은 스키장명만
+    _slopeName = _resortHomeViewModel.currentRidingSlopeName;
+    _slopeId = _resortHomeViewModel.currentRidingSlopeId;
   }
 
   Future<void> _openCamera() async {
@@ -239,9 +287,20 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
 
     if (!mounted) return;
     if (ok) {
-      Get.back(); // 피드는 업로드 메서드 내부에서 새로고침됨
+      // 피드는 업로드 메서드 내부에서 새로고침됨. 커스텀 카메라 경로면 결과(true)를 돌려줘
+      // 카메라 화면도 함께 닫히게 한다.
+      Get.back(result: widget.prefilledFile != null ? true : null);
     } else {
       setState(() => _uploading = false);
+    }
+  }
+
+  /// '다시찍기' — 커스텀 카메라 경로면 카메라로 복귀(result:false), 아니면 image_picker 재오픈.
+  void _retake() {
+    if (widget.prefilledFile != null) {
+      Get.back(result: false);
+    } else {
+      _openCamera();
     }
   }
 
@@ -322,7 +381,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
             children: [
               Expanded(
                 child: GestureDetector(
-                  onTap: _uploading ? null : _openCamera,
+                  onTap: _uploading ? null : _retake,
                   child: Container(
                     height: 52,
                     decoration: BoxDecoration(

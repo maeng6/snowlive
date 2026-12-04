@@ -1,0 +1,331 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:camera/camera.dart';
+import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_capture.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+/// 실시간현황 전용 **정방형 커스텀 카메라**.
+/// - 뷰파인더가 1:1(정방형)로 보인다(OS 카메라의 4:3/16:9 확인화면을 거치지 않음).
+/// - 셔터 **탭 = 사진**, **꾹 누르기 = 최대 5초 영상**.
+/// - 촬영물은 미리보기 화면(RealtimeCaptureView)으로 넘겨 캡션/워터마크 얹고 업로드.
+class RealtimeCameraView extends StatefulWidget {
+  const RealtimeCameraView({Key? key}) : super(key: key);
+
+  @override
+  State<RealtimeCameraView> createState() => _RealtimeCameraViewState();
+}
+
+class _RealtimeCameraViewState extends State<RealtimeCameraView>
+    with WidgetsBindingObserver {
+  CameraController? _controller;
+  bool _initializing = true;
+  bool _initError = false;
+  bool _recording = false;
+  bool _busy = false; // 촬영/정지 처리 중 중복 방지
+  Timer? _autoStopTimer;
+  Timer? _tickTimer;
+  int _elapsedMs = 0;
+  static const int _maxVideoMs = 5000;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initCamera();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autoStopTimer?.cancel();
+    _tickTimer?.cancel();
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized) return;
+    if (state == AppLifecycleState.inactive) {
+      c.dispose();
+    } else if (state == AppLifecycleState.resumed) {
+      _initCamera();
+    }
+  }
+
+  Future<void> _initCamera() async {
+    setState(() {
+      _initializing = true;
+      _initError = false;
+    });
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) throw CameraException('no_camera', '사용 가능한 카메라 없음');
+      final back = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cameras.first,
+      );
+      final controller = CameraController(
+        back,
+        ResolutionPreset.high,
+        enableAudio: true, // 영상 소리 녹음
+        imageFormatGroup: ImageFormatGroup.jpeg,
+      );
+      await controller.initialize();
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
+      setState(() {
+        _controller = controller;
+        _initializing = false;
+      });
+    } catch (e) {
+      print('카메라 초기화 실패: $e');
+      if (!mounted) return;
+      setState(() {
+        _initializing = false;
+        _initError = true;
+      });
+    }
+  }
+
+  Future<void> _takePhoto() async {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized || _busy || _recording) return;
+    setState(() => _busy = true);
+    try {
+      final XFile shot = await c.takePicture();
+      await _openPreview(File(shot.path), isVideo: false);
+    } catch (e) {
+      print('사진 촬영 실패: $e');
+      Get.snackbar('오류', '사진 촬영에 실패했습니다.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _startVideo() async {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized || _busy || _recording) return;
+    try {
+      await c.startVideoRecording();
+      _elapsedMs = 0;
+      setState(() => _recording = true);
+      _tickTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        _elapsedMs += 100;
+        if (mounted) setState(() {});
+      });
+      _autoStopTimer = Timer(const Duration(milliseconds: _maxVideoMs), _stopVideo);
+    } catch (e) {
+      print('영상 녹화 시작 실패: $e');
+      Get.snackbar('오류', '영상 촬영에 실패했습니다.');
+      setState(() => _recording = false);
+    }
+  }
+
+  Future<void> _stopVideo() async {
+    final c = _controller;
+    if (c == null || !_recording || _busy) return;
+    setState(() => _busy = true);
+    _autoStopTimer?.cancel();
+    _tickTimer?.cancel();
+    try {
+      final XFile f = await c.stopVideoRecording();
+      _recording = false;
+      await _openPreview(File(f.path), isVideo: true);
+    } catch (e) {
+      print('영상 녹화 정지 실패: $e');
+      Get.snackbar('오류', '영상 저장에 실패했습니다.');
+    } finally {
+      if (mounted) setState(() {
+        _busy = false;
+        _recording = false;
+      });
+    }
+  }
+
+  /// 촬영물을 미리보기로 넘긴다. 업로드 성공(result==true)이면 카메라도 닫아 피드로 복귀,
+  /// '다시찍기'(result!=true)면 이 카메라 화면이 그대로 남아 즉시 재촬영.
+  Future<void> _openPreview(File file, {required bool isVideo}) async {
+    final result = await Get.to<bool>(
+      () => RealtimeCaptureView(prefilledFile: file, isVideo: isVideo),
+    );
+    if (result == true && mounted) {
+      Get.back(); // 카메라 닫기 → 실시간현황 피드로
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: SDSColor.snowliveBlack,
+      body: SafeArea(
+        child: _initializing
+            ? const Center(
+                child: CircularProgressIndicator(color: SDSColor.snowliveWhite))
+            : (_initError || _controller == null)
+                ? _buildError()
+                : _buildCamera(),
+      ),
+    );
+  }
+
+  Widget _buildError() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('카메라를 열 수 없습니다.\n카메라 권한을 확인해주세요.',
+              textAlign: TextAlign.center,
+              style: SDSTextStyle.regular
+                  .copyWith(color: SDSColor.snowliveWhite, fontSize: 14)),
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: () => Get.back(),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              decoration: BoxDecoration(
+                color: SDSColor.gray800,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Text('닫기',
+                  style: SDSTextStyle.bold
+                      .copyWith(color: SDSColor.snowliveWhite, fontSize: 14)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCamera() {
+    return Column(
+      children: [
+        // 상단 바: 닫기
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.close, color: SDSColor.snowliveWhite),
+                onPressed: _recording ? null : () => Get.back(),
+              ),
+              const Spacer(),
+            ],
+          ),
+        ),
+        const Spacer(),
+        // 정방형 뷰파인더
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: _squareViewfinder(),
+          ),
+        ),
+        const SizedBox(height: 20),
+        // 녹화 중 경과/안내
+        _recording ? _buildRecIndicator() : _buildHint(),
+        const Spacer(),
+        // 셔터(탭=사진 / 꾹=최대 5초 영상)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 28),
+          child: _buildShutter(),
+        ),
+      ],
+    );
+  }
+
+  Widget _squareViewfinder() {
+    final c = _controller!;
+    final preview = c.value.previewSize;
+    return AspectRatio(
+      aspectRatio: 1,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.cover,
+            // previewSize는 가로기준(가로>세로)이라 세로화면에선 가로/세로를 바꿔 넣고
+            // cover로 정방형을 가득 채워(넘치는 부분은 크롭) 1:1 뷰파인더를 만든다.
+            child: SizedBox(
+              width: preview?.height ?? 1,
+              height: preview?.width ?? 1,
+              child: CameraPreview(c),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHint() {
+    return Text(
+      '꾹 눌러서 영상을 최대 5초간 촬영해보세요',
+      style: SDSTextStyle.regular.copyWith(
+        color: SDSColor.snowliveWhite.withOpacity(0.85),
+        fontSize: 13,
+      ),
+    );
+  }
+
+  Widget _buildRecIndicator() {
+    final remain = ((_maxVideoMs - _elapsedMs) / 1000).ceil().clamp(0, 5);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: const BoxDecoration(
+            color: Colors.redAccent,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text('촬영 중… $remain초',
+            style: SDSTextStyle.bold
+                .copyWith(color: SDSColor.snowliveWhite, fontSize: 13)),
+      ],
+    );
+  }
+
+  Widget _buildShutter() {
+    return GestureDetector(
+      onTap: _busy ? null : _takePhoto,
+      onLongPressStart: _busy ? null : (_) => _startVideo(),
+      onLongPressEnd: (_) {
+        if (_recording) _stopVideo();
+      },
+      child: Container(
+        width: 78,
+        height: 78,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.transparent,
+          border: Border.all(
+            color: _recording ? Colors.redAccent : SDSColor.snowliveWhite,
+            width: 4,
+          ),
+        ),
+        child: Center(
+          child: Container(
+            width: _recording ? 34 : 62,
+            height: _recording ? 34 : 62,
+            decoration: BoxDecoration(
+              color: _recording ? Colors.redAccent : SDSColor.snowliveWhite,
+              borderRadius:
+                  BorderRadius.circular(_recording ? 8 : 31),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
