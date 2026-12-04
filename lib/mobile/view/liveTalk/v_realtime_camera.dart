@@ -6,6 +6,7 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_capture.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 /// 실시간현황 전용 **정방형 커스텀 카메라**.
 /// - 뷰파인더가 1:1(정방형)로 보인다(OS 카메라의 4:3/16:9 확인화면을 거치지 않음).
@@ -23,6 +24,7 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
   CameraController? _controller;
   bool _initializing = true;
   bool _initError = false;
+  bool _permDenied = false; // 카메라 권한 거부
   bool _recording = false;
   bool _busy = false; // 촬영/정지 처리 중 중복 방지
   Timer? _autoStopTimer;
@@ -61,8 +63,23 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
     setState(() {
       _initializing = true;
       _initError = false;
+      _permDenied = false;
     });
     try {
+      // 카메라 + 마이크(영상 소리) 런타임 권한을 **명시적으로** 요청한다.
+      // iOS/Android 모두 시스템 권한 팝업이 뜬다. (안드로이드에서 '권한 없음'으로 실패하던 원인:
+      //  camera 플러그인 initialize만으론 런타임 요청이 안 떠서 → 여기서 먼저 요청)
+      final camStatus = await Permission.camera.request();
+      final micStatus = await Permission.microphone.request();
+      if (!camStatus.isGranted) {
+        if (!mounted) return;
+        setState(() {
+          _initializing = false;
+          _permDenied = true;
+        });
+        return;
+      }
+
       final cameras = await availableCameras();
       if (cameras.isEmpty) throw CameraException('no_camera', '사용 가능한 카메라 없음');
       final back = cameras.firstWhere(
@@ -72,7 +89,7 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
       final controller = CameraController(
         back,
         ResolutionPreset.high,
-        enableAudio: true, // 영상 소리 녹음
+        enableAudio: micStatus.isGranted, // 마이크 허용 시 영상 소리 녹음(거부돼도 무음으로 촬영 가능)
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       await controller.initialize();
@@ -168,9 +185,60 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
         child: _initializing
             ? const Center(
                 child: CircularProgressIndicator(color: SDSColor.snowliveWhite))
-            : (_initError || _controller == null)
-                ? _buildError()
-                : _buildCamera(),
+            : _permDenied
+                ? _buildPermDenied()
+                : (_initError || _controller == null)
+                    ? _buildError()
+                    : _buildCamera(),
+      ),
+    );
+  }
+
+  Widget _buildPermDenied() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('카메라 권한이 필요해요.\n설정에서 카메라를 허용해주세요.',
+              textAlign: TextAlign.center,
+              style: SDSTextStyle.regular
+                  .copyWith(color: SDSColor.snowliveWhite, fontSize: 14, height: 1.4)),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: () => Get.back(),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: SDSColor.gray800,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Text('닫기',
+                      style: SDSTextStyle.bold.copyWith(
+                          color: SDSColor.snowliveWhite, fontSize: 14)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: () => openAppSettings(),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: SDSColor.snowliveBlue,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Text('설정 열기',
+                      style: SDSTextStyle.bold.copyWith(
+                          color: SDSColor.snowliveWhite, fontSize: 14)),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
