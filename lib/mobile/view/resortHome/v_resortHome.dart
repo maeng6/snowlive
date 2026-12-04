@@ -2454,7 +2454,8 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                 ),
                                               ),
                                             if(_userViewModel.user.within_boundary == true)
-                                              Padding(
+                                              Flexible(
+                                                child: Padding(
                                                 padding: EdgeInsets.only(top : 24, bottom: 12),
                                                 child: Row(
                                                   children: [
@@ -2474,7 +2475,8 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                       ),
                                                     ),
                                                     (_resortHomeViewModel.resort_info['fullname'] != null)
-                                                        ? Row(
+                                                        ? Expanded(
+                                                      child: Row(
                                                       children: [
                                                         Text('지금 ',
                                                           style: SDSTextStyle.regular.copyWith(
@@ -2482,10 +2484,14 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                               color: SDSColor.gray500
                                                           ),
                                                         ),
-                                                        Text('${_resortHomeViewModel.resort_info['fullname']}',
-                                                          style: SDSTextStyle.regular.copyWith(
-                                                              fontSize: 13,
-                                                              color: SDSColor.snowliveBlue
+                                                        Flexible(
+                                                          child: Text('${_resortHomeViewModel.resort_info['fullname']}',
+                                                            maxLines: 1,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: SDSTextStyle.regular.copyWith(
+                                                                fontSize: 13,
+                                                                color: SDSColor.snowliveBlue
+                                                            ),
                                                           ),
                                                         ),
                                                         Text('에서 라이브온 중이에요',
@@ -2495,6 +2501,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                           ),
                                                         ),
                                                       ],
+                                                    ),
                                                     )
                                                         :Text('라이브 지역을 확인할 수 없어요',
                                                       style: SDSTextStyle.regular.copyWith(
@@ -2505,7 +2512,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
 
                                                   ],
                                                 ),
-                                              ),
+                                              )),
                                           ],
                                         ),
                                       ),
