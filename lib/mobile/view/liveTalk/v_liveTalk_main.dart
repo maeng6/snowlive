@@ -283,7 +283,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
         children: [
           Expanded(
             child: Text(
-              '스키장 현장의 모습을 사진으로 공유해주세요',
+              '스키장 현장의 모습을 사진/영상으로 공유해주세요',
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 13,
                 color: SDSColor.gray500,

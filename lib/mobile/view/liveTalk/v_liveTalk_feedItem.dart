@@ -97,73 +97,75 @@ class LiveTalkFeedItem extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: 20, left: 16, right: 16, bottom: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      // 한 줄: [좌] 스키장 슬로프명(좌측정렬) … [우] 작성자 날짜 시간 ⋯(우측정렬)
+      child: Row(
         children: [
-          // 1) 스키장 · 슬로프
-          Text(
-            place,
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: 16,
-              color: SDSColor.snowliveBlack,
+          // 좌측: 스키장 · 슬로프 (남는 폭 차지, 길면 말줄임)
+          Expanded(
+            child: Text(
+              place,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 15,
+                color: SDSColor.snowliveBlack,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          // 우측: 작성자(프로필+닉네임)
+          GestureDetector(
+            onTap: _navigateToProfile,
+            child: ClipOval(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: (userInfo?.profileImageUrl != null &&
+                        userInfo!.profileImageUrl!.isNotEmpty)
+                    ? ExtendedImage.network(
+                        userInfo.profileImageUrl!,
+                        fit: BoxFit.cover,
+                        cache: true,
+                        cacheWidth: 60,
+                        cacheHeight: 60,
+                        loadStateChanged: (state) =>
+                            state.extendedImageLoadState == LoadState.completed
+                                ? null
+                                : _buildDefaultAvatar(),
+                      )
+                    : _buildDefaultAvatar(),
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          GestureDetector(
+            onTap: _navigateToProfile,
+            child: Text(
+              userInfo?.displayName ?? '익명',
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 12,
+                color: SDSColor.gray600,
+              ),
             ),
           ),
           if (timeStr.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            // 2) 날짜 시간
+            const SizedBox(width: 6),
+            // 날짜 시간
             Text(
               timeStr,
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 13,
-                color: SDSColor.gray500,
+                fontSize: 12,
+                color: SDSColor.gray400,
               ),
             ),
           ],
-          const SizedBox(height: 8),
-          // 3) 작성자 정보(작게) + 더보기
-          Row(
-            children: [
-              GestureDetector(
-                onTap: _navigateToProfile,
-                child: ClipOval(
-                  child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: (userInfo?.profileImageUrl != null &&
-                            userInfo!.profileImageUrl!.isNotEmpty)
-                        ? ExtendedImage.network(
-                            userInfo.profileImageUrl!,
-                            fit: BoxFit.cover,
-                            cache: true,
-                            cacheWidth: 66,
-                            cacheHeight: 66,
-                            loadStateChanged: (state) =>
-                                state.extendedImageLoadState == LoadState.completed
-                                    ? null
-                                    : _buildDefaultAvatar(),
-                          )
-                        : _buildDefaultAvatar(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: _navigateToProfile,
-                child: Text(
-                  userInfo?.displayName ?? '익명',
-                  style: SDSTextStyle.regular.copyWith(
-                    fontSize: 13,
-                    color: SDSColor.gray600,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: onMore,
-                child: const Icon(Icons.more_horiz,
-                    color: SDSColor.gray300, size: 24),
-              ),
-            ],
+          // 더보기 ⋯
+          GestureDetector(
+            onTap: onMore,
+            child: const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.more_horiz, color: SDSColor.gray300, size: 22),
+            ),
           ),
         ],
       ),

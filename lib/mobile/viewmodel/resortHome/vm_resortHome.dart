@@ -524,16 +524,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 라이브 다시 시작 (liveOff → startLiveLocationService)
       await restoreLiveOn(userId);
     } else {
-      // 종료하기 선택 → liveOff 호출(사용자가 직접 종료 → 자동 재점화 억제)
-      CustomFullScreenDialog.showDialog();
+      // 종료하기 선택 → liveOff 호출(사용자가 직접 종료 → 자동 재점화 억제).
+      // ⚠️ CustomFullScreenDialog로 감싸지 않는다. liveOff가 내부에서 isLoading 스피너 +
+      //    라이딩 요약카드(+리뷰 다이얼로그)를 직접 띄우므로, 바깥 스피너로 감싸면
+      //    스피너 '위'에 카드/리뷰가 쌓이고 cancelDialog의 Get.back()이 위쪽만 pop해
+      //    바닥 스피너가 남아 무한회전한다(재시작 복구 후 카드 닫으면 스피너 안 꺼짐 버그).
+      //    다른 호출부(경계이탈 등)와 동일하게 liveOff 내부 로딩에 맡긴다.
       try {
         await liveOff({"user_id": userId}, userId, manualByUser: true);
         await _userViewModel.updateUserModel_api(userId);
         print('✅ [복구] 라이브 종료 완료');
       } catch (e) {
         print('❌ [복구] 라이브 종료 실패: $e');
-      } finally {
-        CustomFullScreenDialog.cancelDialog();
       }
     }
   }
