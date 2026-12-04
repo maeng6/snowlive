@@ -12,6 +12,9 @@ class CustomFullScreenDialog {
   static bool _wantOpen = false;
 
   static void showDialog() {
+    // 중첩 show 방지: 이미 떠 있으면 또 push하지 않는다. (라이브 복구처럼 show/cancel 소유자가
+    // 여러 겹으로 섞이면 스피너가 2개 쌓여 cancel 한 번으로 안 닫히는 '스피너 안 내려감' 발생)
+    if (_wantOpen && (Get.isDialogOpen ?? false)) return;
     _wantOpen = true;
     Get.dialog(
       WillPopScope(
@@ -92,12 +95,16 @@ class CustomFullScreenDialog {
       Get.back();
       return;
     }
-    // 아직 push가 끝나지 않았을 수 있다(showDialog 직후 바로 cancel된 경쟁상태) →
-    // 다음 프레임에 한 번 더 확인해서 닫는다. 그 사이 다시 showDialog가 호출됐으면(_wantOpen) 건드리지 않는다.
+    // 아직 push가 끝나지 않았을 수 있다(showDialog 직후 바로 cancel된 경쟁상태, 또는 라우트
+    // 전환 애니메이션 중). 다음 프레임 + 짧은 지연으로 몇 번 더 확인해 닫는다.
+    // 그 사이 다시 showDialog가 호출됐으면(_wantOpen) 건드리지 않는다.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_wantOpen && (Get.isDialogOpen ?? false)) {
-        Get.back();
-      }
+      if (!_wantOpen && (Get.isDialogOpen ?? false)) Get.back();
     });
+    for (final ms in const [120, 400, 900]) {
+      Future.delayed(Duration(milliseconds: ms), () {
+        if (!_wantOpen && (Get.isDialogOpen ?? false)) Get.back();
+      });
+    }
   }
 }

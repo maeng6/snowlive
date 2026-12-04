@@ -199,6 +199,19 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   double get longitude => _longitude.value;
   double get initialHeightFriend => _initialHeightFriend.value;
   Map get resort_info => _resort_info;
+  // 🏂 실시간현황 사진 캡션용 — 촬영 시점 라이딩 슬로프 컨텍스트
+  int? get currentRidingSlopeId => _polygonRiding?.currentSlopeId;
+  String? get currentRidingSlopeName => _polygonRiding?.currentSlopeName;
+  bool get isRidingSlope => _polygonRiding?.isRiding ?? false;
+  // 🏂 실시간현황 사진 캡션용 — 라이브온 스키장 이름/id (check-wb resort_info)
+  String? get currentResortName {
+    final n = _resort_info['fullname'];
+    return (n is String && n.isNotEmpty) ? n : null;
+  }
+  int? get currentResortId {
+    final id = _resort_info['resort_id'];
+    return id is int ? id : null;
+  }
   Map get weatherInfo => _weatherInfo;
   bool get isSnackbarShown => _isSnackbarShown.value;
   bool get isWeatherInfoExpanded => _isWeatherInfoExpanded.value;
@@ -711,6 +724,32 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     _logFlushTimer = null;
   }
 
+  // 🟦 폴리곤 핫스왑 재조회 동시실행 가드
+  bool _hotswapInFlight = false;
+
+  /// 🟦 폴리곤 버전 상승 시 check-wb 재조회 → 슬로프 지오메트리 핫스왑(세션 유지).
+  Future<void> _hotswapPolygons(int serverVersion) async {
+    if (_hotswapInFlight) return;
+    _hotswapInFlight = true;
+    try {
+      final uid = _currentLiveUserId;
+      if (uid == null) return;
+      final lat = _latitude.value, lon = _longitude.value;
+      final resp = await RankingAPI().check_wb({
+        "user_id": uid,
+        "coordinates": "POINT ($lon $lat)",
+      }).timeout(_apiTimeout);
+      if (resp.success && resp.data is Map) {
+        _polygonRiding?.hotswapFromCheckWb(Map<String, dynamic>.from(resp.data));
+        print('🟦 [HotSwap] 폴리곤 v$serverVersion 반영 완료');
+      }
+    } catch (e) {
+      print('🟦 [HotSwap] 실패: $e');
+    } finally {
+      _hotswapInFlight = false;
+    }
+  }
+
   /// 버퍼에 쌓인 로그를 서버로 일괄 전송
   Future<void> _flushLogBuffer() async {
     if (_logBuffer.isEmpty) return;
@@ -723,6 +762,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final response = await _rankingAPI.createErrorLogBulk(logsToSend);
       if (response.success) {
         print('📤 로그 일괄 전송 완료: ${logsToSend.length}건');
+        // 🟦 폴리곤 버전 상승 감지 → 라이브 세션 유지한 채 슬로프 핫스왑
+        // (어드민 폴리곤 수정이 하루종일 라이브온 기기에도 다음 활주부터 반영)
+        try {
+          final pv = (response.data is Map)
+              ? (response.data['polygon_version'] as num?)?.toInt()
+              : null;
+          final ctl = _polygonRiding;
+          if (pv != null && ctl != null && ctl.polygonVersion > 0 &&
+              pv > ctl.polygonVersion && _currentLiveUserId != null) {
+            _hotswapPolygons(pv);
+          }
+        } catch (_) {}
       } else {
         print('❌ 로그 일괄 전송 실패, 버퍼에 다시 추가');
         _logBuffer.insertAll(0, logsToSend); // 실패 시 다시 버퍼에 추가
@@ -1327,6 +1378,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
                 // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
                 _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
+                _polygonRiding?.feedImu(position.speed >= 0 ? position.speed * 3.6 : 0);
 
                 // 🟢 유료 실시간 위치 공유: **라이딩(하강 세션) 중에만** 5초 주기로 publish.
                 // 세션이 아니면(리프트·대기 등) 전송하지 않아 친구 지도에서 사라진다.
@@ -1724,6 +1776,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
           // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
           _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
+                _polygonRiding?.feedImu(position.speed >= 0 ? position.speed * 3.6 : 0);
 
           // 눈송이 수집(레거시 체크포인트/리스폰/리셋 제거). write_legacy와 무관하게 항상 스캔.
           List<Map<String, dynamic>> passPointInfos = _snowballAreas(position);
@@ -2281,6 +2334,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 🟦 폴리곤 라이딩: 라이브오프 시 남은 세션 정산 → commit-ride 전송
     try {
       _polygonRiding?.flush();
+      _polygonRiding?.stopImu();   // 🎿 자이로 턴 검출 종료(라이브오프)
     } catch (_) {}
 
     try {
@@ -2431,6 +2485,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
+        _polygonRiding?.startImu();   // 🎿 자이로 턴 검출 시작(라이브온)
 
         // 🔍 디버그: resort_info 확인
         final resortFullname = resortInfo['fullname'] ?? '';
@@ -2527,23 +2582,20 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             .uploadOrphanLogs('liveOn_restored', userId: userId);
       } catch (_) {}
 
-      // 1. 이전 세션 정리 (liveOff)
-      // - 서버에 liveOff 요청
-      // - 위치 추적 서비스 정리
-      // - 쿨다운 변수 초기화
-      print('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
-      await liveOff({"user_id": userId}, userId, showSummary: false);
+      // 1~3단계는 GPS 획득/서버 응답 지연으로 멈출 수 있다. 통째로 타임아웃을 걸어
+      // 어떤 경우에도 finally(스피너 닫기)가 실행되게 한다. (복구 중 스피너 안 내려감 방지)
+      await (() async {
+        // 1. 이전 세션 정리 (liveOff): 서버 liveOff + 위치추적 정리 + 쿨다운 초기화
+        print('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
+        await liveOff({"user_id": userId}, userId, showSummary: false);
 
-      // 2. 현재 위치에서 liveOn 시도
-      // startLiveLocationService → startForegroundLocationService 내부에서:
-      // - 현재 GPS 위치 가져오기
-      // - liveOn API 호출 (서버에서 경계 내부 확인 + slope_info_2627 폴리곤 로드)
-      // - 경계 내부면 위치 스트림 시작, 외부면 중단
-      print('🔄 [restoreLiveOn] liveOn 시도');
-      await startLiveLocationService(user_id: userId);
+        // 2. 현재 위치에서 liveOn 시도(GPS → check_wb 경계판정 → 스트림 시작/중단)
+        print('🔄 [restoreLiveOn] liveOn 시도');
+        await startLiveLocationService(user_id: userId);
 
-      // 3. UI 상태 업데이트 (버튼 색상 등)
-      await _userViewModel.updateUserModel_api(userId);
+        // 3. UI 상태 업데이트 (버튼 색상 등)
+        await _userViewModel.updateUserModel_api(userId);
+      })().timeout(const Duration(seconds: 25));
 
       _sendLiveLog(userId: userId, requestType: 'liveOn_restored', lat: _latitude.value, lon: _longitude.value);
       print('✅ [restoreLiveOn] 복구 완료');

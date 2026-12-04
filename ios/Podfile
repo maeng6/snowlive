@@ -53,6 +53,16 @@ post_install do |installer|
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.4'
       config.build_settings['CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES'] = 'YES'
+
+      # permission_handler(iOS): CocoaPods 기본은 '모든 권한 제외'라, 매크로로 켠 권한만
+      # 시스템 팝업이 뜬다(끄면 request가 조용히 denied 반환). 실시간현황 카메라·마이크 +
+      # 위치(위치는 geolocator가 주로 처리하지만 permission_handler 경로도 살려둠)를 활성화.
+      config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
+        '$(inherited)',
+        'PERMISSION_CAMERA=1',
+        'PERMISSION_MICROPHONE=1',
+        'PERMISSION_LOCATION=1',
+      ]
     end
   end
 end
