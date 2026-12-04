@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 자동 라이브온(지오펜스): 재부팅 후 지오펜스 재등록용 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 실시간현황 정방형 촬영(커스텀 카메라: 사진/영상). 영상 소리 녹음에 RECORD_AUDIO 필요 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- 카카오톡/네이버앱 설치 확인(Android 11+ 패키지 가시성) -->
     <queries>

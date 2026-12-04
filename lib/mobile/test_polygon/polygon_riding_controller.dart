@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'slope_geometry.dart';
 import 'polygon_session_machine.dart';
+import 'package:com.snowlive/mobile/service/gyro_turn_detector.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 
@@ -41,14 +42,36 @@ class PolygonRidingController {
   bool get ready => _machine != null;
   int get slopeCount => _machine?.slopes.length ?? 0;
 
+  /// 🟦 폴리곤 핫스왑 — 라이브 세션 유지한 채 슬로프 지오메트리만 교체.
+  /// 라이브 중 polygon_version 상승 감지 시 check-wb 재조회 data로 호출한다.
+  /// (어드민 폴리곤 수정이 하루종일 라이브온인 기기에도 다음 활주부터 반영)
+  void hotswapFromCheckWb(Map<String, dynamic> data) {
+    if (_machine == null) return;
+    final rawSlopes = (data['slope_info_2627'] as List?) ?? const [];
+    final slopes = rawSlopes
+        .map((j) => SlopePoly.fromJson(j as Map<String, dynamic>))
+        .where((s) => s.hasPolygon)
+        .toList();
+    if (slopes.isEmpty) return;
+    _machine!.swapGeometry(slopes);
+    final pv = (data['polygon_version'] as num?)?.toInt();
+    if (pv != null) polygonVersion = pv;
+    onLog?.call('폴리곤 핫스왑: 슬로프 ${slopes.length}개 교체 (v=$polygonVersion)');
+  }
+
   /// check-wb 응답(data)으로 폴리곤 슬로프 + 세션노브 초기화.
   /// data['slope_info_2627'] (GeoJSON) + data['riding_config'] 사용.
+  /// 현재 적용된 폴리곤 버전(서버 polygon_version). 0=미수신. 라이브 중 버전 상승 감지에 사용.
+  int polygonVersion = 0;
+
   void configureFromCheckWb(Map<String, dynamic> data) {
     final rawSlopes = (data['slope_info_2627'] as List?) ?? const [];
     final slopes = rawSlopes
         .map((j) => SlopePoly.fromJson(j as Map<String, dynamic>))
         .where((s) => s.hasPolygon)
         .toList();
+    final pv = (data['polygon_version'] as num?)?.toInt();
+    if (pv != null) polygonVersion = pv;
 
     final cfg = (data['riding_config'] as Map<String, dynamic>?) ?? const {};
     writePolygon = (cfg['write_polygon'] ?? true) == true;
@@ -57,10 +80,13 @@ class PolygonRidingController {
     final band = (cfg['band_meters'] as num?)?.toDouble() ?? 25.0;
     // 재진입 유예(초) — 짧은 이탈로 한 라이딩이 두 세션으로 쪼개지는 중복 방지.
     final reentryGraceSec = (cfg['reentry_grace'] as num?)?.toDouble() ?? 8.0;
+    // 🧪 테스트 리조트(Resort_info.is_test)면 커밋 하강/고도/커버리지 게이트 완화 — 평탄 QA 위치 기록용.
+    final relaxGate = (cfg['relax_ride_gate'] ?? false) == true;
 
     final m = PolygonSessionMachine(slopes,
         exitConfirm: exitTol, bandM: band,
-        reentryGraceMs: (reentryGraceSec * 1000).round());
+        reentryGraceMs: (reentryGraceSec * 1000).round(),
+        relaxGates: relaxGate);
     m.onLog = (msg) {
       onLog?.call(msg);
     };
@@ -94,7 +120,42 @@ class PolygonRidingController {
     return null;
   }
 
+  /// 현재 라이딩 중인 슬로프 이름 (없으면 null) — 실시간현황 사진 캡션용
+  String? get currentSlopeName {
+    final id = currentSlopeId;
+    if (id == null) return null;
+    final slopes = _machine?.slopes;
+    if (slopes == null) return null;
+    for (final s in slopes) {
+      if (s.slopeId == id) return s.name;
+    }
+    return null;
+  }
+
+  /// 현재 좌표가 든 슬로프의 '닉네임'(없으면 null) — 실시간현황 캡션 표기용.
+  String? get currentSlopeNickname {
+    final id = currentSlopeId;
+    if (id == null) return null;
+    final slopes = _machine?.slopes;
+    if (slopes == null) return null;
+    for (final s in slopes) {
+      if (s.slopeId == id) {
+        return (s.nickname.isNotEmpty) ? s.nickname : s.name;
+      }
+    }
+    return null;
+  }
+
   bool get isRiding => (_machine?.activeSummary ?? 'IDLE') != 'IDLE';
+
+  // 🎿 자이로 턴 검출기(B안) — 라이브 동안 50Hz로 수직축 yaw 턴을 집계, 커밋 시 세션창으로 귀속.
+  final GyroTurnDetector imuTurns = GyroTurnDetector();
+  /// 라이브온 시 호출 — 센서 구독 시작 + 누적 초기화.
+  void startImu() { imuTurns.reset(); imuTurns.start(); }
+  /// 라이브오프 시 호출 — 센서 구독 종료.
+  Future<void> stopImu() => imuTurns.stop();
+  /// 위치 업데이트마다 호출 — 활강 여부(세션 활성)+속도(km/h) 전달(활강 중만 집계, 반경 v/ω용).
+  void feedImu(double speedKmh) => imuTurns.setRideState(skiing: isRiding, speedKmh: speedKmh);
 
   /// 세션 종료(라이브오프/리조트 이탈) 시 남은 활성 세션 정산 → 커밋 트리거
   void flush() {
@@ -120,6 +181,14 @@ class PolygonRidingController {
       'track': ev.track.map((p) => [p.lng, p.lat]).toList(),
       if (ev.samples != null) 'samples': ev.samples,
     };
+    // 🎿 자이로 턴(B안) — 판별은 서버에서. 앱은 이 세션 시간창의 '턴 피크 이벤트'(ts/반경/부호)만
+    // 보낸다. 서버는 GPS 기본검출에, GPS점 간격이 큰 '블라인드 구간'에만 이 이벤트를 융합한다.
+    try {
+      final turnEvents = imuTurns.eventsPayload(from: ev.startedAt, to: ev.at);
+      if (turnEvents.isNotEmpty) {
+        session['imu_turn_events'] = turnEvents;
+      }
+    } catch (_) {}
     // 이 계정에 로그인된 현재 기기 식별자. 서버는 이 값이 계정에 등록된
     // device_id와 다르면 커밋을 거부한다(한 계정 2기기 동시 라이딩 중복기록 방지).
     String? deviceId;

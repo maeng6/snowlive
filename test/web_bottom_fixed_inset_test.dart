@@ -14,7 +14,7 @@ import 'package:get/get.dart';
 /// 오픈채팅 VM은 onInit에서 Firestore를 구독한다 → 구독만 없앤 대역.
 class _NoFirestoreOpenChat extends OpenChatViewModelWeb {
   @override
-  void start() {}
+  Future<void> start() async {}
 }
 
 void main() {

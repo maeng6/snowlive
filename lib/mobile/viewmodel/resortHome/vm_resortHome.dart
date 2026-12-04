@@ -93,6 +93,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   static const int _outOfBoundaryThreshold = 3; // 3회 연속 경계 외부일 때만 종료
   DateTime? _lastOutOfBoundaryTime;
   bool _isLiveOffInProgress = false; // 🛡️ 경계 외부 확정 후 liveOff 진행 중 플래그 (race condition 방지)
+  bool _isRestoringLiveOn = false;   // 🛡️ 복구(restoreLiveOn) 진행 중 플래그 — 중복 복구 레이스 방지
 
   // 백그라운드 서비스 재시작을 위한 변수
   int _locationErrorCount = 0;
@@ -199,6 +200,28 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   double get longitude => _longitude.value;
   double get initialHeightFriend => _initialHeightFriend.value;
   Map get resort_info => _resort_info;
+  // 🏂 실시간현황 사진 캡션용 — 촬영 시점 라이딩 슬로프 컨텍스트
+  int? get currentRidingSlopeId => _polygonRiding?.currentSlopeId;
+  String? get currentRidingSlopeName => _polygonRiding?.currentSlopeName;
+  // 🏂 실시간현황 캡션 표기용 — 현재 좌표가 든 슬로프의 닉네임
+  String? get currentRidingSlopeNickname => _polygonRiding?.currentSlopeNickname;
+  bool get isRidingSlope => _polygonRiding?.isRiding ?? false;
+  // 🏂 실시간현황 사진 캡션용 — 라이브온 스키장 이름/id (check-wb resort_info)
+  String? get currentResortName {
+    final n = _resort_info['fullname'];
+    return (n is String && n.isNotEmpty) ? n : null;
+  }
+  // 🏂 실시간현황 캡션 표기용 — 라이브온 스키장 닉네임(없으면 fullname)
+  String? get currentResortNickname {
+    final nn = _resort_info['nickname'];
+    if (nn is String && nn.isNotEmpty) return nn;
+    final fn = _resort_info['fullname'];
+    return (fn is String && fn.isNotEmpty) ? fn : null;
+  }
+  int? get currentResortId {
+    final id = _resort_info['resort_id'];
+    return id is int ? id : null;
+  }
   Map get weatherInfo => _weatherInfo;
   bool get isSnackbarShown => _isSnackbarShown.value;
   bool get isWeatherInfoExpanded => _isWeatherInfoExpanded.value;
@@ -416,6 +439,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final userId = _userViewModel.user.user_id;
       if (userId == null) return;
 
+      // 🛡️ 이미 복구가 돌고 있으면 또 시작하지 않는다(중복 복구 레이스 방지).
+      if (_isRestoringLiveOn) {
+        print('⏭️ [복구 체크] 복구 진행 중 → 건너뜀');
+        return;
+      }
+
       // 서버 상태: within_boundary가 true면 liveOn 상태
       final isServerLiveOn = _userViewModel.user.within_boundary == true;
 
@@ -424,95 +453,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       print('🔍 [복구 체크] 서버 liveOn: $isServerLiveOn, 앱 추적 중: $isAppTracking');
 
-      // 서버는 liveOn인데 앱은 추적 안 하는 경우 → 비정상 종료됨
+      // 서버는 liveOn인데 앱은 추적 안 하는 경우 → 비정상 종료됨.
+      // 확인 다이얼로그/라이딩 요약카드 없이 '조용히' 라이브온만 재시작한다.
+      // (복구 중 다이얼로그·카드가 스피너 위에 쌓여 cancelDialog가 바닥 스피너를
+      //  못 닫고 무한회전하던 문제 제거. restoreLiveOn은 liveOff showSummary:false라
+      //  카드가 안 뜨고, 로딩 스피너만 깔끔히 열고 닫는다.)
       if (isServerLiveOn && !isAppTracking) {
-        print('⚠️ [복구 체크] 비정상 종료 감지! 복구 다이얼로그 표시');
-        await _showRecoveryDialog(userId);
+        print('⚠️ [복구 체크] 비정상 종료 감지! 라이브온 자동 재시작(조용히)');
+        await restoreLiveOn(userId);
       }
     } catch (e) {
       print('❌ [복구 체크] 오류: $e');
-    }
-  }
-
-  /// 라이브 복구 다이얼로그 표시
-  Future<void> _showRecoveryDialog(int userId) async {
-    // 약간의 딜레이 (UI가 완전히 로드된 후 표시)
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    final result = await Get.dialog<bool>(
-      AlertDialog(
-        backgroundColor: SDSColor.snowliveWhite,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding: const EdgeInsets.only(bottom: 0, left: 28, right: 28, top: 30),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '라이브가 중단되었습니다',
-              style: SDSTextStyle.bold.copyWith(fontSize: 18, color: SDSColor.gray900),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '앱이 백그라운드에서 종료되어\n라이브 추적이 중단되었습니다.\n다시 시작하시겠습니까?',
-              style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray600),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => Get.back(result: false),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: Text(
-                      '종료하기',
-                      style: SDSTextStyle.regular.copyWith(fontSize: 16, color: SDSColor.gray500),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Get.back(result: true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SDSColor.snowliveBlue,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: Text(
-                      '다시 시작',
-                      style: SDSTextStyle.bold.copyWith(fontSize: 16, color: SDSColor.snowliveWhite),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-      barrierDismissible: false,
-    );
-
-    if (result == true) {
-      // 라이브 다시 시작 (liveOff → startLiveLocationService)
-      await restoreLiveOn(userId);
-    } else {
-      // 종료하기 선택 → liveOff 호출(사용자가 직접 종료 → 자동 재점화 억제)
-      CustomFullScreenDialog.showDialog();
-      try {
-        await liveOff({"user_id": userId}, userId, manualByUser: true);
-        await _userViewModel.updateUserModel_api(userId);
-        print('✅ [복구] 라이브 종료 완료');
-      } catch (e) {
-        print('❌ [복구] 라이브 종료 실패: $e');
-      } finally {
-        CustomFullScreenDialog.cancelDialog();
-      }
     }
   }
 
@@ -711,6 +662,32 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     _logFlushTimer = null;
   }
 
+  // 🟦 폴리곤 핫스왑 재조회 동시실행 가드
+  bool _hotswapInFlight = false;
+
+  /// 🟦 폴리곤 버전 상승 시 check-wb 재조회 → 슬로프 지오메트리 핫스왑(세션 유지).
+  Future<void> _hotswapPolygons(int serverVersion) async {
+    if (_hotswapInFlight) return;
+    _hotswapInFlight = true;
+    try {
+      final uid = _currentLiveUserId;
+      if (uid == null) return;
+      final lat = _latitude.value, lon = _longitude.value;
+      final resp = await RankingAPI().check_wb({
+        "user_id": uid,
+        "coordinates": "POINT ($lon $lat)",
+      }).timeout(_apiTimeout);
+      if (resp.success && resp.data is Map) {
+        _polygonRiding?.hotswapFromCheckWb(Map<String, dynamic>.from(resp.data));
+        print('🟦 [HotSwap] 폴리곤 v$serverVersion 반영 완료');
+      }
+    } catch (e) {
+      print('🟦 [HotSwap] 실패: $e');
+    } finally {
+      _hotswapInFlight = false;
+    }
+  }
+
   /// 버퍼에 쌓인 로그를 서버로 일괄 전송
   Future<void> _flushLogBuffer() async {
     if (_logBuffer.isEmpty) return;
@@ -723,6 +700,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final response = await _rankingAPI.createErrorLogBulk(logsToSend);
       if (response.success) {
         print('📤 로그 일괄 전송 완료: ${logsToSend.length}건');
+        // 🟦 폴리곤 버전 상승 감지 → 라이브 세션 유지한 채 슬로프 핫스왑
+        // (어드민 폴리곤 수정이 하루종일 라이브온 기기에도 다음 활주부터 반영)
+        try {
+          final pv = (response.data is Map)
+              ? (response.data['polygon_version'] as num?)?.toInt()
+              : null;
+          final ctl = _polygonRiding;
+          if (pv != null && ctl != null && ctl.polygonVersion > 0 &&
+              pv > ctl.polygonVersion && _currentLiveUserId != null) {
+            _hotswapPolygons(pv);
+          }
+        } catch (_) {}
       } else {
         print('❌ 로그 일괄 전송 실패, 버퍼에 다시 추가');
         _logBuffer.insertAll(0, logsToSend); // 실패 시 다시 버퍼에 추가
@@ -1327,6 +1316,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
                 // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
                 _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
+                _polygonRiding?.feedImu(position.speed >= 0 ? position.speed * 3.6 : 0);
 
                 // 🟢 유료 실시간 위치 공유: **라이딩(하강 세션) 중에만** 5초 주기로 publish.
                 // 세션이 아니면(리프트·대기 등) 전송하지 않아 친구 지도에서 사라진다.
@@ -1724,6 +1714,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
           // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
           _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
+                _polygonRiding?.feedImu(position.speed >= 0 ? position.speed * 3.6 : 0);
 
           // 눈송이 수집(레거시 체크포인트/리스폰/리셋 제거). write_legacy와 무관하게 항상 스캔.
           List<Map<String, dynamic>> passPointInfos = _snowballAreas(position);
@@ -2281,6 +2272,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 🟦 폴리곤 라이딩: 라이브오프 시 남은 세션 정산 → commit-ride 전송
     try {
       _polygonRiding?.flush();
+      _polygonRiding?.stopImu();   // 🎿 자이로 턴 검출 종료(라이브오프)
     } catch (_) {}
 
     try {
@@ -2431,6 +2423,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
+        _polygonRiding?.startImu();   // 🎿 자이로 턴 검출 시작(라이브온)
 
         // 🔍 디버그: resort_info 확인
         final resortFullname = resortInfo['fullname'] ?? '';
@@ -2515,6 +2508,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   /// 앱 재시작 시 liveOn 복구 (비정상 종료 후 재시작 대응)
   /// 이전 세션 정리(liveOff) 후 현재 위치에서 liveOn 재시도
   Future<void> restoreLiveOn(int userId) async {
+    // 🛡️ 중복 복구 차단 — onInit·앱 복귀·지오펜스 등에서 복구 체크가 연달아 떠
+    // restoreLiveOn이 겹쳐 돌면, 두 번째 liveOff가 첫 번째의 '성공한 liveOn'을 다시 꺼버리고
+    // 두 번째 liveOn은 서버 순간오류(HTML 응답 등)로 실패해 결국 라이브오프로 끝난다.
+    // 하나만 끝까지 돌도록 가드한다.
+    if (_isRestoringLiveOn) {
+      print('⏭️ [restoreLiveOn] 이미 복구 진행 중 → 중복 호출 무시');
+      return;
+    }
+    _isRestoringLiveOn = true;
     CustomFullScreenDialog.showDialog();
     try {
       print('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
@@ -2527,23 +2529,20 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             .uploadOrphanLogs('liveOn_restored', userId: userId);
       } catch (_) {}
 
-      // 1. 이전 세션 정리 (liveOff)
-      // - 서버에 liveOff 요청
-      // - 위치 추적 서비스 정리
-      // - 쿨다운 변수 초기화
-      print('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
-      await liveOff({"user_id": userId}, userId, showSummary: false);
+      // 1~3단계는 GPS 획득/서버 응답 지연으로 멈출 수 있다. 통째로 타임아웃을 걸어
+      // 어떤 경우에도 finally(스피너 닫기)가 실행되게 한다. (복구 중 스피너 안 내려감 방지)
+      await (() async {
+        // 1. 이전 세션 정리 (liveOff): 서버 liveOff + 위치추적 정리 + 쿨다운 초기화
+        print('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
+        await liveOff({"user_id": userId}, userId, showSummary: false);
 
-      // 2. 현재 위치에서 liveOn 시도
-      // startLiveLocationService → startForegroundLocationService 내부에서:
-      // - 현재 GPS 위치 가져오기
-      // - liveOn API 호출 (서버에서 경계 내부 확인 + slope_info_2627 폴리곤 로드)
-      // - 경계 내부면 위치 스트림 시작, 외부면 중단
-      print('🔄 [restoreLiveOn] liveOn 시도');
-      await startLiveLocationService(user_id: userId);
+        // 2. 현재 위치에서 liveOn 시도(GPS → check_wb 경계판정 → 스트림 시작/중단)
+        print('🔄 [restoreLiveOn] liveOn 시도');
+        await startLiveLocationService(user_id: userId);
 
-      // 3. UI 상태 업데이트 (버튼 색상 등)
-      await _userViewModel.updateUserModel_api(userId);
+        // 3. UI 상태 업데이트 (버튼 색상 등)
+        await _userViewModel.updateUserModel_api(userId);
+      })().timeout(const Duration(seconds: 25));
 
       _sendLiveLog(userId: userId, requestType: 'liveOn_restored', lat: _latitude.value, lon: _longitude.value);
       print('✅ [restoreLiveOn] 복구 완료');
@@ -2551,6 +2550,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       print('❌ [restoreLiveOn] 복구 중 오류: $e');
       _sendLiveLog(userId: userId, requestType: 'liveOn_restore_error', error: e.toString());
     } finally {
+      _isRestoringLiveOn = false;
       CustomFullScreenDialog.cancelDialog();
     }
   }

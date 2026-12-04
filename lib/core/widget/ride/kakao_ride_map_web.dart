@@ -1,16 +1,32 @@
-import 'dart:html' as html;
-import 'dart:js_util' as js_util;
+import 'dart:js_interop';
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/material.dart';
+import 'package:web/web.dart' as web;
 import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
+
+// index.html에 정의된 전역 JS 함수. (Dart 3.10에서 dart:js_util 제거 → js_interop 전환)
+@JS('snowliveRideMap')
+external void _snowliveRideMap(web.HTMLElement el, JSAny coords, bool animate);
+
+@JS('snowliveRideMapMulti')
+external void _snowliveRideMapMulti(web.HTMLElement el, JSAny data);
 
 /// 누적 궤적 색상 팔레트(RideMultiTrackPainter와 동일 계열).
 const List<String> _kMultiPalette = [
   '#3D83ED', '#F59E0B', '#10B981', '#EC4899',
   '#A855F7', '#14B8A6', '#EF4444', '#84CC16',
 ];
+
+web.HTMLDivElement _makeDiv({String? background}) {
+  final div = web.document.createElement('div') as web.HTMLDivElement;
+  div.style
+    ..setProperty('width', '100%')
+    ..setProperty('height', '100%');
+  if (background != null) div.style.setProperty('background', background);
+  return div;
+}
 
 /// 카카오 지도 위에 궤적을 그린다(폴리곤 라인 없음). [animate]면 마커가 궤적을 재생.
 /// index.html 의 window.snowliveRideMap(div, [[lat,lng]...], animate) 를 호출.
@@ -35,7 +51,7 @@ int _seq = 0;
 
 class _KakaoRideMapViewState extends State<KakaoRideMapView> {
   late final String _viewType;
-  html.DivElement? _div;
+  web.HTMLDivElement? _div;
 
   @override
   void initState() {
@@ -43,9 +59,7 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
     _viewType = 'snow-ridemap-view-${_seq++}';
     // ignore: undefined_prefixed_name
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int _) {
-      final div = html.DivElement()
-        ..style.width = '100%'
-        ..style.height = '100%';
+      final div = _makeDiv();
       _div = div;
       // DOM 부착 후 지도 초기화(JS 쪽에서 크기 준비까지 추가로 폴링).
       Future.delayed(const Duration(milliseconds: 60), _draw);
@@ -64,8 +78,8 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
     final cut = keep < t.length ? t.sublist(0, keep) : t;
     final latlng = cut.map((p) => [p[1], p[0]]).toList(); // [[lat,lng],...]
     try {
-      js_util.callMethod(html.window, 'snowliveRideMap',
-          [el, js_util.jsify(latlng), widget.animate]);
+      final js = latlng.jsify();
+      if (js != null) _snowliveRideMap(el, js, widget.animate);
     } catch (_) {}
   }
 
@@ -96,7 +110,7 @@ class KakaoMultiTrackMapView extends StatefulWidget {
 
 class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
   late final String _viewType;
-  html.DivElement? _div;
+  web.HTMLDivElement? _div;
 
   @override
   void initState() {
@@ -104,10 +118,7 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
     _viewType = 'snow-multimap-view-${_seq++}';
     // ignore: undefined_prefixed_name
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int _) {
-      final div = html.DivElement()
-        ..style.width = '100%'
-        ..style.height = '100%'
-        ..style.background = '#ffffff';
+      final div = _makeDiv(background: '#ffffff');
       _div = div;
       Future.delayed(const Duration(milliseconds: 60), _draw);
       return div;
@@ -151,8 +162,8 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
       }
     }
     try {
-      js_util.callMethod(html.window, 'snowliveRideMapMulti',
-          [el, js_util.jsify({'lines': lines, 'slopes': slopes})]);
+      final js = {'lines': lines, 'slopes': slopes}.jsify();
+      if (js != null) _snowliveRideMapMulti(el, js);
     } catch (_) {}
   }
 

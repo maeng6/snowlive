@@ -112,12 +112,16 @@ class PolygonSessionMachine {
   final double entryGainRatio;
   // 앵커보다 이 비율 이상 '뒤로' 가면(리프트 상행·역행) 그 지점으로 재앵커 → 리프트 배제 유지.
   final double entryRetreatRatio;
+  // 🧪 테스트 리조트 완화 — true면 커밋 게이트(순하강/고도하강/커버리지하한)를 면제한다.
+  // 평탄한 QA 위치(예: 삼송)에서도 짧은 세션이 커밋되게. 서버가 check-wb riding_config의
+  // relax_ride_gate(=Resort_info.is_test)로 내려준다. 실데이터는 서버에서 is_test 격리.
+  final bool relaxGates;
 
   PolygonSessionMachine(this.slopes,
       {this.entryConfirm = 2, this.exitConfirm = 2, this.bandM = 25, this.noiseFloorM = 5,
       this.minDescentM = 15, this.minDescentRatio = 0.05, this.reentryGraceMs = 8000,
       this.altRiseTolM = 1.0, this.minNetDescentM = 3.0, this.skiSpeedKmh = 15.0,
-      this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03});
+      this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03, this.relaxGates = false});
 
   final Map<int, _Cand> _active = {};
   final Map<int, int> _entryStreak = {};
@@ -278,6 +282,15 @@ class PolygonSessionMachine {
     if (_cluster.isNotEmpty) _finalizeGroup();
   }
 
+  /// 🟦 폴리곤 핫스왑 — 라이브 세션을 끊지 않고 슬로프 지오메트리만 교체한다.
+  /// (어드민이 폴리곤 수정 → polygon_version 상승 시 호출) 새 진입 판정부터 새 폴리곤을
+  /// 쓴다. 진행 중 active 세션은 자기 폴리곤(_Cand.s, final)으로 마무리 — 활주가 짧아
+  /// 다음 세션부터 즉시 새 경계 반영. 리스트 참조는 유지하고 내용만 교체.
+  void swapGeometry(List<SlopePoly> ns) {
+    if (ns.isEmpty) return;
+    slopes..clear()..addAll(ns);
+  }
+
   void _end(_Cand c, DateTime t, String reason) {
     c.active = false;
     // 밴드초과(연속후퇴)로 끝나면 하강 뒤에 '리프트로 되올라간 꼬리'가 track에 붙어 있다.
@@ -373,12 +386,15 @@ class PolygonSessionMachine {
   void _finalizeGroup() {
     // 커버리지 하한 + 순 하강량 하한(리프트/역행/횡단처럼 하강 없는 세션 배제).
     // 상대(축길이×비율)와 절대 중 큰 값 — 긴 슬로프에선 축곡률로 횡단이 수십m 진행률을 만들어서.
+    // 🧪 테스트 리조트(relaxGates)는 순하강/고도하강/커버리지하한 게이트를 면제 —
+    // 평탄한 QA 위치에서도 짧은 세션이 커밋되게 한다(지터 가드만 유지).
     final cands = _cluster
         .where((c) =>
-            c.coverageM >= noiseFloorM &&
-            !_isJitter(c) &&  // GPS 지터(제자리 튐)로 생긴 가짜 세션 제외
-            _netDescent(c) >= math.max(minDescentM, minDescentRatio * c.s.axisLen) &&
-            _altDescends(c))
+            relaxGates ||
+            (c.coverageM >= noiseFloorM &&
+                !_isJitter(c) &&  // GPS 지터(제자리 튐)로 생긴 가짜 세션 제외
+                _netDescent(c) >= math.max(minDescentM, minDescentRatio * c.s.axisLen) &&
+                _altDescends(c)))
         .toList();
     final Map<int, _Cand> best = {};
     for (final c in cands) {

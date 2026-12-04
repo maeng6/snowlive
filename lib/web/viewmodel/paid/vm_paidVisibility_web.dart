@@ -15,6 +15,7 @@ class PaidVisibilityControllerWeb extends GetxController {
   // 웹 GNB 메뉴 온오프 맵 {route_prefix: bool}. 키 없으면 노출(true).
   final RxMap<String, bool> menus = <String, bool>{}.obs;
   final RxBool todayRanking = true.obs; // 웹 홈 '오늘의 랭킹' 섹션
+  final RxBool phoenixAwards = false.obs; // 웹 GNB '시즌어워즈' 진입점(어드민 전체공개 or 테스트대상)
   /// 서버에서 노출 설정을 **한 번이라도 받아왔는지**. 로드 전엔 메뉴를 숨겨
   /// '꺼진 메뉴가 잠깐 보였다 사라지는' 깜빡임(FOUC)을 막는다. 성공·실패 무관하게
   /// 첫 조회가 끝나면 true로 두고(실패 시 빈 맵이라 기존처럼 기본 노출로 복귀).
@@ -54,6 +55,7 @@ class PaidVisibilityControllerWeb extends GetxController {
         if (res.data['today_ranking'] != null) {
           todayRanking.value = res.data['today_ranking'] == true;
         }
+        phoenixAwards.value = res.data['phoenixpark_awards'] == true;
       }
     } catch (_) {
       // 조회 실패 시 유료는 숨김(보수적), 랭킹은 기본 노출 유지.
@@ -80,6 +82,14 @@ class PaidVisibilityControllerWeb extends GetxController {
     if (c == null) return true; // 미등록 환경(테스트 등)
     if (!c.ready.value) return false; // 설정 로드 전엔 숨김
     return c.menus[routePrefix] ?? true;
+  }
+
+  /// 웹 GNB '시즌어워즈' 진입점 노출 여부. 로드 전엔 숨김(FOUC 방지), 로드 후 서버 판정값.
+  static bool get phoenixAwardsVisible {
+    final c = _c;
+    if (c == null) return false;
+    if (!c.ready.value) return false;
+    return c.phoenixAwards.value;
   }
 
   /// 웹 홈 '오늘의 랭킹' 섹션 노출 여부. 로드 전엔 숨김, 로드 후 기본 노출(true).

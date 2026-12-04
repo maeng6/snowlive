@@ -76,6 +76,17 @@ class AutoLiveOnService extends GetxService {
   final List<_ResortGeofence> _resorts = <_ResortGeofence>[];
   bool _handlerBound = false;
 
+  // 콜드스타트 대응: 완전종료 상태에서 알림 탭으로 앱이 켜지면 네이티브가 rid를 보관하고
+  // Dart가 소비한다. 그런데 그 순간엔 스플래시/로그인 중이라 홈(ResortHomeViewModel)이 아직
+  // 없어 라이브온을 바로 못 건다. 그래서 rid를 여기 보관했다가 '앱 준비 완료'가 될 때까지
+  // 기다렸다 라이브온한다(기다리지 않고 버리던 게 자동 라이브온 미작동의 원인).
+  int _pendingArrivalRid = 0;
+  bool _armingPending = false;
+
+  /// 자동 라이브온을 걸 수 있는 준비 상태(로그인 + 홈 뷰모델 등록).
+  bool get _appReadyForLiveOn =>
+      _myUserId > 0 && Get.isRegistered<ResortHomeViewModel>();
+
   int get _myUserId {
     try {
       final v = Get.find<UserViewModel>().user.user_id;
@@ -106,7 +117,7 @@ class AutoLiveOnService extends GetxService {
       if (call.method == 'arrivalTap') {
         final a = call.arguments;
         final rid = (a is Map) ? (a['rid'] as num?)?.toInt() : null;
-        if (rid != null) await onArrivalTapped(rid);
+        if (rid != null) _queueArrival(rid);
       }
       return null;
     });
@@ -115,8 +126,42 @@ class AutoLiveOnService extends GetxService {
   Future<void> _consumePendingArrival() async {
     try {
       final rid = await _channel.invokeMethod<int>('consumePendingArrival');
-      if (rid != null && rid > 0) await onArrivalTapped(rid);
+      if (rid != null && rid > 0) _queueArrival(rid);
     } catch (_) {}
+  }
+
+  /// 도착 rid를 접수해 '앱 준비 완료'까지 기다렸다 라이브온한다.
+  /// 완전종료→알림 탭 콜드스타트에선 접수 시점에 홈/로그인이 아직 없으므로 즉시 실행하면
+  /// 유실된다 → 보관 후 준비될 때까지 폴링.
+  void _queueArrival(int rid) {
+    if (rid <= 0) return;
+    _pendingArrivalRid = rid;
+    _tryFlushPendingArrival();
+  }
+
+  Future<void> _tryFlushPendingArrival() async {
+    if (_armingPending) return;
+    if (_pendingArrivalRid <= 0) return;
+    _armingPending = true;
+    try {
+      // 콜드스타트: 스플래시→로그인→홈 빌드가 끝날 때까지 최대 ~90초 대기.
+      const maxTries = 90;
+      for (int i = 0; i < maxTries; i++) {
+        if (_appReadyForLiveOn) break;
+        await Future.delayed(const Duration(seconds: 1));
+      }
+      if (_appReadyForLiveOn && _pendingArrivalRid > 0) {
+        final rid = _pendingArrivalRid;
+        _pendingArrivalRid = 0;
+        await onArrivalTapped(rid);
+      } else {
+        await FieldLog.w('ui', 'arrival_tap',
+            '콜드스타트 준비 대기 타임아웃(rid=$_pendingArrivalRid) → 다음 resume에서 재시도');
+      }
+      // 준비 안 돼 타임아웃이면 _pendingArrivalRid를 유지 → logArmedStateOnResume에서 재시도.
+    } finally {
+      _armingPending = false;
+    }
   }
 
   Future<void> _loadLocal() async {
@@ -275,6 +320,8 @@ class AutoLiveOnService extends GetxService {
       // 백업: 도착알림 탭이 arrivalTap 채널로 즉시 전달되지 못한 경우를 대비해, 포그라운드 복귀마다
       // 네이티브가 보관한 pendingRid를 당겨 처리한다(있으면 onArrivalTapped로 라이브온 시도).
       await _consumePendingArrival();
+      // 콜드스타트에서 준비 전 접수돼 아직 못 건 rid가 남아 있으면 지금(홈 준비 후) 재시도.
+      await _tryFlushPendingArrival();
     } catch (_) {}
   }
 

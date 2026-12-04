@@ -18,7 +18,7 @@ import 'package:get/get.dart';
 /// → 구독만 없앤 대역을 **미리** 등록해 셸이 lazyPut 하지 않게 한다.
 class _NoFirestoreOpenChat extends OpenChatViewModelWeb {
   @override
-  void start() {}
+  Future<void> start() async {}
 }
 
 void main() {

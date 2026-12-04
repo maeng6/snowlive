@@ -36,6 +36,7 @@ class LiveTalkReply {
   String? content;
   int? likeCount;
   bool? isLiked;
+  bool? isAnonymous;  // 익명 답글(서버가 user_info를 '익명'으로 치환해 내려줌)
   int? report;
   String? uploadTime;
   String? updateTime;
@@ -49,6 +50,7 @@ class LiveTalkReply {
     this.content,
     this.likeCount,
     this.isLiked,
+    this.isAnonymous,
     this.report,
     this.uploadTime,
     this.updateTime,
@@ -66,6 +68,7 @@ class LiveTalkReply {
     content = json['content'];
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
+    isAnonymous = json['is_anonymous'] ?? false;
     report = json['report'] ?? 0;
     uploadTime = json['upload_time'];
     updateTime = json['update_time'];
@@ -80,6 +83,7 @@ class LiveTalkReply {
       'content': content,
       'like_count': likeCount,
       'is_liked': isLiked,
+      'is_anonymous': isAnonymous,
       'report': report,
       'upload_time': uploadTime,
       'update_time': updateTime,
@@ -96,6 +100,7 @@ class LiveTalkComment {
   String? content;
   int? likeCount;
   bool? isLiked;
+  bool? isAnonymous;  // 익명 댓글(서버가 user_info를 '익명'으로 치환해 내려줌)
   int? replyCount;
   List<LiveTalkReply>? replies;
   int? report;
@@ -111,6 +116,7 @@ class LiveTalkComment {
     this.content,
     this.likeCount,
     this.isLiked,
+    this.isAnonymous,
     this.replyCount,
     this.replies,
     this.report,
@@ -130,6 +136,7 @@ class LiveTalkComment {
     content = json['content'];
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
+    isAnonymous = json['is_anonymous'] ?? false;
     replyCount = json['reply_count'] ?? 0;
     if (json['replies'] != null) {
       replies = (json['replies'] as List)
@@ -152,6 +159,7 @@ class LiveTalkComment {
       'content': content,
       'like_count': likeCount,
       'is_liked': isLiked,
+      'is_anonymous': isAnonymous,
       'reply_count': replyCount,
       'replies': replies?.map((r) => r.toJson()).toList(),
       'report': report,
@@ -173,6 +181,14 @@ class LiveTalk {
   int? likeCount;
   bool? isLiked;
   int? commentCount;
+  // 실시간현황(사진) 컨텍스트 — 촬영 시점 라이브온 스키장/슬로프 스냅샷. 일반/크루톡 글은 null.
+  int? resortId;
+  String? resortName;
+  int? slopeId;
+  String? slopeName;
+  String? capturedAt;
+  bool? isAnonymous;   // 익명 게시(닉네임=익명·프로필 기본). 서버가 user_info를 이미 치환해 내려줌.
+  bool? active;        // 노출 가시성. 테스터 업로드=false(테스터만 봄), 일반=true.
   bool? block;
   int? report;
   String? uploadTime;
@@ -190,6 +206,11 @@ class LiveTalk {
     this.likeCount,
     this.isLiked,
     this.commentCount,
+    this.resortId,
+    this.resortName,
+    this.slopeId,
+    this.slopeName,
+    this.capturedAt,
     this.block,
     this.report,
     this.uploadTime,
@@ -199,6 +220,14 @@ class LiveTalk {
 
   /// 크루 라이브톡인지(crew_id가 있으면 크루톡).
   bool get isCrewTalk => crewId != null;
+
+  /// 미디어가 영상인지(.mp4) — image_url 확장자로 판별(실시간현황 영상).
+  bool get isVideo {
+    final url = imageUrl;
+    if (url == null || url.isEmpty) return false;
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    return path.contains('.mp4') || path.contains('.mov');
+  }
 
   LiveTalk.fromJson(Map<String, dynamic> json) {
     livetalkId = json['livetalk_id'];
@@ -213,6 +242,13 @@ class LiveTalk {
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
     commentCount = json['comment_count'] ?? 0;
+    resortId = json['resort_id'];
+    resortName = json['resort_name'];
+    slopeId = json['slope_id'];
+    slopeName = json['slope_name'];
+    capturedAt = json['captured_at'];
+    isAnonymous = json['is_anonymous'] ?? false;
+    active = json['active'] ?? true;
     block = json['block'] ?? false;
     report = json['report'] ?? 0;
     uploadTime = json['upload_time'];
@@ -236,6 +272,13 @@ class LiveTalk {
       'like_count': likeCount,
       'is_liked': isLiked,
       'comment_count': commentCount,
+      'resort_id': resortId,
+      'resort_name': resortName,
+      'slope_id': slopeId,
+      'slope_name': slopeName,
+      'captured_at': capturedAt,
+      'is_anonymous': isAnonymous,
+      'active': active,
       'block': block,
       'report': report,
       'upload_time': uploadTime,

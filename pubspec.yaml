@@ -51,6 +51,12 @@ dependencies:
   google_fonts: ^6.0.0
   flutter_secure_storage: ^9.0.0
   image_picker: ^1.0.4
+  # 실시간현황 정방형 촬영(커스텀 카메라: 1:1 뷰파인더, 탭=사진/꾹=최대5초 영상).
+  camera: ^0.11.0+2
+  # Android는 기본 camerax 구현(camera_android_camerax)의 채널 연결 오류
+  # (ProcessCameraProvider.getInstance "Unable to establish connection")를 피하려고
+  # 안정적인 Camera2 구현(camera_android)을 명시적으로 얹어 기본 구현을 대체한다.
+  camera_android: ^0.10.9+13
   # 웹 라이브톡 올리기의 파일 드래그앤드롭에 필요(dragover 기본동작 차단).
   web: ^1.1.1
   permission_handler: ^12.0.1
@@ -67,6 +73,7 @@ dependencies:
   firebase_analytics: ^11.5.2
   table_calendar: ^3.0.9
   geolocator: ^9.0.2
+  sensors_plus: ^6.1.1   # IMU(자이로/가속도) — 고속 숏턴 검출(B안 턴 보강)
   image_cropper: ^9.1.0
   flutter_colorpicker: ^1.0.3
   flutter_background_geolocation: ^4.16.5
@@ -89,6 +96,7 @@ dependencies:
   mobile_scanner: ^6.0.7
   qr_flutter: ^4.1.0
   video_player: ^2.9.1
+  visibility_detector: ^0.4.0+2
   gal: ^2.3.0
   ffmpeg_kit_flutter_new: ^4.1.0
   in_app_review: ^2.0.10

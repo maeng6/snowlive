@@ -1,6 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:convert';
 import 'dart:ui' as ui;
+import 'package:http/http.dart' as http;
 import 'package:com.snowlive/core/api/api_liveTalk.dart';
 import 'package:com.snowlive/core/model/m_dailyRidingCard.dart';
 import 'package:com.snowlive/core/model/m_liveTalk.dart';
@@ -11,7 +12,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 
 class LiveTalkViewModel extends GetxController {
   final LiveTalkAPI _api = LiveTalkAPI();
@@ -93,11 +97,67 @@ class LiveTalkViewModel extends GetxController {
   RxDouble inputAreaHeight = 60.0.obs;
 
   // ============================================
+  // 실시간현황 — 스키장 필터(드롭다운)
+  // ============================================
+  /// 선택된 스키장 resort_id (null=전체). 일반 피드에서만 사용(크루톡 무관).
+  final RxnInt selectedResortId = RxnInt();
+  /// 드롭다운 옵션: [{'id': int, 'name': String}, ...] (활성 스키장).
+  final RxList<Map<String, dynamic>> resortFilterOptions = <Map<String, dynamic>>[].obs;
+
+  /// 활성 스키장 목록 로드(드롭다운 데이터). 한 번만 불러오면 됨.
+  Future<void> fetchResortFilterOptions() async {
+    if (resortFilterOptions.isNotEmpty) return;
+    try {
+      final res = await http.get(
+        Uri.parse('https://snowlive-api-c617725e2b78.herokuapp.com/api/resort/active/'),
+        headers: {'Content-Type': 'application/json'},
+      );
+      if (res.statusCode == 200) {
+        final list = json.decode(utf8.decode(res.bodyBytes)) as List;
+        resortFilterOptions.value = list
+            .map((e) => {'id': e['resort_id'], 'name': e['fullname'] ?? ''})
+            .where((e) => e['id'] != null)
+            .toList()
+            .cast<Map<String, dynamic>>();
+      }
+    } catch (e) {
+      print('fetchResortFilterOptions error: $e');
+    }
+  }
+
+  /// 스키장 필터 선택 → 피드 재조회.
+  Future<void> setResortFilter(int? resortId) async {
+    if (selectedResortId.value == resortId) return;
+    selectedResortId.value = resortId;
+    await fetchLiveTalkList(refresh: true);
+  }
+
+  // ============================================
   // 댓글 작성 관련
   // ============================================
   final TextEditingController commentController = TextEditingController();
   RxBool isCommentButtonEnabled = false.obs;
   RxBool isLoadingComments = false.obs;
+
+  // 익명 댓글/답글 토글(기기 영속 — 한번 체크하면 계속 기억).
+  static const String _kCommentAnonPrefKey = 'livetalk_comment_anonymous';
+  final RxBool commentAnonymous = false.obs;
+
+  Future<void> _loadCommentAnonPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      commentAnonymous.value = prefs.getBool(_kCommentAnonPrefKey) ?? false;
+    } catch (_) {}
+  }
+
+  Future<void> toggleCommentAnonymous() async {
+    final next = !commentAnonymous.value;
+    commentAnonymous.value = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kCommentAnonPrefKey, next);
+    } catch (_) {}
+  }
   Rxn<LiveTalk> currentLiveTalk = Rxn<LiveTalk>();
   RxList<LiveTalkComment> commentList = <LiveTalkComment>[].obs;
 
@@ -132,6 +192,7 @@ class LiveTalkViewModel extends GetxController {
     myScrollController.addListener(_myScrollListener);
     textController.addListener(_updateButtonState);
     commentController.addListener(_updateCommentButtonState);
+    _loadCommentAnonPref();
   }
 
   @override
@@ -219,6 +280,7 @@ class LiveTalkViewModel extends GetxController {
     try {
       final response = await _api.fetchList({
         'user_id': _userViewModel.user.user_id,
+        if (selectedResortId.value != null) 'resort_id': selectedResortId.value,
       });
 
       if (response.success) {
@@ -250,7 +312,10 @@ class LiveTalkViewModel extends GetxController {
     isLoadingMore.value = true;
     try {
       final response = await _api.fetchList(
-        {'user_id': _userViewModel.user.user_id},
+        {
+          'user_id': _userViewModel.user.user_id,
+          if (selectedResortId.value != null) 'resort_id': selectedResortId.value,
+        },
         url: nextPageUrl.value,
       );
 
@@ -621,12 +686,36 @@ class LiveTalkViewModel extends GetxController {
     try {
       isUploadingImage.value = true;
 
-      // Firebase Storage에 업로드
-      final fileName = 'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.png';
-      final ref = FirebaseStorage.instance.ref().child(fileName);
-      final metadata = SettableMetadata(contentType: 'image/png');
+      // 실시간현황 사진은 정방형 크롭 PNG(무압축)이라 용량이 크다 → JPEG로 압축해 올린다.
+      // (품질 82·최대 1080px. 원본 그대로 올리지 않음 = 용량/트래픽 절감)
+      File uploadFile = imageFile;
+      String ext = 'jpg';
+      String contentType = 'image/jpeg';
+      try {
+        final tempDir = await getTemporaryDirectory();
+        final target =
+            '${tempDir.path}/rt_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final compressed = await FlutterImageCompress.compressAndGetFile(
+          imageFile.path,
+          target,
+          quality: 82,
+          minWidth: 1080,
+          minHeight: 1080,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed != null) uploadFile = File(compressed.path);
+      } catch (e) {
+        print('사진 압축 실패(원본 업로드로 폴백): $e');
+        ext = 'png';
+        contentType = 'image/png';
+      }
 
-      await ref.putFile(imageFile, metadata);
+      final fileName =
+          'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child(fileName);
+      final metadata = SettableMetadata(contentType: contentType);
+
+      await ref.putFile(uploadFile, metadata);
       final downloadUrl = await ref.getDownloadURL();
 
       return downloadUrl;
@@ -635,6 +724,149 @@ class LiveTalkViewModel extends GetxController {
       return null;
     } finally {
       isUploadingImage.value = false;
+    }
+  }
+
+  /// File로 영상 업로드 (실시간현황 5초 영상용). 성공 시 다운로드 URL(.mp4) 반환.
+  /// 카메라 원본(고비트레이트·moov atom이 파일 끝)을 피드에서 '바로 가볍게' 재생되도록
+  /// 웹 스트리밍용 MP4로 변환한다. 핵심은 두 가지:
+  ///  ① +faststart : moov atom(재생 메타)을 파일 '앞'으로 옮겨, 전체 다운로드 전에 즉시 재생 시작.
+  ///  ② 720p·~1.8Mbps H.264 : 5초 클립이 ~1MB 수준으로 작아져 로딩 지연 제거.
+  /// 변환 실패 시 원본 업로드로 폴백(절대 업로드를 막지 않는다).
+  Future<File> _transcodeForFeed(File src) async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final outPath =
+          '${tempDir.path}/ltvid_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      // scale: 긴 변 720 상한(원본이 더 작으면 그대로), 짝수 치수 보정(-2).
+      // 긴 변 720 상한(원본이 더 작으면 유지), 짝수 치수 보정(-2). 정방형이면 720x720.
+      final cmd =
+          '-y -i "${src.path}" '
+          '-vf "scale=\'min(720,iw)\':-2" '
+          '-c:v libx264 -preset veryfast -profile:v baseline -level 3.1 -pix_fmt yuv420p '
+          '-b:v 1800k -maxrate 2200k -bufsize 4000k '
+          '-c:a aac -b:a 96k -movflags +faststart "$outPath"';
+      final session = await FFmpegKit.execute(cmd);
+      final rc = await session.getReturnCode();
+      final out = File(outPath);
+      if (ReturnCode.isSuccess(rc) && await out.exists() && await out.length() > 0) {
+        return out;
+      }
+      print('영상 변환 실패(원본 업로드로 폴백) rc=$rc');
+    } catch (e) {
+      print('영상 변환 예외(원본 업로드로 폴백): $e');
+    }
+    return src;
+  }
+
+  Future<String?> _uploadVideoFile(File videoFile) async {
+    try {
+      isUploadingImage.value = true;
+
+      // 피드 즉시재생용 변환(faststart + 저용량). 실패 시 원본.
+      final uploadFile = await _transcodeForFeed(videoFile);
+
+      final fileName =
+          'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      final ref = FirebaseStorage.instance.ref().child(fileName);
+      final metadata = SettableMetadata(contentType: 'video/mp4');
+
+      await ref.putFile(uploadFile, metadata);
+      final downloadUrl = await ref.getDownloadURL();
+
+      return downloadUrl;
+    } catch (e) {
+      print('_uploadVideoFile error: $e');
+      return null;
+    } finally {
+      isUploadingImage.value = false;
+    }
+  }
+
+  /// 실시간현황: 촬영한 5초 영상 업로드 + 게시(스키장/슬로프/촬영시각 메타 포함).
+  /// 영상은 image_url에 .mp4 URL로 저장하고, 피드/미리보기에서 확장자로 영상임을 판별한다.
+  Future<bool> uploadRealtimeVideo({
+    required File videoFile,
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    required DateTime capturedAt,
+    bool isAnonymous = false,
+  }) async {
+    if (isPosting.value) return false;
+    isPosting.value = true;
+    try {
+      final videoUrl = await _uploadVideoFile(videoFile);
+      if (videoUrl == null) {
+        Get.snackbar('오류', '영상 업로드에 실패했습니다.');
+        return false;
+      }
+      final post = await create(
+        description: '',
+        imageUrl: videoUrl,
+        resortId: resortId,
+        resortName: resortName,
+        slopeId: slopeId,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+        isAnonymous: isAnonymous,
+      );
+      if (post == null) {
+        Get.snackbar('오류', '업로드에 실패했습니다.');
+        return false;
+      }
+      await fetchLiveTalkList(refresh: true);
+      return true;
+    } catch (e) {
+      print('uploadRealtimeVideo error: $e');
+      Get.snackbar('오류', '업로드 중 오류가 발생했습니다.');
+      return false;
+    } finally {
+      isPosting.value = false;
+    }
+  }
+
+  /// 실시간현황: 촬영한 정방형 사진 업로드 + 게시(스키장/슬로프/촬영시각 메타 포함).
+  Future<bool> uploadRealtimePhoto({
+    required File squareFile,
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    required DateTime capturedAt,
+    bool isAnonymous = false,
+  }) async {
+    if (isPosting.value) return false;
+    isPosting.value = true;
+    try {
+      final imageUrl = await _uploadImageFile(squareFile);
+      if (imageUrl == null) {
+        Get.snackbar('오류', '사진 업로드에 실패했습니다.');
+        return false;
+      }
+      final post = await create(
+        description: '',
+        imageUrl: imageUrl,
+        resortId: resortId,
+        resortName: resortName,
+        slopeId: slopeId,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+        isAnonymous: isAnonymous,
+      );
+      if (post == null) {
+        Get.snackbar('오류', '업로드에 실패했습니다.');
+        return false;
+      }
+      await fetchLiveTalkList(refresh: true);
+      return true;
+    } catch (e) {
+      print('uploadRealtimePhoto error: $e');
+      Get.snackbar('오류', '업로드 중 오류가 발생했습니다.');
+      return false;
+    } finally {
+      isPosting.value = false;
     }
   }
 
@@ -769,6 +1001,13 @@ class LiveTalkViewModel extends GetxController {
     String? imageUrl,
     int? crewId,
     bool? secret,
+    // 실시간현황(사진) 컨텍스트 — 촬영 시점 라이브온 스키장/슬로프.
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    DateTime? capturedAt,
+    bool isAnonymous = false,
   }) async {
     assert(crewId == null || secret != null,
         'crewId가 있으면 secret(공개/비공개)을 반드시 지정해야 합니다.');
@@ -780,6 +1019,12 @@ class LiveTalkViewModel extends GetxController {
         if (imageUrl != null) 'image_url': imageUrl,
         if (crewId != null) 'crew_id': crewId,
         if (crewId != null) 'secret': secret,
+        if (resortId != null) 'resort_id': resortId,
+        if (resortName != null) 'resort_name': resortName,
+        if (slopeId != null) 'slope_id': slopeId,
+        if (slopeName != null) 'slope_name': slopeName,
+        if (capturedAt != null) 'captured_at': capturedAt.toIso8601String(),
+        if (isAnonymous) 'is_anonymous': true,
       };
 
       final response = await _api.create(body);
@@ -1131,19 +1376,21 @@ class LiveTalkViewModel extends GetxController {
     final text = commentController.text.trim();
     if (text.isEmpty) return false;
 
-    // 낙관적 UI: 임시 댓글을 먼저 추가
+    final anon = commentAnonymous.value;
+    // 낙관적 UI: 임시 댓글을 먼저 추가. 익명이면 임시표시도 '익명'·기본프로필로(원작자 깜빡임 방지).
     final pendingComment = LiveTalkComment(
       commentId: -DateTime.now().millisecondsSinceEpoch,  // 임시 ID
       livetalkId: currentLiveTalk.value!.livetalkId,
       userId: _userViewModel.user.user_id,
       userInfo: LiveTalkUserInfo(
         userId: _userViewModel.user.user_id,
-        displayName: _userViewModel.user.display_name,
-        profileImageUrl: _userViewModel.user.profile_image_url_user,
+        displayName: anon ? '익명' : _userViewModel.user.display_name,
+        profileImageUrl: anon ? null : _userViewModel.user.profile_image_url_user,
       ),
       content: text,
       likeCount: 0,
       isLiked: false,
+      isAnonymous: anon,
       replyCount: 0,
       replies: [],
       isPending: true,  // 게시 중 상태
@@ -1158,6 +1405,7 @@ class LiveTalkViewModel extends GetxController {
         'livetalk_id': currentLiveTalk.value!.livetalkId,
         'user_id': _userViewModel.user.user_id,
         'content': text,
+        if (anon) 'is_anonymous': true,
       });
 
       if (response.success) {
@@ -1193,20 +1441,22 @@ class LiveTalkViewModel extends GetxController {
     if (text.isEmpty) return false;
 
     final targetCommentId = replyTargetComment.value!.commentId;
+    final anon = commentAnonymous.value;
 
-    // 낙관적 UI: 임시 답글을 먼저 추가
+    // 낙관적 UI: 임시 답글을 먼저 추가. 익명이면 임시표시도 '익명'·기본프로필로(원작자 깜빡임 방지).
     final pendingReply = LiveTalkReply(
       replyId: -DateTime.now().millisecondsSinceEpoch,  // 임시 ID
       commentId: targetCommentId,
       userId: _userViewModel.user.user_id,
       userInfo: LiveTalkUserInfo(
         userId: _userViewModel.user.user_id,
-        displayName: _userViewModel.user.display_name,
-        profileImageUrl: _userViewModel.user.profile_image_url_user,
+        displayName: anon ? '익명' : _userViewModel.user.display_name,
+        profileImageUrl: anon ? null : _userViewModel.user.profile_image_url_user,
       ),
       content: text,
       likeCount: 0,
       isLiked: false,
+      isAnonymous: anon,
       isPending: true,  // 게시 중 상태
     );
 
@@ -1227,6 +1477,7 @@ class LiveTalkViewModel extends GetxController {
         'comment_id': targetCommentId,
         'user_id': _userViewModel.user.user_id,
         'content': text,
+        if (anon) 'is_anonymous': true,
       });
 
       if (response.success) {
