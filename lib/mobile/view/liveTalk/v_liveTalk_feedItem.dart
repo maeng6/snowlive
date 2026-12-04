@@ -12,6 +12,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:video_player/video_player.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 class LiveTalkFeedItem extends StatelessWidget {
   final FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
@@ -540,32 +541,33 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
   bool _loading = false;
   bool _failed = false;
 
-  // 피드에서는 영상을 '자동으로' 로드하지 않는다(탭 전환 때마다 로딩 돌고 트래픽 큼).
-  // 다크 포스터 + 재생버튼을 즉시 보여주고, 탭했을 때만 네트워크 로드·재생한다.
-  @override
-  void initState() {
-    super.initState();
-  }
+  // 피드에서 '화면에 보이면' 자동으로 로드·재생한다(음소거·반복). 60% 이상 보이면 재생,
+  // 거의 안 보이면(20% 미만) 일시정지해 리스트를 스크롤해도 한 번에 한 영상만 재생된다.
+  // 다운로드 트래픽을 아끼려 한 번 로드한 컨트롤러는 유지(스크롤로 돌아오면 재생 재개).
+  // 탭하면 소리 on/off 토글.
+  bool _muted = true;
+  bool _disposed = false;
 
-  Future<void> _startPlayback() async {
-    if (_loading || _initialized) {
-      // 이미 로드됨 → 재생/일시정지 토글
+  Future<void> _ensureInitAndPlay() async {
+    if (_disposed || _failed) return;
+    if (_initialized) {
       final c = _controller;
-      if (c != null) setState(() => c.value.isPlaying ? c.pause() : c.play());
+      if (c != null && !c.value.isPlaying) c.play();
       return;
     }
+    if (_loading) return;
     setState(() => _loading = true);
     try {
       final controller =
           VideoPlayerController.networkUrl(Uri.parse(widget.url));
       await controller.initialize();
       controller.setLooping(true);
-      controller.setVolume(0);
-      controller.play();
-      if (!mounted) {
+      controller.setVolume(_muted ? 0 : 1);
+      if (_disposed || !mounted) {
         controller.dispose();
         return;
       }
+      controller.play();
       setState(() {
         _controller = controller;
         _initialized = true;
@@ -580,8 +582,40 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
     }
   }
 
+  void _pause() {
+    final c = _controller;
+    if (c != null && c.value.isPlaying) c.pause();
+  }
+
+  // 화면 노출 비율 변화 → 자동 재생/정지.
+  void _onVisibility(VisibilityInfo info) {
+    if (_disposed) return;
+    final frac = info.visibleFraction;
+    if (frac >= 0.6) {
+      _ensureInitAndPlay();
+    } else if (frac < 0.2) {
+      _pause();
+    }
+  }
+
+  // 탭: 소리 on/off 토글(영상은 계속 재생).
+  void _toggleSound() {
+    final c = _controller;
+    if (c == null || !_initialized) {
+      // 아직 로드 전이면 탭으로 즉시 재생 시작.
+      _ensureInitAndPlay();
+      return;
+    }
+    setState(() {
+      _muted = !_muted;
+      c.setVolume(_muted ? 0 : 1);
+      if (!c.value.isPlaying) c.play();
+    });
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _controller?.dispose();
     super.dispose();
   }
@@ -598,50 +632,59 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
       );
     }
     final c = _controller;
-    final playing = _initialized && c != null && c.value.isPlaying;
-    return GestureDetector(
-      onTap: _startPlayback,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 재생 전/후 공통 바탕(다크). 재생 중이면 영상.
-          if (_initialized && c != null)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: c.value.size.width,
-                height: c.value.size.height,
-                child: VideoPlayer(c),
-              ),
-            )
-          else
-            Container(color: SDSColor.snowliveBlack),
-          // 로딩 스피너(탭해서 로드 중일 때만)
-          if (_loading)
-            const Center(
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: Colors.white),
-              ),
-            ),
-          // 정지 상태면 재생 아이콘(영상 아이콘 포함 — 영상임을 명시)
-          if (!playing && !_loading)
-            Center(
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.45),
-                  shape: BoxShape.circle,
+    final ready = _initialized && c != null;
+    return VisibilityDetector(
+      key: Key('ltvid_${widget.url}'),
+      onVisibilityChanged: _onVisibility,
+      child: GestureDetector(
+        onTap: _toggleSound,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 로드 전 다크 바탕, 로드 후 영상(cover).
+            if (ready)
+              FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: c.value.size.width,
+                  height: c.value.size.height,
+                  child: VideoPlayer(c),
                 ),
-                child: const Icon(Icons.play_arrow,
-                    color: Colors.white, size: 32),
+              )
+            else
+              Container(color: SDSColor.snowliveBlack),
+            // 자동로드 중 스피너
+            if (_loading)
+              const Center(
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2.5, color: Colors.white),
+                ),
               ),
-            ),
-        ],
+            // 음소거 상태 표시(우하단) — 탭하면 소리 켜짐 안내
+            if (ready)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.45),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _muted ? Icons.volume_off : Icons.volume_up,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
