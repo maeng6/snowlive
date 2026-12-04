@@ -307,17 +307,22 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
         if (found != null) label = (found['name'] as String?) ?? '전체';
       }
 
-      return PopupMenuButton<int?>(
+      // ⚠️ PopupMenuButton은 선택값이 null이면 '취소'로 간주해 onSelected를 호출하지 않는다.
+      //    그래서 '전체'(=null)를 null 값으로 두면 눌러도 필터가 안 풀린다.
+      //    '전체'에 sentinel(-1)을 주고 onSelected에서 null로 매핑한다. (resort id는 양수)
+      const int allSentinel = -1;
+      return PopupMenuButton<int>(
         offset: const Offset(0, 36),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
         color: SDSColor.snowliveWhite,
-        onSelected: (value) => _liveTalkViewModel.setResortFilter(value),
+        onSelected: (value) => _liveTalkViewModel
+            .setResortFilter(value == allSentinel ? null : value),
         itemBuilder: (context) {
-          return <PopupMenuEntry<int?>>[
-            PopupMenuItem<int?>(
-              value: null,
+          return <PopupMenuEntry<int>>[
+            PopupMenuItem<int>(
+              value: allSentinel,
               child: Text(
                 '전체',
                 style: SDSTextStyle.regular.copyWith(
@@ -329,9 +334,9 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               ),
             ),
             ...options.map((e) {
-              final id = e['id'] as int?;
+              final id = (e['id'] as int?) ?? allSentinel;
               final name = (e['name'] as String?) ?? '';
-              return PopupMenuItem<int?>(
+              return PopupMenuItem<int>(
                 value: id,
                 child: Text(
                   name,

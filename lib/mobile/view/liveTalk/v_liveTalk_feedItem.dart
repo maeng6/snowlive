@@ -641,7 +641,7 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // 로드 전 다크 바탕, 로드 후 영상(cover).
+            // 로드 전/중에는 스켈레톤 쉬머(검정화면 대신), 로드 후 영상(cover).
             if (ready)
               FittedBox(
                 fit: BoxFit.cover,
@@ -653,16 +653,10 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
                 ),
               )
             else
-              Container(color: SDSColor.snowliveBlack),
-            // 자동로드 중 스피너
-            if (_loading)
-              const Center(
-                child: SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2.5, color: Colors.white),
-                ),
+              Shimmer.fromColors(
+                baseColor: SDSColor.gray200,
+                highlightColor: SDSColor.gray100,
+                child: Container(color: SDSColor.gray200),
               ),
             // 음소거 상태 표시(우하단) — 탭하면 소리 켜짐 안내
             if (ready)
