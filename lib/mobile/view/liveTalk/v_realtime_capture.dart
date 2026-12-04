@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 /// 실시간현황 촬영 화면.
@@ -35,6 +36,10 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   VideoPlayerController? _videoController;
   bool _processing = true;       // 촬영/크롭 처리 중
   bool _uploading = false;
+  bool _anonymous = false;       // 익명 게시(닉네임=익명·프로필 기본). 마지막 선택을 기억.
+
+  // 익명 체크 상태를 기기에 영속화 — 한번 체크해서 올리면 다음에도 체크 상태.
+  static const String _kAnonPrefKey = 'realtime_anonymous';
 
   // 촬영 시점 컨텍스트 스냅샷
   DateTime _capturedAt = DateTime.now();
@@ -48,7 +53,25 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   @override
   void initState() {
     super.initState();
+    _loadAnonPref();
     WidgetsBinding.instance.addPostFrameCallback((_) => _openCamera());
+  }
+
+  Future<void> _loadAnonPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_kAnonPrefKey) ?? false;
+      if (mounted && saved != _anonymous) setState(() => _anonymous = saved);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleAnon() async {
+    final next = !_anonymous;
+    setState(() => _anonymous = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kAnonPrefKey, next); // 선택 즉시 기억 → 다음에도 유지
+    } catch (_) {}
   }
 
   @override
@@ -200,6 +223,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         slopeId: _slopeId,
         slopeName: _slopeName,
         capturedAt: _capturedAt,
+        isAnonymous: _anonymous,
       );
     } else {
       ok = await _liveTalkViewModel.uploadRealtimePhoto(
@@ -209,6 +233,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         slopeId: _slopeId,
         slopeName: _slopeName,
         capturedAt: _capturedAt,
+        isAnonymous: _anonymous,
       );
     }
 
@@ -317,6 +342,9 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
                 ),
               ),
               const SizedBox(width: 12),
+              // 익명 체크 — 업로드 버튼 옆. 원형 체크(앱 공용 아이콘).
+              _buildAnonToggle(),
+              const SizedBox(width: 12),
               Expanded(
                 child: GestureDetector(
                   onTap: _uploading ? null : _upload,
@@ -351,6 +379,42 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
           ),
         ),
       ],
+    );
+  }
+
+  /// 익명 체크 토글 — 앱 공용 원형 체크 아이콘. 체크 시 닉네임=익명·프로필 기본으로 게시.
+  Widget _buildAnonToggle() {
+    return GestureDetector(
+      onTap: _uploading ? null : _toggleAnon,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: SDSColor.gray800,
+          borderRadius: BorderRadius.circular(26),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              _anonymous
+                  ? 'assets/imgs/icons/icon_check_filled.png'
+                  : 'assets/imgs/icons/icon_check_unfilled.png',
+              width: 22,
+              height: 22,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '익명',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 14,
+                color: _anonymous ? SDSColor.snowliveWhite : SDSColor.gray300,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

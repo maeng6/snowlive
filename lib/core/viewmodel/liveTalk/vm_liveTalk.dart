@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 import 'package:com.snowlive/core/api/api_liveTalk.dart';
@@ -711,6 +710,7 @@ class LiveTalkViewModel extends GetxController {
     int? slopeId,
     String? slopeName,
     required DateTime capturedAt,
+    bool isAnonymous = false,
   }) async {
     if (isPosting.value) return false;
     isPosting.value = true;
@@ -728,6 +728,7 @@ class LiveTalkViewModel extends GetxController {
         slopeId: slopeId,
         slopeName: slopeName,
         capturedAt: capturedAt,
+        isAnonymous: isAnonymous,
       );
       if (post == null) {
         Get.snackbar('오류', '업로드에 실패했습니다.');
@@ -752,6 +753,7 @@ class LiveTalkViewModel extends GetxController {
     int? slopeId,
     String? slopeName,
     required DateTime capturedAt,
+    bool isAnonymous = false,
   }) async {
     if (isPosting.value) return false;
     isPosting.value = true;
@@ -769,6 +771,7 @@ class LiveTalkViewModel extends GetxController {
         slopeId: slopeId,
         slopeName: slopeName,
         capturedAt: capturedAt,
+        isAnonymous: isAnonymous,
       );
       if (post == null) {
         Get.snackbar('오류', '업로드에 실패했습니다.');
@@ -922,6 +925,7 @@ class LiveTalkViewModel extends GetxController {
     int? slopeId,
     String? slopeName,
     DateTime? capturedAt,
+    bool isAnonymous = false,
   }) async {
     assert(crewId == null || secret != null,
         'crewId가 있으면 secret(공개/비공개)을 반드시 지정해야 합니다.');
@@ -938,6 +942,7 @@ class LiveTalkViewModel extends GetxController {
         if (slopeId != null) 'slope_id': slopeId,
         if (slopeName != null) 'slope_name': slopeName,
         if (capturedAt != null) 'captured_at': capturedAt.toIso8601String(),
+        if (isAnonymous) 'is_anonymous': true,
       };
 
       final response = await _api.create(body);

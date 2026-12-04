@@ -179,6 +179,8 @@ class LiveTalk {
   int? slopeId;
   String? slopeName;
   String? capturedAt;
+  bool? isAnonymous;   // 익명 게시(닉네임=익명·프로필 기본). 서버가 user_info를 이미 치환해 내려줌.
+  bool? active;        // 노출 가시성. 테스터 업로드=false(테스터만 봄), 일반=true.
   bool? block;
   int? report;
   String? uploadTime;
@@ -237,6 +239,8 @@ class LiveTalk {
     slopeId = json['slope_id'];
     slopeName = json['slope_name'];
     capturedAt = json['captured_at'];
+    isAnonymous = json['is_anonymous'] ?? false;
+    active = json['active'] ?? true;
     block = json['block'] ?? false;
     report = json['report'] ?? 0;
     uploadTime = json['upload_time'];
@@ -265,6 +269,8 @@ class LiveTalk {
       'slope_id': slopeId,
       'slope_name': slopeName,
       'captured_at': capturedAt,
+      'is_anonymous': isAnonymous,
+      'active': active,
       'block': block,
       'report': report,
       'upload_time': uploadTime,
