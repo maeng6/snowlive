@@ -70,6 +70,8 @@ class LiveTalkFeedItem extends StatelessWidget {
   }
 
   void _navigateToProfile() async {
+    // 익명 글은 작성자 프로필로 이동 금지(프로필/닉네임 탭해도 무반응).
+    if (liveTalk.isAnonymous == true) return;
     final userId = liveTalk.userId;
     if (userId == null) return;
 

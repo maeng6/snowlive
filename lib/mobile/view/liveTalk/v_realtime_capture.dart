@@ -131,15 +131,16 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
 
   void _snapshotContext() {
     _capturedAt = DateTime.now();
-    _resortName = _resortHomeViewModel.currentResortName ??
+    // 스키장명·슬로프명은 모두 '닉네임'으로 표기(캡션/피드 공통).
+    _resortName = _resortHomeViewModel.currentResortNickname ??
+        (_resortHomeViewModel.resort_info['nickname'] as String?) ??
         (_resortHomeViewModel.resort_info['fullname'] as String?);
     _resortId = _resortHomeViewModel.currentResortId ??
         _userViewModel.user.instant_resort;
-    // 슬로프명 = '현재 좌표가 들어있는 슬로프 폴리곤'(세션 여부와 무관).
-    // 폴리곤 세션머신의 inside 판정(currentRidingSlopeId/Name)을 그대로 쓴다.
-    //  - 슬로프 폴리곤 안: 그 슬로프명 표시
+    // 슬로프명 = '현재 좌표가 들어있는 슬로프 폴리곤'의 닉네임(세션 여부와 무관).
+    //  - 슬로프 폴리곤 안: 그 슬로프 닉네임 표시
     //  - 슬로프 밖(스키장 경계 안): null → 캡션은 스키장명만
-    _slopeName = _resortHomeViewModel.currentRidingSlopeName;
+    _slopeName = _resortHomeViewModel.currentRidingSlopeNickname;
     _slopeId = _resortHomeViewModel.currentRidingSlopeId;
   }
 

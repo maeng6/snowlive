@@ -202,11 +202,20 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   // 🏂 실시간현황 사진 캡션용 — 촬영 시점 라이딩 슬로프 컨텍스트
   int? get currentRidingSlopeId => _polygonRiding?.currentSlopeId;
   String? get currentRidingSlopeName => _polygonRiding?.currentSlopeName;
+  // 🏂 실시간현황 캡션 표기용 — 현재 좌표가 든 슬로프의 닉네임
+  String? get currentRidingSlopeNickname => _polygonRiding?.currentSlopeNickname;
   bool get isRidingSlope => _polygonRiding?.isRiding ?? false;
   // 🏂 실시간현황 사진 캡션용 — 라이브온 스키장 이름/id (check-wb resort_info)
   String? get currentResortName {
     final n = _resort_info['fullname'];
     return (n is String && n.isNotEmpty) ? n : null;
+  }
+  // 🏂 실시간현황 캡션 표기용 — 라이브온 스키장 닉네임(없으면 fullname)
+  String? get currentResortNickname {
+    final nn = _resort_info['nickname'];
+    if (nn is String && nn.isNotEmpty) return nn;
+    final fn = _resort_info['fullname'];
+    return (fn is String && fn.isNotEmpty) ? fn : null;
   }
   int? get currentResortId {
     final id = _resort_info['resort_id'];

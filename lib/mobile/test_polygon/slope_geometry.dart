@@ -33,14 +33,15 @@ _NS _nearestOnSeg(GeoPt p, GeoPt a, GeoPt b) {
 
 class SlopePoly {
   final int slopeId;
-  final String name;
+  final String name;        // fullname
+  final String nickname;    // 닉네임(실시간현황 캡션 등 표기용)
   final List<GeoPt> ring;   // 폴리곤 꼭짓점 (닫힘점 제거)
   final List<GeoPt> axis;   // 첫 점=상단(top), 끝 점=하단(bottom)
   final List<double> cum;   // 축 누적거리(m)
   final double axisLen;
   final double minLat, maxLat, minLng, maxLng;
 
-  SlopePoly._(this.slopeId, this.name, this.ring, this.axis, this.cum, this.axisLen,
+  SlopePoly._(this.slopeId, this.name, this.nickname, this.ring, this.axis, this.cum, this.axisLen,
       this.minLat, this.maxLat, this.minLng, this.maxLng);
 
   factory SlopePoly.fromJson(Map<String, dynamic> j) {
@@ -72,7 +73,11 @@ class SlopePoly {
       mnLn = math.min(mnLn, p.lng);
       mxLn = math.max(mxLn, p.lng);
     }
-    return SlopePoly._(j['slope_id'] as int, (j['fullname'] ?? '') as String, ring, axis, cum, total,
+    return SlopePoly._(
+        j['slope_id'] as int,
+        (j['fullname'] ?? '') as String,
+        (j['nickname'] ?? j['fullname'] ?? '') as String,
+        ring, axis, cum, total,
         mnLa, mxLa, mnLn, mxLn);
   }
 

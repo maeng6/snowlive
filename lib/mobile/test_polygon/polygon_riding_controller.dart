@@ -120,6 +120,32 @@ class PolygonRidingController {
     return null;
   }
 
+  /// 현재 라이딩 중인 슬로프 이름 (없으면 null) — 실시간현황 사진 캡션용
+  String? get currentSlopeName {
+    final id = currentSlopeId;
+    if (id == null) return null;
+    final slopes = _machine?.slopes;
+    if (slopes == null) return null;
+    for (final s in slopes) {
+      if (s.slopeId == id) return s.name;
+    }
+    return null;
+  }
+
+  /// 현재 좌표가 든 슬로프의 '닉네임'(없으면 null) — 실시간현황 캡션 표기용.
+  String? get currentSlopeNickname {
+    final id = currentSlopeId;
+    if (id == null) return null;
+    final slopes = _machine?.slopes;
+    if (slopes == null) return null;
+    for (final s in slopes) {
+      if (s.slopeId == id) {
+        return (s.nickname.isNotEmpty) ? s.nickname : s.name;
+      }
+    }
+    return null;
+  }
+
   bool get isRiding => (_machine?.activeSummary ?? 'IDLE') != 'IDLE';
 
   // 🎿 자이로 턴 검출기(B안) — 라이브 동안 50Hz로 수직축 yaw 턴을 집계, 커밋 시 세션창으로 귀속.

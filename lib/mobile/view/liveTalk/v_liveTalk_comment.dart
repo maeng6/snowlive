@@ -27,7 +27,9 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
   final GlobalKey _inputAreaKey = GlobalKey();
   double _inputAreaHeight = 60;
 
-  void _navigateToProfile(int? userId) async {
+  void _navigateToProfile(int? userId, {bool isAnonymous = false}) async {
+    // 익명 댓글/답글은 작성자 프로필로 이동 금지(프로필/닉네임 탭해도 무반응).
+    if (isAnonymous) return;
     if (userId == null) return;
 
     Get.toNamed(AppRoutes.friendDetail);
@@ -341,7 +343,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
             children: [
               // 프로필 이미지 (30x30)
               GestureDetector(
-                onTap: () => _navigateToProfile(comment.userId),
+                onTap: () => _navigateToProfile(comment.userId, isAnonymous: comment.isAnonymous == true),
                 child: Container(
                   width: 30,
                   height: 30,
@@ -393,7 +395,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
                       children: [
                         // 닉네임
                         GestureDetector(
-                          onTap: () => _navigateToProfile(comment.userId),
+                          onTap: () => _navigateToProfile(comment.userId, isAnonymous: comment.isAnonymous == true),
                           child: Text(
                             comment.userInfo?.displayName ?? '익명',
                             style: SDSTextStyle.bold.copyWith(
@@ -558,7 +560,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
         children: [
           // 프로필 이미지 (26x26)
           GestureDetector(
-            onTap: () => _navigateToProfile(reply.userId),
+            onTap: () => _navigateToProfile(reply.userId, isAnonymous: reply.isAnonymous == true),
             child: Container(
               width: 26,
               height: 26,
@@ -610,7 +612,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
                   children: [
                     // 닉네임
                     GestureDetector(
-                      onTap: () => _navigateToProfile(reply.userId),
+                      onTap: () => _navigateToProfile(reply.userId, isAnonymous: reply.isAnonymous == true),
                       child: Text(
                         reply.userInfo?.displayName ?? '익명',
                         style: SDSTextStyle.bold.copyWith(
@@ -739,7 +741,15 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
           child: Obx(() {
             final isEnabled = _liveTalkViewModel.isCommentButtonEnabled.value;
 
-            return ConstrainedBox(
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 익명 체크 — 수정 모드가 아닐 때만. 한번 체크하면 계속 기억(VM 영속).
+                if (!_liveTalkViewModel.isEditCommentMode.value &&
+                    !_liveTalkViewModel.isEditReplyMode.value)
+                  _buildCommentAnonToggle(),
+                ConstrainedBox(
               constraints: const BoxConstraints(
                 minHeight: 36,
                 maxHeight: 120,
@@ -840,9 +850,45 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
                   ),
                 ),
               ),
+            ),
+              ],
             );
           }),
         ),
+      ),
+    );
+  }
+
+  /// 익명 댓글/답글 체크 토글 — 앱 공용 원형 체크 아이콘.
+  Widget _buildCommentAnonToggle() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 2),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _liveTalkViewModel.toggleCommentAnonymous(),
+        child: Obx(() {
+          final on = _liveTalkViewModel.commentAnonymous.value;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset(
+                on
+                    ? 'assets/imgs/icons/icon_check_filled.png'
+                    : 'assets/imgs/icons/icon_check_unfilled.png',
+                width: 18,
+                height: 18,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '익명',
+                style: SDSTextStyle.regular.copyWith(
+                  fontSize: 13,
+                  color: on ? SDSColor.snowliveBlue : SDSColor.gray500,
+                ),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }

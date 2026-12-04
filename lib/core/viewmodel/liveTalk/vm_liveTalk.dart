@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 
 class LiveTalkViewModel extends GetxController {
@@ -135,6 +136,26 @@ class LiveTalkViewModel extends GetxController {
   final TextEditingController commentController = TextEditingController();
   RxBool isCommentButtonEnabled = false.obs;
   RxBool isLoadingComments = false.obs;
+
+  // 익명 댓글/답글 토글(기기 영속 — 한번 체크하면 계속 기억).
+  static const String _kCommentAnonPrefKey = 'livetalk_comment_anonymous';
+  final RxBool commentAnonymous = false.obs;
+
+  Future<void> _loadCommentAnonPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      commentAnonymous.value = prefs.getBool(_kCommentAnonPrefKey) ?? false;
+    } catch (_) {}
+  }
+
+  Future<void> toggleCommentAnonymous() async {
+    final next = !commentAnonymous.value;
+    commentAnonymous.value = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kCommentAnonPrefKey, next);
+    } catch (_) {}
+  }
   Rxn<LiveTalk> currentLiveTalk = Rxn<LiveTalk>();
   RxList<LiveTalkComment> commentList = <LiveTalkComment>[].obs;
 
@@ -169,6 +190,7 @@ class LiveTalkViewModel extends GetxController {
     myScrollController.addListener(_myScrollListener);
     textController.addListener(_updateButtonState);
     commentController.addListener(_updateCommentButtonState);
+    _loadCommentAnonPref();
   }
 
   @override
@@ -1294,19 +1316,21 @@ class LiveTalkViewModel extends GetxController {
     final text = commentController.text.trim();
     if (text.isEmpty) return false;
 
-    // 낙관적 UI: 임시 댓글을 먼저 추가
+    final anon = commentAnonymous.value;
+    // 낙관적 UI: 임시 댓글을 먼저 추가. 익명이면 임시표시도 '익명'·기본프로필로(원작자 깜빡임 방지).
     final pendingComment = LiveTalkComment(
       commentId: -DateTime.now().millisecondsSinceEpoch,  // 임시 ID
       livetalkId: currentLiveTalk.value!.livetalkId,
       userId: _userViewModel.user.user_id,
       userInfo: LiveTalkUserInfo(
         userId: _userViewModel.user.user_id,
-        displayName: _userViewModel.user.display_name,
-        profileImageUrl: _userViewModel.user.profile_image_url_user,
+        displayName: anon ? '익명' : _userViewModel.user.display_name,
+        profileImageUrl: anon ? null : _userViewModel.user.profile_image_url_user,
       ),
       content: text,
       likeCount: 0,
       isLiked: false,
+      isAnonymous: anon,
       replyCount: 0,
       replies: [],
       isPending: true,  // 게시 중 상태
@@ -1321,6 +1345,7 @@ class LiveTalkViewModel extends GetxController {
         'livetalk_id': currentLiveTalk.value!.livetalkId,
         'user_id': _userViewModel.user.user_id,
         'content': text,
+        if (anon) 'is_anonymous': true,
       });
 
       if (response.success) {
@@ -1356,20 +1381,22 @@ class LiveTalkViewModel extends GetxController {
     if (text.isEmpty) return false;
 
     final targetCommentId = replyTargetComment.value!.commentId;
+    final anon = commentAnonymous.value;
 
-    // 낙관적 UI: 임시 답글을 먼저 추가
+    // 낙관적 UI: 임시 답글을 먼저 추가. 익명이면 임시표시도 '익명'·기본프로필로(원작자 깜빡임 방지).
     final pendingReply = LiveTalkReply(
       replyId: -DateTime.now().millisecondsSinceEpoch,  // 임시 ID
       commentId: targetCommentId,
       userId: _userViewModel.user.user_id,
       userInfo: LiveTalkUserInfo(
         userId: _userViewModel.user.user_id,
-        displayName: _userViewModel.user.display_name,
-        profileImageUrl: _userViewModel.user.profile_image_url_user,
+        displayName: anon ? '익명' : _userViewModel.user.display_name,
+        profileImageUrl: anon ? null : _userViewModel.user.profile_image_url_user,
       ),
       content: text,
       likeCount: 0,
       isLiked: false,
+      isAnonymous: anon,
       isPending: true,  // 게시 중 상태
     );
 
@@ -1390,6 +1417,7 @@ class LiveTalkViewModel extends GetxController {
         'comment_id': targetCommentId,
         'user_id': _userViewModel.user.user_id,
         'content': text,
+        if (anon) 'is_anonymous': true,
       });
 
       if (response.success) {

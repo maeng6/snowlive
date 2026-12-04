@@ -36,6 +36,7 @@ class LiveTalkReply {
   String? content;
   int? likeCount;
   bool? isLiked;
+  bool? isAnonymous;  // 익명 답글(서버가 user_info를 '익명'으로 치환해 내려줌)
   int? report;
   String? uploadTime;
   String? updateTime;
@@ -49,6 +50,7 @@ class LiveTalkReply {
     this.content,
     this.likeCount,
     this.isLiked,
+    this.isAnonymous,
     this.report,
     this.uploadTime,
     this.updateTime,
@@ -66,6 +68,7 @@ class LiveTalkReply {
     content = json['content'];
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
+    isAnonymous = json['is_anonymous'] ?? false;
     report = json['report'] ?? 0;
     uploadTime = json['upload_time'];
     updateTime = json['update_time'];
@@ -80,6 +83,7 @@ class LiveTalkReply {
       'content': content,
       'like_count': likeCount,
       'is_liked': isLiked,
+      'is_anonymous': isAnonymous,
       'report': report,
       'upload_time': uploadTime,
       'update_time': updateTime,
@@ -96,6 +100,7 @@ class LiveTalkComment {
   String? content;
   int? likeCount;
   bool? isLiked;
+  bool? isAnonymous;  // 익명 댓글(서버가 user_info를 '익명'으로 치환해 내려줌)
   int? replyCount;
   List<LiveTalkReply>? replies;
   int? report;
@@ -111,6 +116,7 @@ class LiveTalkComment {
     this.content,
     this.likeCount,
     this.isLiked,
+    this.isAnonymous,
     this.replyCount,
     this.replies,
     this.report,
@@ -130,6 +136,7 @@ class LiveTalkComment {
     content = json['content'];
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
+    isAnonymous = json['is_anonymous'] ?? false;
     replyCount = json['reply_count'] ?? 0;
     if (json['replies'] != null) {
       replies = (json['replies'] as List)
@@ -152,6 +159,7 @@ class LiveTalkComment {
       'content': content,
       'like_count': likeCount,
       'is_liked': isLiked,
+      'is_anonymous': isAnonymous,
       'reply_count': replyCount,
       'replies': replies?.map((r) => r.toJson()).toList(),
       'report': report,
