@@ -63,8 +63,16 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             ).apply { description = "스키장 도착 시 라이브 시작 안내" }
             nm.createNotificationChannel(ch)
         }
-        val tapIntent = Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // ★ 완전종료(killed) 상태에서도 탭하면 앱이 확실히 콜드스타트되도록 런처 인텐트를 쓴다.
+        //   (바로 MainActivity를 가리키는 인텐트는 일부 기기에서 죽은 프로세스를 못 깨우는 경우가 있어
+        //    ACTION_MAIN/CATEGORY_LAUNCHER가 붙은 런처 인텐트로 앱 기본 태스크를 띄운다.)
+        val tapIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: Intent(context, MainActivity::class.java)).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
             putExtra("auto_liveon_rid", rid)
         }
         var piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
