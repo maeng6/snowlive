@@ -7,6 +7,7 @@ import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_charts_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routePopup_web.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_datePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_multiRoutePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
@@ -15,6 +16,7 @@ import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:com.snowlive/web/widget/w_web_toast_web.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -66,8 +68,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       _vm.message.value = null;
     });
     if (Get.isRegistered<AuthCheckViewModelWeb>()) {
-      _authWorker =
-          ever(Get.find<AuthCheckViewModelWeb>().statusRx, (_) => _loadTracks());
+      _authWorker = ever(
+        Get.find<AuthCheckViewModelWeb>().statusRx,
+        (_) => _loadTracks(),
+      );
     }
   }
 
@@ -129,8 +133,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     // _cell 좌우 패딩(5+5)과 폰트 로딩 전 측정 오차를 감안한 여유.
     _slopeColW = w + 24;
     // 버튼 폭 = 글자 + 좌우 패딩 12*2.
-    _routeBtnW = _textWidth('경로 보기',
-            SDSTextStyle.bold.copyWith(fontSize: 14, height: 16 / 14)) +
+    _routeBtnW =
+        _textWidth(
+          '경로 보기',
+          SDSTextStyle.bold.copyWith(fontSize: 14, height: 16 / 14),
+        ) +
         24;
   }
 
@@ -146,16 +153,18 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   // ───────────────────────── 필터·집계 ─────────────────────────
 
   List<Map<String, dynamic>> get _filteredTracks => _tracks.where((r) {
-        if (_resortFilter != null &&
-            (r['resort_id'] as num?)?.toInt() != _resortFilter) return false;
-        if (_slopeFilter != null &&
-            (r['slope_id'] as num?)?.toInt() != _slopeFilter) return false;
-        final day = DateTime.tryParse(_datePart(_when(r)));
-        if (day == null) return false;
-        if (_sumStart != null && day.isBefore(_sumStart!)) return false;
-        if (_sumEnd != null && day.isAfter(_sumEnd!)) return false;
-        return true;
-      }).toList();
+    if (_resortFilter != null &&
+        (r['resort_id'] as num?)?.toInt() != _resortFilter)
+      return false;
+    if (_slopeFilter != null &&
+        (r['slope_id'] as num?)?.toInt() != _slopeFilter)
+      return false;
+    final day = DateTime.tryParse(_datePart(_when(r)));
+    if (day == null) return false;
+    if (_sumStart != null && day.isBefore(_sumStart!)) return false;
+    if (_sumEnd != null && day.isAfter(_sumEnd!)) return false;
+    return true;
+  }).toList();
 
   /// 기간·필터가 적용된 라이딩의 합계. 기존 라이트 화면과 같은 계산이다.
   Map<String, dynamic> get _summary {
@@ -192,7 +201,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       final days = <DateTime>[
         for (final t in _filteredTracks)
           if (DateTime.tryParse(_datePart(_when(t))) != null)
-            DateTime.parse(_datePart(_when(t)))
+            DateTime.parse(_datePart(_when(t))),
       ]..sort();
       if (days.isEmpty) return const [];
       s ??= days.first;
@@ -225,8 +234,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     return [for (final v in xs) acc += v];
   }
 
-  String get _rangeStartLabel =>
-      _days.isEmpty ? '' : _ymdShort(_days.first);
+  String get _rangeStartLabel => _days.isEmpty ? '' : _ymdShort(_days.first);
   String get _rangeEndLabel => _days.isEmpty ? '' : _ymdShort(_days.last);
 
   String _ymdShort(DateTime d) =>
@@ -247,6 +255,28 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) => _page(c.maxWidth));
+  }
+
+  /// 필터칩 + 배지 묶음은 **카드(블록) 우측 끝**에 정렬한다.
+  /// 블록(최대 1200)이 가운데 서므로 블록 바깥 여백은 `(avail - 블록)/2`이고,
+  /// 창이 좁아지면 그 값이 페이지 여백(40)으로 수렴한다 → 어느 폭에서든
+  /// 배지 오른쪽이 카드 오른쪽과 같은 선에 선다.
+  /// 타블렛/모바일 레이아웃 — 웹 공통 브레이크포인트(1024)를 그대로 쓴다.
+  bool get _tablet => !context.isDesktop;
+
+  /// 페이지 좌우 여백 — PC 40 / 타블렛 24(목업).
+  double get _pagePad => _tablet ? 24 : DataLabStyle.pagePadding;
+
+  double _blockSideGap(double avail) {
+    final blockW = (avail - DataLabStyle.pagePadding * 2).clamp(
+      0.0,
+      DataLabStyle.dashboardWidth,
+    );
+    return (avail - blockW) / 2;
+  }
+
+  Widget _page(double avail) {
     return Container(
       // 콘텐츠가 뷰포트보다 짧을 때를 위한 바탕(그라데이션 시작색).
       color: SDSColor.gray900,
@@ -257,86 +287,81 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             // 밝아진다) → 뷰포트가 아니라 스크롤 콘텐츠에 입힌다.
             child: Container(
               decoration: const BoxDecoration(
-                  gradient: DataLabStyle.pageGradient),
-              child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: DataLabStyle.pagePadding),
-              child: DataLabStyle.block(
-                width: DataLabStyle.dashboardWidth,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 58),
-                    _header(),
-                    const SizedBox(height: 49),
-                    _statRow1(),
-                    const SizedBox(height: 15),
-                    _statRow2(),
-                    const SizedBox(height: 48),
-                    _ridingCard(),
-                    const SizedBox(height: 40),
-                    _paymentInfoButton(),
-                    const SizedBox(height: 60),
-                  ],
-                ),
+                gradient: DataLabStyle.pageGradient,
               ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: _pagePad),
+                child: DataLabStyle.block(
+                  width: DataLabStyle.dashboardWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 58),
+                      _header(),
+                      const SizedBox(height: 49),
+                      _statRow1(),
+                      const SizedBox(height: 15),
+                      _statRow2(),
+                      const SizedBox(height: 48),
+                      _ridingCard(),
+                      SizedBox(height: _tablet ? 34 : 40),
+                      _paymentInfoButton(),
+                      // 페이지 끝 여백 — 버튼이 화면 밑단에 붙어 보이지 않게.
+                      // 타블렛은 바닥에 필터 바가 떠 있어 더 넉넉히 둔다.
+                      SizedBox(height: _tablet ? 150 : 100),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-          _floatingBadge(),
+          ..._floatingControls(avail),
         ],
       ),
     );
   }
 
-  /// 타이틀 + 우측 필터칩(기간 · 스키장 · 슬로프).
-  Widget _header() => Row(
-        children: [
-          Expanded(
-            child: Text(
-              '데이터랩',
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: 32, color: SDSColor.snowliveWhite),
-            ),
-          ),
-          const SizedBox(width: 36),
-          _dateChip(),
-          const SizedBox(width: 6),
-          _resortChip(),
-          // 슬로프는 스키장을 고른 뒤에만 고를 수 있다 → 그 전엔 숨긴다.
-          if (_resortFilter != null) ...[
-            const SizedBox(width: 6),
-            _slopeChip(),
-          ],
-        ],
-      );
+  /// 타이틀. 필터칩은 화면에 떠 있어서([_floatingControls]) 여기 없다.
+  Widget _header() => Align(
+    alignment: Alignment.centerLeft,
+    child: Text(
+      '데이터랩',
+      style: SDSTextStyle.bold.copyWith(
+        // 목업 PC 32 / 타블렛 20.
+        fontSize: _tablet ? 20 : 32,
+        color: SDSColor.snowliveWhite,
+      ),
+    ),
+  );
 
-  Widget _chip({required Widget child, required VoidCallback? onTap,
-          EdgeInsets padding = const EdgeInsets.only(left: 18, right: 12)}) =>
-      dataLabChipShell(child: child, onTap: onTap, padding: padding);
+  Widget _chip({
+    required Widget child,
+    required VoidCallback? onTap,
+    EdgeInsets padding = const EdgeInsets.only(left: 14, right: 9),
+  }) => dataLabChipShell(child: child, onTap: onTap, padding: padding);
 
   TextStyle get _chipTextStyle => dataLabChipTextStyle;
 
   Widget _dateChip() => _chip(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
-        onTap: _pickRange,
-        child: (_sumStart == null || _sumEnd == null)
-            // 전체 기간이면 '전체 기간 — 전체 기간'이 되지 않게 한 줄로 둔다.
-            ? Text('전체 기간', style: _chipTextStyle)
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_ymdDot(_sumStart), style: _chipTextStyle),
-                  Container(
-                    width: 8,
-                    height: 1,
-                    margin: const EdgeInsets.symmetric(horizontal: 8),
-                    color: DataLabStyle.chipBorder,
-                  ),
-                  Text(_ymdDot(_sumEnd), style: _chipTextStyle),
-                ],
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    onTap: _pickRange,
+    child: (_sumStart == null || _sumEnd == null)
+        // 전체 기간이면 '전체 기간 — 전체 기간'이 되지 않게 한 줄로 둔다.
+        ? Text('전체 기간', style: _chipTextStyle)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_ymdDot(_sumStart), style: _chipTextStyle),
+              Container(
+                width: 8,
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                color: DataLabStyle.chipBorder,
               ),
-      );
+              Text(_ymdDot(_sumEnd), style: _chipTextStyle),
+            ],
+          ),
+  );
 
   Widget _resortChip() {
     final items = <int?, String>{null: '전체 스키장'};
@@ -356,11 +381,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
+  /// 스키장을 고른 상태면 그 스키장의 슬로프만, 아니면 **전체 슬로프**를 담는다.
   Widget _slopeChip() {
     final items = <int?, String>{null: '전체 슬로프'};
     for (final t in _tracks) {
       if (_resortFilter != null &&
-          (t['resort_id'] as num?)?.toInt() != _resortFilter) continue;
+          (t['resort_id'] as num?)?.toInt() != _resortFilter) {
+        continue;
+      }
       final id = (t['slope_id'] as num?)?.toInt();
       if (id != null) items[id] = '${t['slope'] ?? id}';
     }
@@ -384,13 +412,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     required int? value,
     required ValueChanged<int?> onChanged,
     required String title,
-  }) =>
-      DataLabDropChip(
-        label: label,
-        items: items,
-        onChanged: onChanged,
-        title: title,
-      );
+  }) => DataLabDropChip(
+    label: label,
+    items: items,
+    onChanged: onChanged,
+    title: title,
+  );
 
   // ───────────────────────── 통계 카드 ─────────────────────────
 
@@ -419,7 +446,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               value: _fmtDurSec(s['dur'] as double),
               chart: DataLabBarChart(
                 values: _series(
-                    (t) => (t['duration_s'] as num?)?.toDouble() ?? 0),
+                  (t) => (t['duration_s'] as num?)?.toDouble() ?? 0,
+                ),
                 gradient: const [Color(0xFF5736B7), Color(0xFF412472)],
               ),
             ),
@@ -431,8 +459,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               value: _fmtDistance(s['dist'] as double),
               valueOnRight: true,
               chart: DataLabLineChart(
-                values: _cumulative(_series(
-                    (t) => ((t['distance'] as num?)?.toDouble() ?? 0) / 1000)),
+                values: _cumulative(
+                  _series(
+                    (t) => ((t['distance'] as num?)?.toDouble() ?? 0) / 1000,
+                  ),
+                ),
               ),
             ),
           ),
@@ -448,14 +479,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       height: 250,
       child: Row(
         children: [
+          // 목업 비율 — PC는 1:1(443:443), 타블렛은 443:303.
           Expanded(
-            child: _speedCard(
-              avg: s['avg'] as double,
-              max: s['max'] as double,
-            ),
+            flex: _tablet ? 443 : 1,
+            child: _speedCard(avg: s['avg'] as double, max: s['max'] as double),
           ),
           const SizedBox(width: 10),
-          Expanded(child: _scoreCard(s)),
+          Expanded(flex: _tablet ? 303 : 1, child: _scoreCard(s)),
         ],
       ),
     );
@@ -464,70 +494,77 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 평균·최고 속도 카드 — 목업처럼 좌(평균) / 세로 구분선 / 우(최고) 2단이다.
   /// 아래 분포 차트는 전체 라이더 분포 데이터가 생기면 들어간다.
   Widget _speedCard({required double avg, required double max}) => Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: DataLabStyle.cardBg,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                      child: _speedPart('평균 속도',
-                          '${avg.toStringAsFixed(2)} km/h')),
-                  Container(
-                    width: 1,
-                    margin: const EdgeInsets.symmetric(horizontal: 20),
-                    // 선은 흰색이 아니라 검정 투명도로 — 레이더 격자와 같은 방식.
-                    color: SDSColor.snowliveBlack.withOpacity(0.2),
-                  ),
-                  Expanded(
-                      child: _speedPart('최고 속도',
-                          '${max.toStringAsFixed(2)} km/h')),
-                ],
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: DataLabStyle.cardBg,
+      borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
+      boxShadow: DataLabStyle.cardShadow,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _speedPart('평균 속도', '${avg.toStringAsFixed(2)} km/h'),
               ),
-            ),
-            const Spacer(),
-            DataLabDistributionChart(
-              buckets: _dummySpeedBuckets,
-              minSpeed: _kSpeedMin,
-              maxSpeed: _kSpeedMax,
-              myAvg: avg,
-              myMax: max,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('${_kSpeedMin.round()}km/h', style: _axisLabelStyle),
-                Text('전체 라이더 분포', style: _axisLabelStyle),
-                Text('${_kSpeedMax.round()}km/h', style: _axisLabelStyle),
-              ],
-            ),
+              Container(
+                width: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 20),
+                // 선은 흰색이 아니라 검정 투명도로 — 레이더 격자와 같은 방식.
+                color: SDSColor.snowliveBlack.withOpacity(0.2),
+              ),
+              Expanded(
+                child: _speedPart('최고 속도', '${max.toStringAsFixed(2)} km/h'),
+              ),
+            ],
+          ),
+        ),
+        const Spacer(),
+        DataLabDistributionChart(
+          buckets: _dummySpeedBuckets,
+          minSpeed: _kSpeedMin,
+          maxSpeed: _kSpeedMax,
+          myAvg: avg,
+          myMax: max,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('${_kSpeedMin.round()}km/h', style: _axisLabelStyle),
+            Text('전체 라이더 분포', style: _axisLabelStyle),
+            Text('${_kSpeedMax.round()}km/h', style: _axisLabelStyle),
           ],
         ),
-      );
+      ],
+    ),
+  );
 
   /// 라벨·값 크기는 다른 통계 카드와 똑같이 간다(목업은 값이 18이지만
   /// 카드끼리 글자 크기가 달라 보이는 게 더 어색하다).
   Widget _speedPart(String label, String value) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: SDSTextStyle.regular.copyWith(
-                  fontSize: 14,
-                  color: SDSColor.snowliveWhite
-                      .withOpacity(DataLabStyle.subText))),
-          const SizedBox(height: 4),
-          Text(value,
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: 24, color: SDSColor.snowliveWhite)),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: _tablet ? 12 : 14,
+          color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        value,
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: _statValueFont,
+          color: SDSColor.snowliveWhite,
+        ),
+      ),
+    ],
+  );
 
   /// 분포가 덮는 속도 범위(목업 18~88km/h).
   static const double _kSpeedMin = 18;
@@ -561,7 +598,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
+        boxShadow: DataLabStyle.cardShadow,
       ),
       child: Row(
         // 목업의 레이더는 카드 **오른쪽·아래 패딩에 맞춰** 붙는다.
@@ -571,27 +609,38 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('합산 점수',
-                    style: SDSTextStyle.regular.copyWith(
-                        fontSize: 14,
-                        color: SDSColor.snowliveWhite
-                            .withOpacity(DataLabStyle.subText))),
+                Text(
+                  '합산 점수',
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: _tablet ? 12 : 14,
+                    color: SDSColor.snowliveWhite.withOpacity(
+                      DataLabStyle.subText,
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text((s['score'] as double).toStringAsFixed(2),
-                    style: SDSTextStyle.bold.copyWith(
-                        fontSize: 24, color: SDSColor.snowliveWhite)),
+                Text(
+                  (s['score'] as double).toStringAsFixed(2),
+                  style: SDSTextStyle.bold.copyWith(
+                    fontSize: _statValueFont,
+                    color: SDSColor.snowliveWhite,
+                  ),
+                ),
                 const Spacer(),
-                Text('합산 점수가 스노우라이브 유저 중 상위 --%에 속해요',
-                    style: _axisLabelStyle),
+                Text('합산 점수가 스노우라이브 유저 중 상위 --%에 속해요', style: _axisLabelStyle),
               ],
             ),
           ),
           const SizedBox(width: 12),
           Align(
             alignment: Alignment.bottomRight,
+            // 타블렛 카드는 303폭이라 레이더를 줄여야 글 자리가 남는다(목업 격자 87).
             child: DataLabRadarChart(
               values: values,
               labels: const ['횟수', '시간', '거리', '평균속도', '최고속도'],
+              radius: _tablet ? 44 : 56,
+              labelPad: _tablet ? 30 : 42,
+              labelSize: _tablet ? 10 : 12,
             ),
           ),
         ],
@@ -609,25 +658,29 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     required String label,
     required String value,
     bool valueOnRight = false,
-    double valueSize = 24,
+    double? valueSize,
     Widget? chart,
   }) {
     final labelWidget = Text(
       label,
       style: SDSTextStyle.regular.copyWith(
-          fontSize: 14,
-          color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText)),
+        fontSize: _tablet ? 12 : 14,
+        color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+      ),
     );
     final valueWidget = Text(
       value,
-      style: SDSTextStyle.bold
-          .copyWith(fontSize: valueSize, color: SDSColor.snowliveWhite),
+      style: SDSTextStyle.bold.copyWith(
+        fontSize: valueSize ?? _statValueFont,
+        color: SDSColor.snowliveWhite,
+      ),
     );
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
+        boxShadow: DataLabStyle.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -669,156 +722,347 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
+  /// 차트 축·보조 문구 — 목업 PC 10 / 타블렛 10에서 **둘 다 +2**.
   TextStyle get _axisLabelStyle => SDSTextStyle.regular.copyWith(
-        fontSize: 12,
-        color: SDSColor.snowliveWhite.withOpacity(0.2),
-      );
+    fontSize: 12,
+    color: SDSColor.snowliveWhite.withOpacity(0.2),
+  );
 
   // ───────────────────────── 내 라이딩 ─────────────────────────
 
   /// 열 구성은 **지금 코드가 보여주던 항목 그대로**다(디자인 열은 최신이 아님).
   /// 날짜는 그룹 머리글로 빠지고, 최고속도는 노이즈가 커서 넣지 않는다.
   static const List<String> _colHeads = [
-    '시간', '스키장', '슬로프', '거리(m)', '최고속도', '평균속도', '경사도', '진행률',
-    '거리점수', '경사점수', '속도점수', '총점', '경로',
+    '시간',
+    '스키장',
+    '슬로프',
+    '거리(m)',
+    '최고속도',
+    '평균속도',
+    '경사도',
+    '진행률',
+    '거리점수',
+    '경사점수',
+    '속도점수',
+    '총점',
+    '경로',
   ];
+
   /// 슬로프(index 2)는 고정폭이라 flex를 쓰지 않는다(값은 자리 맞춤용).
   static const List<int> _colFlex = [
-    55, 85, 0, 65, 70, 70, 65, 65, 65, 65, 65, 60, 80,
+    55,
+    85,
+    0,
+    65,
+    70,
+    70,
+    65,
+    65,
+    65,
+    65,
+    65,
+    60,
+    80,
   ];
   static const int _slopeCol = 2;
 
   Widget _ridingCard() => Container(
-        // 타이틀·버튼 행이 커진 만큼 위 여백도 같이 늘린다.
-        padding: const EdgeInsets.fromLTRB(20, 30, 20, 20),
-        decoration: BoxDecoration(
-          color: DataLabStyle.cardBg,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    // 타이틀·버튼 행이 커진 만큼 위 여백도 같이 늘린다.
+    padding: const EdgeInsets.fromLTRB(20, 30, 20, 20),
+    decoration: BoxDecoration(
+      color: DataLabStyle.cardBg,
+      // 리스트 카드만 라운드가 20이다(통계 카드는 12).
+      borderRadius: BorderRadius.circular(DataLabStyle.listCardRadius),
+      boxShadow: DataLabStyle.cardShadow,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('내 라이딩',
-                      style: SDSTextStyle.bold.copyWith(
-                          fontSize: 18, color: SDSColor.snowliveWhite)),
+            Expanded(
+              child: Text(
+                '내 라이딩',
+                style: SDSTextStyle.bold.copyWith(
+                  // 목업은 PC 16 / 타블렛 16 → 둘 다 +2.
+                  fontSize: 18,
+                  color: SDSColor.snowliveWhite,
                 ),
-                _smallChip('여러 경로 한 번에 보기', _openMultiRoute),
-              ],
+              ),
             ),
-            const SizedBox(height: 20),
-            if (_loadingTracks)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_byDate.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: Center(
-                  child: Text(
-                    _tracks.isEmpty
-                        ? '아직 기록된 라이딩이 없어요. 폴리곤 라이딩 후 확인해주세요.'
-                        : '조건에 맞는 라이딩이 없어요.',
-                    style: SDSTextStyle.regular.copyWith(
-                        fontSize: 14,
-                        color: SDSColor.snowliveWhite
-                            .withOpacity(DataLabStyle.subText)),
-                  ),
-                ),
-              )
-            else
-              for (final g in _byDate) ...[
-                Text(_ymdDotStr(g.key),
-                    style: SDSTextStyle.bold.copyWith(
-                        fontSize: 16, color: SDSColor.snowliveWhite)),
-                const SizedBox(height: 16),
-                _tableHeader(),
-                for (final t in g.value) _tableRow(t),
-                const SizedBox(height: 36),
-              ],
+            _smallChip('여러 경로 한 번에 보기', _openMultiRoute),
           ],
         ),
-      );
+        const SizedBox(height: 20),
+        if (_loadingTracks)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_byDate.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: Text(
+                _tracks.isEmpty
+                    ? '아직 기록된 라이딩이 없어요. 폴리곤 라이딩 후 확인해주세요.'
+                    : '조건에 맞는 라이딩이 없어요.',
+                style: SDSTextStyle.regular.copyWith(
+                  fontSize: 14,
+                  color: SDSColor.snowliveWhite.withOpacity(
+                    DataLabStyle.subText,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          _scrollableTable(),
+      ],
+    ),
+  );
 
-  /// 목업의 표는 카드 패딩(20) 안에서 좌우로 20을 더 들여쓴다.
-  /// 다만 맨 끝 '경로' 열은 버튼이라 오른쪽은 10만 둔다(버튼이 끝에 붙게).
-  static const EdgeInsets _tableInset = EdgeInsets.only(left: 20, right: 10);
+  /// 표가 제 폭([_kTableMinW])보다 좁은 자리에 들어가면 **가로로 스크롤**한다.
+  /// 열이 13개라 타블렛에서는 그대로는 다 안 들어간다. 행이 `Expanded`로
+  /// 폭을 나누므로 스크롤 안에서는 폭을 고정해 줘야 한다(무한 폭이면 터진다).
+  static const double _kTableMinW = 1130;
 
-  Widget _tableHeader() => Container(
-        height: 54,
-        padding: _tableInset,
-        decoration: const BoxDecoration(color: DataLabStyle.chipBg),
-        child: Row(
+  Widget _scrollableTable() => LayoutBuilder(
+    builder: (context, c) {
+      final full = math.max(c.maxWidth, _kTableMinW);
+      // 다 들어가면 쪼갤 필요가 없다 — 한 덩어리로 그린다.
+      if (full <= c.maxWidth) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (var i = 0; i < _colHeads.length; i++)
-              if (i == _slopeCol)
-                _fixedCell(_colHeads[i], _slopeColW, header: true)
-              else if (i == _colHeads.length - 1)
-                Expanded(
-                  flex: _colFlex[i],
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: SizedBox(
-                      width: _routeBtnW,
-                      child: Center(
-                        child: Text(
-                          _colHeads[i],
-                          style: SDSTextStyle.regular.copyWith(
-                            fontSize: 14,
-                            color: SDSColor.snowliveWhite
-                                .withOpacity(DataLabStyle.subText),
-                          ),
+            for (final g in _byDate) ...[
+              _dateHead(g.key),
+              _tableHeader(),
+              for (final t in g.value) _tableRow(t),
+              const SizedBox(height: _kGroupGap),
+            ],
+          ],
+        );
+      }
+      // 좁으면 가로로 스크롤하되 **시간 열은 왼쪽에 고정**한다.
+      // 고정 열을 Stack 위에 올려야 스크롤 내용이 그 뒤로 지나간다.
+      return Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: _kTimeColW),
+            child: ScrollConfiguration(
+              // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
+              behavior: const _TableScrollBehavior(),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: full - _kTimeColW,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final g in _byDate) ...[
+                        const SizedBox(height: _kDateHeadH),
+                        _tableHeader(skipTime: true),
+                        for (final t in g.value) _tableRow(t, skipTime: true),
+                        const SizedBox(height: _kGroupGap),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: _kTimeColW,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final g in _byDate) ...[
+                  _dateHead(g.key, pinned: true),
+                  _timeStripCell(_colHeads[0], header: true),
+                  for (final t in g.value) _timeStripCell(_hm(_when(t))),
+                  const ColoredBox(
+                    color: DataLabStyle.cardBg,
+                    child: SizedBox(height: _kGroupGap, width: double.infinity),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  /// 고정 폭 '시간' 열. 표 왼쪽 여백 + 셀 좌우 여백까지 포함한 값이다.
+  static const double _kTimeColW = 78;
+
+  /// 날짜 머리글 한 덩어리(글줄 18 + 아래 간격)와 그룹 사이 간격.
+  /// 고정 열과 스크롤 열의 높이가 어긋나면 행이 틀어지므로 둘 다 이 값을 쓴다.
+  static const double _kDateHeadH = 45;
+  static const double _kGroupGap = 36;
+
+  /// 날짜 머리글. 고정 열 쪽에서는 폭이 78뿐이라 [OverflowBox]로 넘겨 그린다
+  /// (스크롤되는 표 위에 겹쳐 그려지므로 가려지지 않는다).
+  Widget _dateHead(String key, {bool pinned = false}) {
+    final text = Text(
+      _ymdDotStr(key),
+      maxLines: 1,
+      softWrap: false,
+      style: SDSTextStyle.bold.copyWith(
+        fontSize: 16,
+        color: SDSColor.snowliveWhite,
+      ),
+    );
+    if (!pinned) {
+      return SizedBox(
+        height: _kDateHeadH,
+        child: Align(alignment: Alignment.centerLeft, child: text),
+      );
+    }
+    return ColoredBox(
+      color: DataLabStyle.cardBg,
+      child: SizedBox(
+        height: _kDateHeadH,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OverflowBox(
+            alignment: Alignment.centerLeft,
+            maxWidth: 300,
+            child: text,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 고정 열의 셀 한 칸 — 뒤로 표가 지나가므로 바탕을 꼭 칠한다.
+  Widget _timeStripCell(String text, {bool header = false}) => Container(
+    height: _rowH,
+    padding: EdgeInsets.only(left: _tableInset.left),
+    decoration: BoxDecoration(
+      color: header ? DataLabStyle.chipBg : DataLabStyle.cardBg,
+      border: header
+          ? null
+          : const Border(bottom: BorderSide(color: DataLabStyle.tableLine)),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: _cellFont,
+            color: SDSColor.snowliveWhite.withOpacity(
+              header ? DataLabStyle.subText : 0.8,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// PC는 좌 20 / 우 10(버튼이 끝에 붙게). 타블렛은 폭이 빠듯해 좌우 10이다.
+  EdgeInsets get _tableInset => _tablet
+      ? const EdgeInsets.symmetric(horizontal: 10)
+      : const EdgeInsets.only(left: 20, right: 10);
+
+  /// 표 행·헤더 높이와 글자 — PC 54/14, 타블렛 41/13(목업).
+  /// 목업 타블렛은 41이지만 좁은 화면에서 답답해 48로 키웠다(사용자 확정).
+  double get _rowH => _tablet ? 48 : 54;
+
+  /// 통계 카드 값 — PC 24 / 타블렛 20(목업).
+  double get _statValueFont => _tablet ? 20 : 24;
+
+  /// 목업은 PC 12 / 타블렛 13이지만 화면에서 작아 **둘 다 +2** 했다(사용자 확정).
+  double get _cellFont => _tablet ? 15 : 14;
+
+  /// [skipTime]이면 0번(시간) 열을 빼고 그린다 — 그 열은 왼쪽에 고정돼 있다.
+  Widget _tableHeader({bool skipTime = false}) => Container(
+    height: _rowH,
+    padding: skipTime ? EdgeInsets.only(right: _tableInset.right) : _tableInset,
+    decoration: const BoxDecoration(color: DataLabStyle.chipBg),
+    child: Row(
+      children: [
+        for (var i = skipTime ? 1 : 0; i < _colHeads.length; i++)
+          if (i == _slopeCol)
+            _fixedCell(_colHeads[i], _slopeColW, header: true)
+          else if (i == _colHeads.length - 1)
+            Expanded(
+              flex: _colFlex[i],
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: _routeBtnW,
+                  child: Center(
+                    child: Text(
+                      _colHeads[i],
+                      style: SDSTextStyle.regular.copyWith(
+                        fontSize: _cellFont,
+                        color: SDSColor.snowliveWhite.withOpacity(
+                          DataLabStyle.subText,
                         ),
                       ),
                     ),
                   ),
-                )
-              else
-                _cell(_colHeads[i], _colFlex[i],
-                    header: true, right: i >= 3 && i <= 11),
-          ],
-        ),
-      );
+                ),
+              ),
+            )
+          else
+            // 모든 항목은 좌측 정렬이다(사용자 확정) — 숫자 열도 오른쪽으로
+            // 붙이지 않는다.
+            _cell(_colHeads[i], _colFlex[i], header: true),
+      ],
+    ),
+  );
 
-  Widget _tableRow(Map<String, dynamic> t) {
+  Widget _tableRow(Map<String, dynamic> t, {bool skipTime = false}) {
     final viewable = t['viewable'] == true;
     final cov = t['coverage'];
     return Container(
-      height: 54,
-      padding: _tableInset,
+      height: _rowH,
+      padding: skipTime
+          ? EdgeInsets.only(right: _tableInset.right)
+          : _tableInset,
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: DataLabStyle.tableLine)),
       ),
       child: Row(
         children: [
-          _cell(_hm(_when(t)), _colFlex[0]),
+          if (!skipTime) _cell(_hm(_when(t)), _colFlex[0]),
           _cell('${t['resort_name'] ?? '-'}', _colFlex[1]),
           _fixedCell('${t['slope'] ?? '-'}', _slopeColW),
-          _cell('${t['distance'] ?? 0}', _colFlex[3], right: true),
-          _cell('${t['max_speed'] ?? 0}', _colFlex[4], right: true),
-          _cell('${t['avg_speed'] ?? 0}', _colFlex[5], right: true),
-          _cell('${t['gradient'] ?? 0}%', _colFlex[6], right: true),
-          _cell(cov == null ? '-' : '$cov%', _colFlex[7], right: true),
-          _cell(_numStr(t['score_dist']), _colFlex[8], right: true),
-          _cell(_numStr(t['score_grad']), _colFlex[9], right: true),
-          _cell(_numStr(t['score_speed']), _colFlex[10], right: true),
-          _cell('${t['score'] ?? 0}', _colFlex[11],
-              right: true, color: SDSColor.snowliveWhite),
+          _cell('${t['distance'] ?? 0}', _colFlex[3]),
+          _cell('${t['max_speed'] ?? 0}', _colFlex[4]),
+          _cell('${t['avg_speed'] ?? 0}', _colFlex[5]),
+          _cell('${t['gradient'] ?? 0}%', _colFlex[6]),
+          _cell(cov == null ? '-' : '$cov%', _colFlex[7]),
+          _cell(_numStr(t['score_dist']), _colFlex[8]),
+          _cell(_numStr(t['score_grad']), _colFlex[9]),
+          _cell(_numStr(t['score_speed']), _colFlex[10]),
+          _cell(
+            '${t['score'] ?? 0}',
+            _colFlex[11],
+            color: SDSColor.snowliveWhite,
+          ),
           Expanded(
             flex: _colFlex[12],
             child: Align(
               alignment: Alignment.centerRight,
               child: viewable
-                  ? _smallChip('경로 보기',
+                  ? _smallChip(
+                      '경로 보기',
                       () => _openRideDialog(
-                          (t['riding_track_id'] as num).toInt(),
-                          '${t['slope'] ?? ''}'),
+                        (t['riding_track_id'] as num).toInt(),
+                        '${t['slope'] ?? ''}',
+                      ),
                       fontSize: 14,
                       vertical: 9,
-                      background: DataLabStyle.rowButtonBg)
+                      background: DataLabStyle.rowButtonBg,
+                    )
                   : const SizedBox.shrink(),
             ),
           ),
@@ -840,20 +1084,24 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 14,
-                color: SDSColor.snowliveWhite
-                    .withOpacity(header ? DataLabStyle.subText : 0.8),
+                fontSize: _cellFont,
+                color: SDSColor.snowliveWhite.withOpacity(
+                  header ? DataLabStyle.subText : 0.8,
+                ),
               ),
             ),
           ),
         ),
       );
 
-  Widget _cell(String text, int flex,
-      {bool header = false,
-      bool right = false,
-      bool center = false,
-      Color? color}) {
+  Widget _cell(
+    String text,
+    int flex, {
+    bool header = false,
+    bool right = false,
+    bool center = false,
+    Color? color,
+  }) {
     return Expanded(
       flex: flex,
       child: Padding(
@@ -868,10 +1116,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             overflow: TextOverflow.ellipsis,
             // 다크 배경에선 같은 두께도 굵어 보여 헤더까지 regular로 둔다.
             style: SDSTextStyle.regular.copyWith(
-              fontSize: 14,
-              color: color ??
-                  SDSColor.snowliveWhite
-                      .withOpacity(header ? DataLabStyle.subText : 0.8),
+              fontSize: _cellFont,
+              color:
+                  color ??
+                  SDSColor.snowliveWhite.withOpacity(
+                    header ? DataLabStyle.subText : 0.8,
+                  ),
             ),
           ),
         ),
@@ -880,30 +1130,39 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 보조 알약 버튼(여러 경로 보기 · 경로 보기).
-  Widget _smallChip(String label, VoidCallback onTap,
-          {double fontSize = 15,
-          double vertical = 10,
-          Color background = SDSColor.gray900}) =>
-      InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        splashFactory: NoSplash.splashFactory,
-        child: Container(
-          padding:
-              EdgeInsets.symmetric(horizontal: 12, vertical: vertical),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          // 글줄 16 고정 — 폰트 메트릭에 따라 버튼 높이가 들쭉날쭉하지 않게.
-          // 경로 보기는 16 + 패딩 9*2 = 34. 행 54 안에서 위아래 여백이 정확히 10이 된다.
-          child: Text(label,
-              style: SDSTextStyle.bold.copyWith(
-                  fontSize: fontSize,
-                  height: 16 / fontSize,
-                  color: SDSColor.snowliveWhite)),
+  Widget _smallChip(
+    String label,
+    VoidCallback onTap, {
+    double fontSize = 15,
+    double vertical = 10,
+    Color background = SDSColor.gray900,
+  }) => DataLabHover(
+    builder: (hovered) => InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      splashFactory: NoSplash.splashFactory,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12, vertical: vertical),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(6),
         ),
-      );
+        // 글줄 16 고정 — 폰트 메트릭에 따라 버튼 높이가 들쭉날쭉하지 않게.
+        // 경로 보기는 16 + 패딩 9*2 = 34. 행 54 안에서 위아래 여백이 정확히 10이 된다.
+        child: Text(
+          label,
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: fontSize,
+            height: 16 / fontSize,
+            // 어두운 바탕이라 바탕 대신 글자를 죽여 hover를 표시한다.
+            color: SDSColor.snowliveWhite.withOpacity(
+              hovered ? DataLabStyle.hoverContentOpacity : 1,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   // ───────────────────────── 팝업·액션 ─────────────────────────
 
@@ -932,8 +1191,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         : null;
     final userId = (uid is int) ? uid : int.tryParse('$uid');
     if (userId == null) return;
-    final res =
-        await _rideApi.fetchRideDetail(userId: userId, trackId: trackId);
+    final res = await _rideApi.fetchRideDetail(
+      userId: userId,
+      trackId: trackId,
+    );
     if (!mounted) return;
     if (!res.success || res.data is! Map) {
       showWebToast(context, '궤적을 불러오지 못했어요.');
@@ -941,8 +1202,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     }
     final detail = RideDetail.fromJson(Map<String, dynamic>.from(res.data));
     if (!mounted) return;
-    await showDataLabRoutePopup(context,
-        detail: detail, slopeName: slopeName);
+    await showDataLabRoutePopup(context, detail: detail, slopeName: slopeName);
   }
 
   /// 여러 경로 한 번에 보기 — 지금 화면의 **필터가 걸린 목록**을 그대로 넘긴다.
@@ -952,73 +1212,116 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         : null;
     final userId = (uid is int) ? uid : int.tryParse('$uid');
     if (userId == null) return;
-    await showDataLabMultiRoutePopup(context,
-        tracks: _filteredTracks, userId: userId);
+    await showDataLabMultiRoutePopup(
+      context,
+      tracks: _filteredTracks,
+      userId: userId,
+    );
   }
 
-  /// 우측 하단 플로팅 배지 — 누르면 시즌권 상태 팝업.
-  Widget _floatingBadge() => Positioned(
-        right: 40,
-        bottom: 96,
-        child: InkWell(
-          onTap: _openSeasonPassPopup,
-          borderRadius: BorderRadius.circular(30),
-          child: SizedBox(
-            width: 60,
-            height: 60,
-            child: ClipRect(
-              child: OverflowBox(
-                maxWidth: 60 * DataLabStyle.badgeZoom,
-                maxHeight: 60 * DataLabStyle.badgeZoom,
-                child: Image.asset(
-                  DataLabStyle.badgeAsset,
-                  width: 60 * DataLabStyle.badgeZoom,
-                  height: 60 * DataLabStyle.badgeZoom,
-                  filterQuality: FilterQuality.medium,
-                ),
+  /// 필터칩 + 시즌권 배지 — **스크롤과 무관하게 화면 위에 떠 있다.**
+  /// 우측 하단은 오픈채팅 버튼과 겹쳐서 우측 상단에 둔다.
+  static const double _kBadgeSize = 72;
+
+  /// 배지와 필터칩 사이 간격.
+  static const double _kBadgeGap = 30;
+
+  /// 묶음 위쪽 — 72짜리 배지의 세로 중심이 타이틀 중심과 맞는 값.
+  static const double _kControlsTop = 40;
+
+  /// PC — 필터칩 + 배지를 한 줄로 묶어 **카드 우측 끝**에 맞춰 띄운다.
+  /// 타블렛 — 목업대로 **필터칩은 바닥 가운데**, 배지는 우측 상단에 따로 띄운다.
+  List<Widget> _floatingControls(double avail) {
+    if (_tablet) {
+      return [
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: _kTabletBarBottom,
+          child: Center(child: _filterChips()),
+        ),
+        Positioned(right: _pagePad, top: _pagePad, child: _badge()),
+      ];
+    }
+    return [
+      Positioned(
+        top: _kControlsTop,
+        right: _blockSideGap(avail),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _filterChips(),
+            const SizedBox(width: _kBadgeGap),
+            _badge(),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// 바닥에서 띄우는 높이(목업 44).
+  static const double _kTabletBarBottom = 44;
+
+  Widget _filterChips() => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _dateChip(),
+      const SizedBox(width: 6),
+      _resortChip(),
+      const SizedBox(width: 6),
+      // 스키장을 안 골라도 슬로프만 따로 고를 수 있다 → 항상 꺼내 둔다.
+      _slopeChip(),
+    ],
+  );
+
+  Widget _badge() => DataLabHover(
+    builder: (hovered) => Opacity(
+      opacity: hovered ? DataLabStyle.hoverContentOpacity : 1,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _openSeasonPassPopup,
+        child: SizedBox(
+          width: _kBadgeSize,
+          height: _kBadgeSize,
+          child: ClipRect(
+            child: OverflowBox(
+              maxWidth: _kBadgeSize * DataLabStyle.badgeZoom,
+              maxHeight: _kBadgeSize * DataLabStyle.badgeZoom,
+              child: Image.asset(
+                DataLabStyle.badgeAsset,
+                width: _kBadgeSize * DataLabStyle.badgeZoom,
+                height: _kBadgeSize * DataLabStyle.badgeZoom,
+                filterQuality: FilterQuality.medium,
               ),
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   Future<void> _openSeasonPassPopup() async {
     final until = dataLabDotDate(_vm.validUntil.value);
     await showWebBoxPopup(
       context: context,
       title: '${_vm.seasonName.value ?? '시즌권'} 이용 중',
-      message: until.isEmpty
-          ? '데이터랩 프로 멤버십을 이용 중입니다.'
-          : '$until까지 이용할 수 있어요.',
+      message: until.isEmpty ? '데이터랩 프로 멤버십을 이용 중입니다.' : '$until까지 이용할 수 있어요.',
       primaryLabel: '확인',
       filledPrimary: false,
     );
   }
 
+  /// 구매 내역 — 목업(197:59142)은 표의 '경로 보기'와 같은 어두운 알약이다
+  /// (#111 · 라운드 6 · 좌우 12 / 상하 10 · bold 13 → 87×36).
   Widget _paymentInfoButton() => Center(
-        child: TextButton(
-          onPressed: () => showDataLabPaymentInfoPopup(context, _vm),
-          style: ButtonStyle(
-            splashFactory: NoSplash.splashFactory,
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-            animationDuration: Duration.zero,
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            ),
-            minimumSize: const WidgetStatePropertyAll(Size(0, 0)),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.hovered)
-                  ? SDSColor.snowliveWhite.withOpacity(0.6)
-                  : SDSColor.snowliveWhite,
-            ),
-          ),
-          child: Text('내 결제 정보',
-              style:
-                  SDSTextStyle.regular.copyWith(fontSize: 16, height: 20 / 16)),
-        ),
-      );
+    // 글자는 목업 13이지만 바로 위 '여러 경로 한 번에 보기' 알약과 맞춰 15다.
+    // 높이는 40(= 글줄 16 + 상하 12) — 목업 36보다 한 단계 크다.
+    child: _smallChip(
+      '내 결제 정보',
+      () => showDataLabPaymentInfoPopup(context, _vm),
+      vertical: 12,
+    ),
+  );
 
   // ───────────────────────── 포맷 ─────────────────────────
 
@@ -1039,10 +1342,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   String _ymdDot(DateTime? d) => d == null
       ? '전체 기간'
       : '${d.year}. ${d.month.toString().padLeft(2, '0')}. '
-          '${d.day.toString().padLeft(2, '0')}';
+            '${d.day.toString().padLeft(2, '0')}';
 
-  String _ymdDotStr(String ymd) =>
-      _ymdDot(DateTime.tryParse(ymd)) == '전체 기간' ? ymd : _ymdDot(DateTime.parse(ymd));
+  String _ymdDotStr(String ymd) => _ymdDot(DateTime.tryParse(ymd)) == '전체 기간'
+      ? ymd
+      : _ymdDot(DateTime.parse(ymd));
 
   String _fmtDistance(double m) =>
       m < 1000 ? '${m.round()}m' : '${(m / 1000).toStringAsFixed(2)}km';
@@ -1057,50 +1361,54 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   String _numStr(dynamic v) => v == null ? '-' : '$v';
 
-  String _comma(num v) => v
-      .toInt()
-      .toString()
-      .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
+  String _comma(num v) => v.toInt().toString().replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+    (m) => '${m[1]},',
+  );
 }
-
 
 /// 상단 필터칩 공통 셸 — 바탕 #111 · 테두리 #444 · 라운드 29 · **높이 36**(목업).
 /// 높이를 고정하지 않으면 글줄·테두리 때문에 37 안팎으로 흔들린다.
 const double _kChipHeight = 36;
 
-TextStyle get dataLabChipTextStyle => SDSTextStyle.bold
-    .copyWith(fontSize: 13, height: 16 / 13, color: SDSColor.snowliveWhite);
+TextStyle get dataLabChipTextStyle => SDSTextStyle.bold.copyWith(
+  fontSize: 13,
+  height: 16 / 13,
+  color: SDSColor.snowliveWhite,
+);
 
 Widget dataLabChipShell({
   required Widget child,
   required VoidCallback? onTap,
-  EdgeInsets padding = const EdgeInsets.only(left: 18, right: 12),
-}) =>
-    MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-        height: _kChipHeight,
-        alignment: Alignment.center,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: SDSColor.gray900,
-          border: Border.all(color: DataLabStyle.chipBorder),
-          borderRadius: BorderRadius.circular(29),
-          boxShadow: [
-            BoxShadow(
-              color: SDSColor.snowliveBlack.withOpacity(0.12),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: child,
-        ),
+  EdgeInsets padding = const EdgeInsets.only(left: 14, right: 9),
+}) => DataLabHover(
+  builder: (hovered) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Container(
+      height: _kChipHeight,
+      alignment: Alignment.center,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: SDSColor.gray900,
+        border: Border.all(color: DataLabStyle.chipBorder),
+        borderRadius: BorderRadius.circular(29),
+        boxShadow: [
+          BoxShadow(
+            color: SDSColor.snowliveBlack.withOpacity(0.12),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-    );
+      // 바탕이 #111이라 더 어두워질 수 없다 → 내용을 죽여 hover를 표시한다.
+      child: Opacity(
+        opacity: hovered ? DataLabStyle.hoverContentOpacity : 1,
+        child: child,
+      ),
+    ),
+  ),
+);
 
 /// 스키장·슬로프 필터 칩 — **트리거만 담은 위젯**이어야 공통 메뉴 앵커가 맞는다.
 class DataLabDropChip extends StatefulWidget {
@@ -1142,18 +1450,35 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
 
   @override
   Widget build(BuildContext context) => CompositedTransformTarget(
-        link: _link,
-        child: dataLabChipShell(
-          onTap: _open,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(widget.label, style: dataLabChipTextStyle),
-              const SizedBox(width: 1),
-              const Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 16, color: SDSColor.snowliveWhite),
-            ],
+    link: _link,
+    child: dataLabChipShell(
+      onTap: _open,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(widget.label, style: dataLabChipTextStyle),
+          const SizedBox(width: 1),
+          const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 16,
+            color: SDSColor.snowliveWhite,
           ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
+}
+
+/// 표 가로 스크롤 — 웹 기본 [ScrollBehavior]는 dragDevices에 마우스가 없어
+/// 손으로 끌 수 없다. 휠 스크롤만으로는 가로 이동이 어려워 마우스를 넣는다.
+class _TableScrollBehavior extends MaterialScrollBehavior {
+  const _TableScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
 }

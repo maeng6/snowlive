@@ -10,16 +10,35 @@ import 'package:flutter/material.dart';
 /// 색은 되도록 기존 SDS 토큰을 그대로 쓴다(#111111=gray900, #222222=gray800,
 /// #3D83ED=snowliveBlue). 토큰으로 못 덮는 건 [chipBg] 하나다.
 class DataLabStyle {
-  /// 페이지 배경 — 위 #111111을 30.66%까지 유지하다가 아래 #222222로.
+  /// 페이지 배경 — 위 #111111을 30.66%까지 유지하다가 아래로 밝아진다.
+  /// 목업 끝색은 #222222(=gray800)인데 카드와 같은 색이라 아래쪽에서 카드
+  /// 경계가 묻혔다 → 한 단계 어두운 [pageGradientEnd]로 내린다.
+  static const Color pageGradientEnd = Color(0xFF1A1A1A);
+
   static const LinearGradient pageGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [SDSColor.gray900, SDSColor.gray900, SDSColor.gray800],
+    colors: [SDSColor.gray900, SDSColor.gray900, pageGradientEnd],
     stops: [0, 0.3066, 1],
   );
 
   /// 카드 표면(#222222).
   static const Color cardBg = SDSColor.gray800;
+
+  /// 카드 그림자 — **비운다**(사용자 확정).
+  ///
+  /// 목업은 `0 4 20 rgba(0,0,0,0.08)`인데 다크 배경에서는 쓸 수가 없다.
+  /// 카드 둘레가 #111(밝기 17)이라 검정까지 17단계뿐이다 → 8%면 17 → 16으로
+  /// 한 단계라 띠가 지고, 띠가 안 질 만큼 진하게 하면 그림자가 아니라 검은
+  /// 후광이 된다. 카드(#222)와 배경(#111)의 면 대비만으로 이미 떠 보인다.
+  ///
+  /// 다시 넣게 되면 그림자보다 **윗면 1px 하이라이트**(흰색 5% 선)가 맞다 —
+  /// 가는 선이라 계조 문제가 없다.
+  static const List<BoxShadow> cardShadow = [];
+
+  /// 카드 라운드 — 통계 카드 12, '내 라이딩' 리스트 카드 20(목업).
+  static const double cardRadius = 12;
+  static const double listCardRadius = 20;
 
   /// 카드 위에 한 단계 더 눌러 앉는 행 — #111111을 50%로 깐다.
   static const Color rowBg = SDSColor.gray900;
@@ -40,6 +59,16 @@ class DataLabStyle {
   /// 표 행 구분선 — 흰색이 아니라 **검정 20%**다(목업 방식).
   static const Color tableLine = Color(0x33000000);
 
+  /// 박스 버튼 hover 규칙.
+  /// - **밝은 바탕**(흰색·gray100·파랑): 바탕 위에 [hoverScrim]을 덮어 살짝 어둡게.
+  /// - **어두운 바탕**(#111·#2C2C2C): 더 어두워질 여지가 없다 → 대신 내용(글자)을
+  ///   [hoverContentOpacity]까지 죽인다.
+  static const Color hoverScrim = Color(0x14000000);
+  static const double hoverContentOpacity = 0.55;
+
+  /// 밝은 바탕 버튼의 hover 바탕색.
+  static Color hovered(Color base) => Color.alphaBlend(hoverScrim, base);
+
   /// 본문 보조 텍스트 불투명도(설명 30% / 서브카피 50%).
   static const double dimText = 0.3;
   static const double subText = 0.5;
@@ -55,7 +84,8 @@ class DataLabStyle {
   /// 페이지 좌우 여백(웹 공통 가이드).
   static const double pagePadding = 40;
 
-  static const String badgeAsset = 'assets/imgs/datalab/snowlive_pro_badge.webp';
+  static const String badgeAsset =
+      'assets/imgs/datalab/snowlive_pro_badge.webp';
 
   /// 동의 체크 — 온보딩 약관과 같은 에셋을 쓴다.
   /// 미체크 에셋은 밝은 배경용(연회색 원)이라 다크 위에서는 체크된 것처럼
@@ -75,9 +105,10 @@ class DataLabStyle {
   static Widget block({required Widget child, double width = blockWidth}) =>
       LayoutBuilder(
         builder: (context, constraints) {
-          final w =
-              constraints.maxWidth < width ? constraints.maxWidth : width;
-          return Center(child: SizedBox(width: w, child: child));
+          final w = constraints.maxWidth < width ? constraints.maxWidth : width;
+          return Center(
+            child: SizedBox(width: w, child: child),
+          );
         },
       );
 }
@@ -99,8 +130,11 @@ class DataLabPopupSize {
   static const double maxHeight = 1100;
 
   /// [guide]는 목업 크기, [maxWidth]는 그 팝업의 폭 상한.
-  static Size of(BuildContext context,
-      {required Size guide, required double maxWidth}) {
+  static Size of(
+    BuildContext context, {
+    required Size guide,
+    required double maxWidth,
+  }) {
     final v = MediaQuery.of(context).size;
     // 목업이 쓰던 바깥 여백(가로 283 / 세로 260)을 그대로 떼고 남는 만큼 쓴다.
     final w = (v.width - (guideFrame.width - guide.width))
@@ -115,7 +149,9 @@ class DataLabPopupSize {
 
 /// 천단위 콤마(7700 → 7,700).
 String dataLabComma(int v) => v.toString().replaceAllMapped(
-    RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+  RegExp(r'(\d)(?=(\d{3})+$)'),
+  (m) => '${m[1]},',
+);
 
 /// 서버 날짜('2027-03-31' / '2027-03-31T..')를 목업 표기('2027. 03. 31')로.
 /// 형식이 다르면 원문을 그대로 돌려준다.
@@ -124,4 +160,27 @@ String dataLabDotDate(String? raw) {
   final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw);
   if (m == null) return raw;
   return '${m[1]}. ${m[2]}. ${m[3]}';
+}
+
+/// 마우스를 올렸는지를 [builder]로 넘겨주는 껍데기. 박스 버튼 hover 공통.
+/// 커서도 같이 포인터로 바꾼다.
+class DataLabHover extends StatefulWidget {
+  final Widget Function(bool hovered) builder;
+
+  const DataLabHover({super.key, required this.builder});
+
+  @override
+  State<DataLabHover> createState() => _DataLabHoverState();
+}
+
+class _DataLabHoverState extends State<DataLabHover> {
+  bool _on = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    onEnter: (_) => setState(() => _on = true),
+    onExit: (_) => setState(() => _on = false),
+    child: widget.builder(_on),
+  );
 }

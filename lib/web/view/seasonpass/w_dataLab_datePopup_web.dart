@@ -1,4 +1,5 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
 import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:flutter/gestures.dart';
@@ -353,12 +354,16 @@ class _DatePopupState extends State<_DatePopup> {
 
   Widget _confirmButton() => ElevatedButton(
     onPressed: _confirm,
-    style: ElevatedButton.styleFrom(
-      backgroundColor: SDSColor.snowliveBlue,
-      elevation: 0,
-      splashFactory: NoSplash.splashFactory,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-    ),
+    style:
+        ElevatedButton.styleFrom(
+          backgroundColor: SDSColor.snowliveBlue,
+          elevation: 0,
+          splashFactory: NoSplash.splashFactory,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        ).copyWith(
+          // 밝은 바탕 버튼은 hover에 바탕을 살짝 어둡게 한다.
+          overlayColor: const WidgetStatePropertyAll(DataLabStyle.hoverScrim),
+        ),
     child: Text(
       '확인',
       style: SDSTextStyle.bold.copyWith(
@@ -371,17 +376,20 @@ class _DatePopupState extends State<_DatePopup> {
 
   /// 전체 기간 — 기간 제한을 없앤다(start·end 모두 null).
   Widget _allPeriodButton() => Center(
-    child: InkWell(
-      onTap: () => widget.onClose(const DataLabDateRange(null, null)),
-      splashFactory: NoSplash.splashFactory,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-        child: Text(
-          '전체 기간 보기',
-          style: SDSTextStyle.regular.copyWith(
-            fontSize: 16,
-            height: 20 / 16,
-            color: _kAllPeriodText,
+    child: DataLabHover(
+      builder: (hovered) => InkWell(
+        onTap: () => widget.onClose(const DataLabDateRange(null, null)),
+        splashFactory: NoSplash.splashFactory,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          child: Text(
+            '전체 기간 보기',
+            // 면이 없는 글자 버튼이라 글자를 진하게 해서 hover를 표시한다.
+            style: SDSTextStyle.regular.copyWith(
+              fontSize: 16,
+              height: 20 / 16,
+              color: hovered ? SDSColor.gray900 : _kAllPeriodText,
+            ),
           ),
         ),
       ),

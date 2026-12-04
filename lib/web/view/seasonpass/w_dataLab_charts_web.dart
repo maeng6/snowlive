@@ -61,8 +61,7 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
         : widget.values.reduce((a, b) => a > b ? a : b);
     // 칸 수로 넘침을 직접 계산한다 — 스크롤 컨트롤러는 첫 프레임에 아직
     // 붙기 전이라 그때 읽으면 페이드가 한 박자 늦게 뜬다.
-    final contentW =
-        widget.values.length * (_kBarW + _kBarGap) - _kBarGap;
+    final contentW = widget.values.length * (_kBarW + _kBarGap) - _kBarGap;
     return LayoutBuilder(
       builder: (context, c) {
         final over = (contentW - c.maxWidth).clamp(0.0, double.infinity);
@@ -91,35 +90,35 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
             // expand가 없으면 스크롤뷰가 막대 폭만큼만 줄어 Stack 왼쪽에 붙는다
             // → reverse(오른쪽 정렬)가 먹지 않는다.
             child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // reverse로 두면 칸이 적을 때도 **오른쪽(최신)에 붙고**, 기간이
-              // 길어 넘칠 때는 최신부터 보인 채로 왼쪽(과거)으로 밀어 본다.
-              NotificationListener<ScrollNotification>(
-                onNotification: (n) {
-                  if (n.metrics.axis == Axis.horizontal &&
-                      (n.metrics.pixels - _offset).abs() > 1) {
-                    setState(() => _offset = n.metrics.pixels);
-                  }
-                  return false;
-                },
-                child: SingleChildScrollView(
-                  controller: _ctrl,
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  physics: const ClampingScrollPhysics(),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (var i = 0; i < widget.values.length; i++) ...[
-                        if (i > 0) const SizedBox(width: _kBarGap),
-                        _bar(widget.values[i], maxV),
+              fit: StackFit.expand,
+              children: [
+                // reverse로 두면 칸이 적을 때도 **오른쪽(최신)에 붙고**, 기간이
+                // 길어 넘칠 때는 최신부터 보인 채로 왼쪽(과거)으로 밀어 본다.
+                NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (n.metrics.axis == Axis.horizontal &&
+                        (n.metrics.pixels - _offset).abs() > 1) {
+                      setState(() => _offset = n.metrics.pixels);
+                    }
+                    return false;
+                  },
+                  child: SingleChildScrollView(
+                    controller: _ctrl,
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    physics: const ClampingScrollPhysics(),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < widget.values.length; i++) ...[
+                          if (i > 0) const SizedBox(width: _kBarGap),
+                          _bar(widget.values[i], maxV),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
             ),
           ),
         );
@@ -155,7 +154,6 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
       ),
     );
   }
-
 }
 
 /// 라이딩 거리 라인 차트 — 가로 그리드 4줄 + 누적 라인.
@@ -347,9 +345,7 @@ class DataLabDistributionChart extends StatelessWidget {
           // 폭이 넓어졌다고 간격을 벌리면 분포가 성겨 보인다.
           const pitch = _barW + _barGap;
           final n = (c.maxWidth / pitch).floor().clamp(2, 400);
-          final vals = [
-            for (var j = 0; j < n; j++) _sampleAt(j / (n - 1)),
-          ];
+          final vals = [for (var j = 0; j < n; j++) _sampleAt(j / (n - 1))];
           final maxV = vals.reduce((a, b) => a > b ? a : b);
           final avgIdx = _indexOf(myAvg, n);
           final maxIdx = _indexOf(myMax, n);
@@ -379,7 +375,8 @@ class DataLabDistributionChart extends StatelessWidget {
                                   : (i == maxIdx ? _kMineMax : _kBarBg),
                               // 바닥은 축에 붙으므로 위쪽만 둥글린다.
                               borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(10)),
+                                top: Radius.circular(10),
+                              ),
                             ),
                           ),
                         ),
@@ -388,10 +385,22 @@ class DataLabDistributionChart extends StatelessWidget {
                 ),
               ),
               // 내 평균 / 내 최고 말풍선 — 해당 막대 **바로 위**에 붙는다.
-              _pill('내 평균 속도', avgIdx, pitch, _kMineAvg, c.maxWidth,
-                  barH(avgIdx)),
-              _pill('내 최고 속도', maxIdx, pitch, _kMineMax, c.maxWidth,
-                  barH(maxIdx)),
+              _pill(
+                '내 평균 속도',
+                avgIdx,
+                pitch,
+                _kMineAvg,
+                c.maxWidth,
+                barH(avgIdx),
+              ),
+              _pill(
+                '내 최고 속도',
+                maxIdx,
+                pitch,
+                _kMineMax,
+                c.maxWidth,
+                barH(maxIdx),
+              ),
             ],
           );
         },
@@ -399,8 +408,14 @@ class DataLabDistributionChart extends StatelessWidget {
     );
   }
 
-  Widget _pill(String label, int idx, double pitch, Color color, double w,
-      double barHeight) {
+  Widget _pill(
+    String label,
+    int idx,
+    double pitch,
+    Color color,
+    double w,
+    double barHeight,
+  ) {
     const pillW = 76.0;
     // 말풍선이 카드 밖으로 나가지 않게 양끝에서 잡아준다.
     final center = pitch * idx + pitch / 2;
@@ -445,20 +460,27 @@ class DataLabRadarChart extends StatelessWidget {
   /// 축 이름(값과 같은 순서).
   final List<String> labels;
 
+  /// 오각형 반지름 / 라벨 여백 / 라벨 글자. 좁은 카드(타블렛)에서는 줄여 쓴다.
+  final double radius;
+  final double labelPad;
+  final double labelSize;
+
   const DataLabRadarChart({
     super.key,
     required this.values,
     required this.labels,
+    this.radius = _radius,
+    this.labelPad = _labelPad,
+    this.labelSize = 12,
   });
 
-  /// 오각형 반지름과 라벨이 앉을 여백. 목업은 46이지만 카드가 넓어져
-  /// 여백이 남아 조금 키웠다.
+  /// 기본값(PC) — 목업은 46이지만 카드가 넓어져 여백이 남아 조금 키웠다.
   static const double _radius = 56;
   static const double _labelPad = 42;
 
   @override
   Widget build(BuildContext context) {
-    final size = (_radius + _labelPad) * 2;
+    final size = (radius + labelPad) * 2;
     return SizedBox(
       width: size,
       height: size,
@@ -466,7 +488,9 @@ class DataLabRadarChart extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: CustomPaint(painter: _RadarPainter(values: values)),
+            child: CustomPaint(
+              painter: _RadarPainter(values: values, radius: radius),
+            ),
           ),
           for (var i = 0; i < labels.length; i++) _axisLabel(i, size),
         ],
@@ -480,15 +504,15 @@ class DataLabRadarChart extends StatelessWidget {
     final cosA = math.cos(a);
     // 라벨은 격자선 바깥에 둔다. 좌·우 축은 각각 바깥쪽으로 붙여야
     // 긴 이름(평균속도·최고속도)이 선을 타고 들어오지 않는다.
-    final x = c + cosA * (_radius + 10);
-    final y = c + math.sin(a) * (_radius + 14);
+    final x = c + cosA * (radius + 10);
+    final y = c + math.sin(a) * (radius + 14);
     final toRight = cosA > 0.1;
     final toLeft = cosA < -0.1;
     final text = Text(
       labels[i],
       style: SDSTextStyle.regular.copyWith(
-        fontSize: 12,
-        height: 16 / 12,
+        fontSize: labelSize,
+        height: 16 / labelSize,
         color: SDSColor.snowliveWhite.withOpacity(0.4),
       ),
     );
@@ -506,8 +530,8 @@ class DataLabRadarChart extends StatelessWidget {
         labels[i],
         textAlign: TextAlign.center,
         style: SDSTextStyle.regular.copyWith(
-          fontSize: 12,
-          height: 16 / 12,
+          fontSize: labelSize,
+          height: 16 / labelSize,
           color: SDSColor.snowliveWhite.withOpacity(0.4),
         ),
       ),
@@ -517,14 +541,15 @@ class DataLabRadarChart extends StatelessWidget {
 
 class _RadarPainter extends CustomPainter {
   final List<double> values;
+  final double radius;
 
-  _RadarPainter({required this.values});
+  _RadarPainter({required this.values, required this.radius});
 
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
     final c = Offset(size.width / 2, size.height / 2);
-    const r = DataLabRadarChart._radius;
+    final r = radius;
     final n = values.length;
 
     Offset pt(int i, double v) {
@@ -574,10 +599,14 @@ class _RadarPainter extends CustomPainter {
     );
     for (var i = 0; i < n; i++) {
       canvas.drawCircle(
-          pt(i, values[i]), 1.5, Paint()..color = SDSColor.snowliveBlue);
+        pt(i, values[i]),
+        1.5,
+        Paint()..color = SDSColor.snowliveBlue,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RadarPainter old) => old.values != values;
+  bool shouldRepaint(covariant _RadarPainter old) =>
+      old.values != values || old.radius != radius;
 }

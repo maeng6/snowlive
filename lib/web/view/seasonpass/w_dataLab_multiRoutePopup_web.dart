@@ -29,9 +29,11 @@ const double _kCheckSize = 20;
 const double _kGapCheckTime = 18;
 const double _kColTimeW = 60;
 const double _kGapTimeSlope = 20;
+
 /// 왼쪽 여백에서 줄인 8을 여기로 넘겨 **소요시간 열은 제자리**에 둔다.
 const double _kColSlopeW = 148;
 const double _kGapSlopeDur = 18;
+
 /// 체크 옆 간격에서 줄인 12만큼 넓혀 오른쪽 끝을 그대로 둔다
 /// (글자가 14로 커져 '1분 48초'가 60에는 빠듯하다).
 const double _kColDurW = 72;
@@ -144,7 +146,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     }
     setState(() => _cumLoading = true);
     final res = await _rideApi.fetchRideTracks(
-        userId: widget.userId, ids: _selected.toList());
+      userId: widget.userId,
+      ids: _selected.toList(),
+    );
     if (!mounted || req != _cumReq) return;
     final lines = <RideTrackLine>[];
     if (res.success && res.data is Map && res.data['tracks'] is List) {
@@ -162,8 +166,11 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
 
   @override
   Widget build(BuildContext context) {
-    final size = DataLabPopupSize.of(context,
-        guide: _kGuideSize, maxWidth: _kMaxW);
+    final size = DataLabPopupSize.of(
+      context,
+      guide: _kGuideSize,
+      maxWidth: _kMaxW,
+    );
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -195,9 +202,11 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     if (_selected.isEmpty) {
       body = LayoutBuilder(
         builder: (_, c) => Center(
-          child: _badge((c.maxWidth / _kGuideCanvasW * _kBadgeSize)
-              .clamp(_kBadgeSize, _kBadgeMaxSize)
-              .toDouble()),
+          child: _badge(
+            (c.maxWidth / _kGuideCanvasW * _kBadgeSize)
+                .clamp(_kBadgeSize, _kBadgeMaxSize)
+                .toDouble(),
+          ),
         ),
       );
     } else if (_cumLoading && _cumLines.isEmpty) {
@@ -206,7 +215,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
           width: 28,
           height: 28,
           child: CircularProgressIndicator(
-              strokeWidth: 2, color: SDSColor.snowliveWhite),
+            strokeWidth: 2,
+            color: SDSColor.snowliveWhite,
+          ),
         ),
       );
     } else {
@@ -223,21 +234,21 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
 
   /// 배지 원본(600 캔버스)은 둘레에 여백이 있어 목업처럼 확대해 중앙을 자른다.
   Widget _badge(double size) => SizedBox(
-        width: size,
-        height: size,
-        child: ClipRect(
-          child: OverflowBox(
-            maxWidth: size * DataLabStyle.badgeZoom,
-            maxHeight: size * DataLabStyle.badgeZoom,
-            child: Image.asset(
-              DataLabStyle.badgeAsset,
-              width: size * DataLabStyle.badgeZoom,
-              height: size * DataLabStyle.badgeZoom,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
+    width: size,
+    height: size,
+    child: ClipRect(
+      child: OverflowBox(
+        maxWidth: size * DataLabStyle.badgeZoom,
+        maxHeight: size * DataLabStyle.badgeZoom,
+        child: Image.asset(
+          DataLabStyle.badgeAsset,
+          width: size * DataLabStyle.badgeZoom,
+          height: size * DataLabStyle.badgeZoom,
+          filterQuality: FilterQuality.medium,
         ),
-      );
+      ),
+    ),
+  );
 
   // ───────────────────────── 목록 패널 ─────────────────────────
 
@@ -245,13 +256,20 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     final groups = _byDate;
     return Padding(
       padding: const EdgeInsets.only(
-          left: _kListGapL, right: _kListPadR, top: 24),
+        left: _kListGapL,
+        right: _kListPadR,
+        top: 24,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('라이딩 궤적',
-              style: SDSTextStyle.bold
-                  .copyWith(fontSize: _kTitleFont, color: SDSColor.gray900)),
+          Text(
+            '라이딩 궤적',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: _kTitleFont,
+              color: SDSColor.gray900,
+            ),
+          ),
           const SizedBox(height: 30),
           Expanded(
             child: groups.isEmpty
@@ -275,20 +293,28 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   }
 
   Widget _emptyList() => Align(
-        alignment: Alignment.topLeft,
-        child: Text('궤적이 있는 라이딩이 없어요.',
-            style: SDSTextStyle.regular
-                .copyWith(fontSize: 13, color: SDSColor.gray500)),
-      );
+    alignment: Alignment.topLeft,
+    child: Text(
+      '궤적이 있는 라이딩이 없어요.',
+      style: SDSTextStyle.regular.copyWith(
+        fontSize: 13,
+        color: SDSColor.gray500,
+      ),
+    ),
+  );
 
   Widget _group(MapEntry<String, List<Map<String, dynamic>>> g) {
     final rows = g.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(dataLabDotDate(g.key),
-            style: SDSTextStyle.bold
-                .copyWith(fontSize: _kDateFont, color: SDSColor.snowliveBlack)),
+        Text(
+          dataLabDotDate(g.key),
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: _kDateFont,
+            color: SDSColor.snowliveBlack,
+          ),
+        ),
         const SizedBox(height: 16),
         _header(rows),
         for (var i = 0; i < rows.length; i++)
@@ -327,8 +353,7 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
         decoration: BoxDecoration(
           border: last
               ? null
-              : const Border(
-                  bottom: BorderSide(color: SDSColor.gray100)),
+              : const Border(bottom: BorderSide(color: SDSColor.gray100)),
         ),
         child: _cells(
           check: _check(on, () => _toggleSelect(id)),
@@ -346,61 +371,63 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     required Widget time,
     required Widget slope,
     required Widget dur,
-  }) =>
-      Row(
-        children: [
-          const SizedBox(width: _kInsetL),
-          check,
-          const SizedBox(width: _kGapCheckTime),
-          SizedBox(width: _kColTimeW, child: time),
-          const SizedBox(width: _kGapTimeSlope),
-          SizedBox(width: _kColSlopeW, child: slope),
-          const SizedBox(width: _kGapSlopeDur),
-          SizedBox(width: _kColDurW, child: dur),
-          const SizedBox(width: _kInsetR),
-        ],
-      );
+  }) => Row(
+    children: [
+      const SizedBox(width: _kInsetL),
+      check,
+      const SizedBox(width: _kGapCheckTime),
+      SizedBox(width: _kColTimeW, child: time),
+      const SizedBox(width: _kGapTimeSlope),
+      SizedBox(width: _kColSlopeW, child: slope),
+      const SizedBox(width: _kGapSlopeDur),
+      SizedBox(width: _kColDurW, child: dur),
+      const SizedBox(width: _kInsetR),
+    ],
+  );
 
   Widget _headText(String s) => Text(
-        s,
-        style: SDSTextStyle.bold.copyWith(
-            fontSize: _kListFont,
-            color: SDSColor.snowliveBlack.withOpacity(0.6)),
-      );
+    s,
+    style: SDSTextStyle.bold.copyWith(
+      fontSize: _kListFont,
+      color: SDSColor.snowliveBlack.withOpacity(0.6),
+    ),
+  );
 
   Widget _bodyText(String s) => Text(
-        s,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: SDSTextStyle.regular
-            .copyWith(fontSize: _kListFont, color: SDSColor.snowliveBlack),
-      );
+    s,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: SDSTextStyle.regular.copyWith(
+      fontSize: _kListFont,
+      color: SDSColor.snowliveBlack,
+    ),
+  );
 
   /// 체크 — 온보딩 약관과 같은 에셋(파란 원/회색 원 + 흰 체크).
   /// 행 전체가 같은 동작이라 여기서는 탭을 가로채기만 한다(동작은 동일).
   Widget _check(bool on, VoidCallback onTap) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Image.asset(
-          on ? DataLabStyle.checkOnAsset : DataLabStyle.checkOffAsset,
-          width: _kCheckSize,
-          height: _kCheckSize,
-        ),
-      );
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Image.asset(
+      on ? DataLabStyle.checkOnAsset : DataLabStyle.checkOffAsset,
+      width: _kCheckSize,
+      height: _kCheckSize,
+    ),
+  );
 
   Widget _closeButton() => Material(
-        color: SDSColor.snowliveWhite,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: widget.onClose,
-          child: const SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(Icons.close, size: 22, color: SDSColor.gray900),
-          ),
-        ),
-      );
+    color: SDSColor.snowliveWhite,
+    shape: const CircleBorder(),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: widget.onClose,
+      child: const SizedBox(
+        width: 48,
+        height: 48,
+        child: Icon(Icons.close, size: 22, color: SDSColor.gray900),
+      ),
+    ),
+  );
 
   // ───────────────────────── 포맷 ─────────────────────────
 
