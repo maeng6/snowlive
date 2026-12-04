@@ -93,6 +93,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   static const int _outOfBoundaryThreshold = 3; // 3회 연속 경계 외부일 때만 종료
   DateTime? _lastOutOfBoundaryTime;
   bool _isLiveOffInProgress = false; // 🛡️ 경계 외부 확정 후 liveOff 진행 중 플래그 (race condition 방지)
+  bool _isRestoringLiveOn = false;   // 🛡️ 복구(restoreLiveOn) 진행 중 플래그 — 중복 복구 레이스 방지
 
   // 백그라운드 서비스 재시작을 위한 변수
   int _locationErrorCount = 0;
@@ -437,6 +438,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     try {
       final userId = _userViewModel.user.user_id;
       if (userId == null) return;
+
+      // 🛡️ 이미 복구가 돌고 있으면 또 시작하지 않는다(중복 복구 레이스 방지).
+      if (_isRestoringLiveOn) {
+        print('⏭️ [복구 체크] 복구 진행 중 → 건너뜀');
+        return;
+      }
 
       // 서버 상태: within_boundary가 true면 liveOn 상태
       final isServerLiveOn = _userViewModel.user.within_boundary == true;
@@ -2501,6 +2508,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   /// 앱 재시작 시 liveOn 복구 (비정상 종료 후 재시작 대응)
   /// 이전 세션 정리(liveOff) 후 현재 위치에서 liveOn 재시도
   Future<void> restoreLiveOn(int userId) async {
+    // 🛡️ 중복 복구 차단 — onInit·앱 복귀·지오펜스 등에서 복구 체크가 연달아 떠
+    // restoreLiveOn이 겹쳐 돌면, 두 번째 liveOff가 첫 번째의 '성공한 liveOn'을 다시 꺼버리고
+    // 두 번째 liveOn은 서버 순간오류(HTML 응답 등)로 실패해 결국 라이브오프로 끝난다.
+    // 하나만 끝까지 돌도록 가드한다.
+    if (_isRestoringLiveOn) {
+      print('⏭️ [restoreLiveOn] 이미 복구 진행 중 → 중복 호출 무시');
+      return;
+    }
+    _isRestoringLiveOn = true;
     CustomFullScreenDialog.showDialog();
     try {
       print('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
@@ -2534,6 +2550,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       print('❌ [restoreLiveOn] 복구 중 오류: $e');
       _sendLiveLog(userId: userId, requestType: 'liveOn_restore_error', error: e.toString());
     } finally {
+      _isRestoringLiveOn = false;
       CustomFullScreenDialog.cancelDialog();
     }
   }
