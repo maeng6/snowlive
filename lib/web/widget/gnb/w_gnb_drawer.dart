@@ -214,10 +214,18 @@ class _WebGnbMenuPanelState extends State<WebGnbMenuPanel>
     final String? resortName = _resortNameOf(user.favorite_resort as int?);
     final String? stateMsg = user.state_msg as String?;
 
+    // 웹 다른 아바타(마이페이지·랭킹·라이브톡 등)와 동일하게 썸네일을 우선 쓰고,
+    // 썸네일이 없을 때만 원본으로 폴백한다. 드로어만 원본 URL을 쓰다 보니
+    // 원본이 비어있거나 로드 실패하면 기본 이미지로 떨어지던 문제 교정.
+    final String? thumb = user.profile_image_url_user_thumb as String?;
+    final String? orig = user.profile_image_url_user as String?;
+    final String? avatarUrl =
+        (thumb != null && thumb.isNotEmpty) ? thumb : orig;
+
     return Column(
       children: [
         WebAvatar(
-          url: user.profile_image_url_user as String?,
+          url: avatarUrl,
           size: 64,
           userId: user.user_id as int?,
         ),

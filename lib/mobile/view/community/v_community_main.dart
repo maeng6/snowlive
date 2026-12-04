@@ -3,6 +3,7 @@ import 'package:com.snowlive/mobile/view/banner/v_banner_community.dart';
 import 'package:com.snowlive/mobile/view/community/free/v_community_Bulletin_Crew.dart';
 import 'package:com.snowlive/mobile/view/community/free/v_community_Bulletin_Free.dart';
 import 'package:com.snowlive/mobile/view/community/free/v_community_Bulletin_Total.dart';
+import 'package:com.snowlive/mobile/view/community/free/v_community_Bulletin_Notice.dart';
 import 'package:com.snowlive/mobile/view/community/free/v_community_Bulletin_Room.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_liveTalk_main.dart';
 // [이벤트·소식 탭 비활성화] import 'package:com.snowlive/mobile/view/moreTab/w_eventPageEmbedded.dart';
@@ -441,6 +442,12 @@ class CommunityMainView extends StatelessWidget {
                   if(_communityBulletinListViewModel.tapName=='게시판'
                       && _communityBulletinListViewModel.chipName == Community_Category_sub_bulletin.total.korean)
                     Expanded(child: CommunityBulletinTotalListView()),
+                  if(_communityBulletinListViewModel.tapName=='게시판'
+                      && _communityBulletinListViewModel.chipName == Community_Category_sub_bulletin.notice.korean)
+                    Banner_community(),
+                  if(_communityBulletinListViewModel.tapName=='게시판'
+                      && _communityBulletinListViewModel.chipName == Community_Category_sub_bulletin.notice.korean)
+                    Expanded(child: CommunityBulletinNoticeListView()),
                   if(_communityBulletinListViewModel.tapName=='게시판'
                       && _communityBulletinListViewModel.chipName == Community_Category_sub_bulletin.chat.korean)
                     Banner_community(),
