@@ -684,12 +684,36 @@ class LiveTalkViewModel extends GetxController {
     try {
       isUploadingImage.value = true;
 
-      // Firebase Storage에 업로드
-      final fileName = 'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.png';
-      final ref = FirebaseStorage.instance.ref().child(fileName);
-      final metadata = SettableMetadata(contentType: 'image/png');
+      // 실시간현황 사진은 정방형 크롭 PNG(무압축)이라 용량이 크다 → JPEG로 압축해 올린다.
+      // (품질 82·최대 1080px. 원본 그대로 올리지 않음 = 용량/트래픽 절감)
+      File uploadFile = imageFile;
+      String ext = 'jpg';
+      String contentType = 'image/jpeg';
+      try {
+        final tempDir = await getTemporaryDirectory();
+        final target =
+            '${tempDir.path}/rt_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final compressed = await FlutterImageCompress.compressAndGetFile(
+          imageFile.path,
+          target,
+          quality: 82,
+          minWidth: 1080,
+          minHeight: 1080,
+          format: CompressFormat.jpeg,
+        );
+        if (compressed != null) uploadFile = File(compressed.path);
+      } catch (e) {
+        print('사진 압축 실패(원본 업로드로 폴백): $e');
+        ext = 'png';
+        contentType = 'image/png';
+      }
 
-      await ref.putFile(imageFile, metadata);
+      final fileName =
+          'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final ref = FirebaseStorage.instance.ref().child(fileName);
+      final metadata = SettableMetadata(contentType: contentType);
+
+      await ref.putFile(uploadFile, metadata);
       final downloadUrl = await ref.getDownloadURL();
 
       return downloadUrl;

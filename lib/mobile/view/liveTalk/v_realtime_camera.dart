@@ -116,6 +116,7 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
   Future<void> _takePhoto() async {
     final c = _controller;
     if (c == null || !c.value.isInitialized || _busy || _recording) return;
+    HapticFeedback.lightImpact(); // 즉시 반응감
     setState(() => _busy = true);
     try {
       final XFile shot = await c.takePicture();
@@ -389,7 +390,11 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
         TapGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
           () => TapGestureRecognizer(),
-          (r) => r.onTap = _busy ? null : _takePhoto,
+          (r) {
+            // onTapDown으로 '누르는 즉시' 햅틱 → 촬영 반응이 바로 오는 느낌.
+            r.onTapDown = _busy ? null : (_) => HapticFeedback.selectionClick();
+            r.onTap = _busy ? null : _takePhoto;
+          },
         ),
         LongPressGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(

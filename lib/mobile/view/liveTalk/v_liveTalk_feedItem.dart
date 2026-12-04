@@ -47,12 +47,13 @@ class LiveTalkFeedItem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 상단: 프로필 + 닉네임 + 시간 + 더보기
-          _buildHeader(),
-
-          // 실시간현황 캡션: 스키장(· 슬로프) · 촬영시각 (resort_name 있을 때만)
+          // 상단 헤더.
+          //  - 실시간현황(스키장 있음): 스키장·슬로프 → 날짜·시간 → 작성자(작게) 순으로 강조.
+          //  - 일반 글: 기존처럼 작성자 + 시간.
           if (liveTalk.resortName != null && liveTalk.resortName!.isNotEmpty)
-            _buildRealtimeCaption(),
+            _buildRealtimeHeader()
+          else
+            _buildHeader(),
 
           // 중간: 텍스트 본문 (있는 경우)
           if (liveTalk.description != null && liveTalk.description!.isNotEmpty)
@@ -80,6 +81,92 @@ class LiveTalkFeedItem extends StatelessWidget {
       userId: _userViewModel.user.user_id,
       friendUserId: userId,
       season: _friendDetailViewModel.seasonDate,
+    );
+  }
+
+  /// 실시간현황 헤더 — 작성자보다 장소·시간을 앞세운다.
+  /// 1) 스키장 · 슬로프(강조)  2) 날짜 시간  3) 작성자(프로필·닉네임, 작게)
+  Widget _buildRealtimeHeader() {
+    final userInfo = liveTalk.userInfo;
+    final resort = liveTalk.resortName ?? '';
+    final slope = liveTalk.slopeName;
+    final place = (slope != null && slope.isNotEmpty)
+        ? '$resort · $slope'
+        : resort;
+    final timeStr = _formatCaptionTime(liveTalk.capturedAt ?? liveTalk.uploadTime);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, left: 16, right: 16, bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1) 스키장 · 슬로프
+          Text(
+            place,
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 16,
+              color: SDSColor.snowliveBlack,
+            ),
+          ),
+          if (timeStr.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            // 2) 날짜 시간
+            Text(
+              timeStr,
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 13,
+                color: SDSColor.gray500,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          // 3) 작성자 정보(작게) + 더보기
+          Row(
+            children: [
+              GestureDetector(
+                onTap: _navigateToProfile,
+                child: ClipOval(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: (userInfo?.profileImageUrl != null &&
+                            userInfo!.profileImageUrl!.isNotEmpty)
+                        ? ExtendedImage.network(
+                            userInfo.profileImageUrl!,
+                            fit: BoxFit.cover,
+                            cache: true,
+                            cacheWidth: 66,
+                            cacheHeight: 66,
+                            loadStateChanged: (state) =>
+                                state.extendedImageLoadState == LoadState.completed
+                                    ? null
+                                    : _buildDefaultAvatar(),
+                          )
+                        : _buildDefaultAvatar(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                onTap: _navigateToProfile,
+                child: Text(
+                  userInfo?.displayName ?? '익명',
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 13,
+                    color: SDSColor.gray600,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: onMore,
+                child: const Icon(Icons.more_horiz,
+                    color: SDSColor.gray300, size: 24),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -448,15 +535,24 @@ class _LiveTalkVideoPlayer extends StatefulWidget {
 class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
   VideoPlayerController? _controller;
   bool _initialized = false;
+  bool _loading = false;
   bool _failed = false;
 
+  // 피드에서는 영상을 '자동으로' 로드하지 않는다(탭 전환 때마다 로딩 돌고 트래픽 큼).
+  // 다크 포스터 + 재생버튼을 즉시 보여주고, 탭했을 때만 네트워크 로드·재생한다.
   @override
   void initState() {
     super.initState();
-    _init();
   }
 
-  Future<void> _init() async {
+  Future<void> _startPlayback() async {
+    if (_loading || _initialized) {
+      // 이미 로드됨 → 재생/일시정지 토글
+      final c = _controller;
+      if (c != null) setState(() => c.value.isPlaying ? c.pause() : c.play());
+      return;
+    }
+    setState(() => _loading = true);
     try {
       final controller =
           VideoPlayerController.networkUrl(Uri.parse(widget.url));
@@ -471,10 +567,14 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
       setState(() {
         _controller = controller;
         _initialized = true;
+        _loading = false;
       });
     } catch (e) {
       print('LiveTalk video init error: $e');
-      if (mounted) setState(() => _failed = true);
+      if (mounted) setState(() {
+        _failed = true;
+        _loading = false;
+      });
     }
   }
 
@@ -482,14 +582,6 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
   void dispose() {
     _controller?.dispose();
     super.dispose();
-  }
-
-  void _toggle() {
-    final c = _controller;
-    if (c == null) return;
-    setState(() {
-      c.value.isPlaying ? c.pause() : c.play();
-    });
   }
 
   @override
@@ -504,36 +596,43 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
       );
     }
     final c = _controller;
-    if (!_initialized || c == null) {
-      return Shimmer.fromColors(
-        baseColor: Colors.grey[300]!,
-        highlightColor: Colors.grey[100]!,
-        period: const Duration(milliseconds: 1000),
-        child: Container(color: Colors.white),
-      );
-    }
+    final playing = _initialized && c != null && c.value.isPlaying;
     return GestureDetector(
-      onTap: _toggle,
+      onTap: _startPlayback,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          FittedBox(
-            fit: BoxFit.cover,
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(
-              width: c.value.size.width,
-              height: c.value.size.height,
-              child: VideoPlayer(c),
+          // 재생 전/후 공통 바탕(다크). 재생 중이면 영상.
+          if (_initialized && c != null)
+            FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(
+                width: c.value.size.width,
+                height: c.value.size.height,
+                child: VideoPlayer(c),
+              ),
+            )
+          else
+            Container(color: SDSColor.snowliveBlack),
+          // 로딩 스피너(탭해서 로드 중일 때만)
+          if (_loading)
+            const Center(
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.5, color: Colors.white),
+              ),
             ),
-          ),
-          // 일시정지 상태일 때만 재생 아이콘
-          if (!c.value.isPlaying)
+          // 정지 상태면 재생 아이콘(영상 아이콘 포함 — 영상임을 명시)
+          if (!playing && !_loading)
             Center(
               child: Container(
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.4),
+                  color: Colors.black.withOpacity(0.45),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.play_arrow,

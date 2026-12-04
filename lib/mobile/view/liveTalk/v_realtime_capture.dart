@@ -375,9 +375,10 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
           ),
         ),
         const Spacer(),
-        // 버튼 영역
+        // 버튼 영역 — 하단 시스템바/탭바에 가리지 않게 safe-area 인셋만큼 띄운다.
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 20 + MediaQuery.of(context).padding.bottom),
           child: Row(
             children: [
               Expanded(
