@@ -54,6 +54,7 @@ import 'package:com.snowlive/web/view/seasonpass/v_rideDetail_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideListWeb.dart';
 import 'package:com.snowlive/web/view/location/v_liveMap_web.dart';
 import 'package:com.snowlive/web/view/campaign/v_phoenixLanding_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/v_phoenixAwards_web.dart';
 import 'package:com.snowlive/web/view/campaign/v_phoenixClaim_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -152,6 +153,8 @@ class WebRoutes {
   static const seasonPass = '/season-pass';
   static const seasonPassSuccess = '/season-pass-success';
   static const seasonPassFail = '/season-pass-fail';
+  // 시즌어워즈(휘닉스파크). GNB '데이터랩' 위 진입점. 공개 범위는 어드민 토글로 제어.
+  static const phoenixAwards = '/phoenixpark-awards';
   // 내 라이딩 궤적 목록.
   static const rideList = '/ride-list';
   // 유료 궤적 상세. id는 쿼리로: '/ride-detail?id=123'.
@@ -271,6 +274,10 @@ class WebRoutes {
       name: seasonPass,
       page: () => const SeasonPassHomeViewWeb(),
       binding: WebSeasonPassBinding(),
+    ),
+    GetPage(
+      name: phoenixAwards,
+      page: () => const PhoenixAwardsViewWeb(),
     ),
     GetPage(
       name: seasonPassSuccess,

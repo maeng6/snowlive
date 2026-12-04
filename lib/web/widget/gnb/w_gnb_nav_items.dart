@@ -125,6 +125,7 @@ const List<GnbNavItemData> kGnbPrimaryItems = [
 /// 목업대로 **아이콘 없이 텍스트만** 쓴다(1차 그룹만 아이콘을 갖는다).
 const List<GnbNavItemData> kGnbSecondaryItems = [
   GnbNavItemData(label: '눈송이 상점', routePrefix: WebRoutes.snowballMarket),
+  GnbNavItemData(label: '시즌어워즈', routePrefix: WebRoutes.phoenixAwards),
   GnbNavItemData(label: '데이터랩', routePrefix: WebRoutes.seasonPass),
   GnbNavItemData(label: '친구', routePrefix: WebRoutes.friend),
   GnbNavItemData(
@@ -146,6 +147,10 @@ bool gnbSecondaryVisible(GnbNavItemData item) {
   if (item.routePrefix == WebRoutes.snowballMarket) {
     return Get.isRegistered<SnowballGateWeb>() &&
         Get.find<SnowballGateWeb>().canEnterShop;
+  }
+  // 시즌어워즈: 어드민 '전체 공개'이거나 테스트 대상일 때만(서버가 phoenixpark_awards로 판정).
+  if (item.routePrefix == WebRoutes.phoenixAwards) {
+    return PaidVisibilityControllerWeb.phoenixAwardsVisible;
   }
   return true;
 }
