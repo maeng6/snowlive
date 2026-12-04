@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:http/http.dart' as http;
 import 'package:com.snowlive/core/api/api_liveTalk.dart';
 import 'package:com.snowlive/core/model/m_dailyRidingCard.dart';
 import 'package:com.snowlive/core/model/m_liveTalk.dart';
@@ -91,6 +93,42 @@ class LiveTalkViewModel extends GetxController {
 
   // 입력 영역 높이 (FAB 위치 계산용)
   RxDouble inputAreaHeight = 60.0.obs;
+
+  // ============================================
+  // 실시간현황 — 스키장 필터(드롭다운)
+  // ============================================
+  /// 선택된 스키장 resort_id (null=전체). 일반 피드에서만 사용(크루톡 무관).
+  final RxnInt selectedResortId = RxnInt();
+  /// 드롭다운 옵션: [{'id': int, 'name': String}, ...] (활성 스키장).
+  final RxList<Map<String, dynamic>> resortFilterOptions = <Map<String, dynamic>>[].obs;
+
+  /// 활성 스키장 목록 로드(드롭다운 데이터). 한 번만 불러오면 됨.
+  Future<void> fetchResortFilterOptions() async {
+    if (resortFilterOptions.isNotEmpty) return;
+    try {
+      final res = await http.get(
+        Uri.parse('https://snowlive-api-c617725e2b78.herokuapp.com/api/resort/active/'),
+        headers: {'Content-Type': 'application/json'},
+      );
+      if (res.statusCode == 200) {
+        final list = json.decode(utf8.decode(res.bodyBytes)) as List;
+        resortFilterOptions.value = list
+            .map((e) => {'id': e['resort_id'], 'name': e['fullname'] ?? ''})
+            .where((e) => e['id'] != null)
+            .toList()
+            .cast<Map<String, dynamic>>();
+      }
+    } catch (e) {
+      print('fetchResortFilterOptions error: $e');
+    }
+  }
+
+  /// 스키장 필터 선택 → 피드 재조회.
+  Future<void> setResortFilter(int? resortId) async {
+    if (selectedResortId.value == resortId) return;
+    selectedResortId.value = resortId;
+    await fetchLiveTalkList(refresh: true);
+  }
 
   // ============================================
   // 댓글 작성 관련
@@ -219,6 +257,7 @@ class LiveTalkViewModel extends GetxController {
     try {
       final response = await _api.fetchList({
         'user_id': _userViewModel.user.user_id,
+        if (selectedResortId.value != null) 'resort_id': selectedResortId.value,
       });
 
       if (response.success) {
@@ -250,7 +289,10 @@ class LiveTalkViewModel extends GetxController {
     isLoadingMore.value = true;
     try {
       final response = await _api.fetchList(
-        {'user_id': _userViewModel.user.user_id},
+        {
+          'user_id': _userViewModel.user.user_id,
+          if (selectedResortId.value != null) 'resort_id': selectedResortId.value,
+        },
         url: nextPageUrl.value,
       );
 
@@ -638,6 +680,111 @@ class LiveTalkViewModel extends GetxController {
     }
   }
 
+  /// File로 영상 업로드 (실시간현황 5초 영상용). 성공 시 다운로드 URL(.mp4) 반환.
+  Future<String?> _uploadVideoFile(File videoFile) async {
+    try {
+      isUploadingImage.value = true;
+
+      final fileName =
+          'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      final ref = FirebaseStorage.instance.ref().child(fileName);
+      final metadata = SettableMetadata(contentType: 'video/mp4');
+
+      await ref.putFile(videoFile, metadata);
+      final downloadUrl = await ref.getDownloadURL();
+
+      return downloadUrl;
+    } catch (e) {
+      print('_uploadVideoFile error: $e');
+      return null;
+    } finally {
+      isUploadingImage.value = false;
+    }
+  }
+
+  /// 실시간현황: 촬영한 5초 영상 업로드 + 게시(스키장/슬로프/촬영시각 메타 포함).
+  /// 영상은 image_url에 .mp4 URL로 저장하고, 피드/미리보기에서 확장자로 영상임을 판별한다.
+  Future<bool> uploadRealtimeVideo({
+    required File videoFile,
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    required DateTime capturedAt,
+  }) async {
+    if (isPosting.value) return false;
+    isPosting.value = true;
+    try {
+      final videoUrl = await _uploadVideoFile(videoFile);
+      if (videoUrl == null) {
+        Get.snackbar('오류', '영상 업로드에 실패했습니다.');
+        return false;
+      }
+      final post = await create(
+        description: '',
+        imageUrl: videoUrl,
+        resortId: resortId,
+        resortName: resortName,
+        slopeId: slopeId,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+      );
+      if (post == null) {
+        Get.snackbar('오류', '업로드에 실패했습니다.');
+        return false;
+      }
+      await fetchLiveTalkList(refresh: true);
+      return true;
+    } catch (e) {
+      print('uploadRealtimeVideo error: $e');
+      Get.snackbar('오류', '업로드 중 오류가 발생했습니다.');
+      return false;
+    } finally {
+      isPosting.value = false;
+    }
+  }
+
+  /// 실시간현황: 촬영한 정방형 사진 업로드 + 게시(스키장/슬로프/촬영시각 메타 포함).
+  Future<bool> uploadRealtimePhoto({
+    required File squareFile,
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    required DateTime capturedAt,
+  }) async {
+    if (isPosting.value) return false;
+    isPosting.value = true;
+    try {
+      final imageUrl = await _uploadImageFile(squareFile);
+      if (imageUrl == null) {
+        Get.snackbar('오류', '사진 업로드에 실패했습니다.');
+        return false;
+      }
+      final post = await create(
+        description: '',
+        imageUrl: imageUrl,
+        resortId: resortId,
+        resortName: resortName,
+        slopeId: slopeId,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+      );
+      if (post == null) {
+        Get.snackbar('오류', '업로드에 실패했습니다.');
+        return false;
+      }
+      await fetchLiveTalkList(refresh: true);
+      return true;
+    } catch (e) {
+      print('uploadRealtimePhoto error: $e');
+      Get.snackbar('오류', '업로드 중 오류가 발생했습니다.');
+      return false;
+    } finally {
+      isPosting.value = false;
+    }
+  }
+
   void resetInput() {
     textController.clear();
     selectedImage.value = null;
@@ -769,6 +916,12 @@ class LiveTalkViewModel extends GetxController {
     String? imageUrl,
     int? crewId,
     bool? secret,
+    // 실시간현황(사진) 컨텍스트 — 촬영 시점 라이브온 스키장/슬로프.
+    int? resortId,
+    String? resortName,
+    int? slopeId,
+    String? slopeName,
+    DateTime? capturedAt,
   }) async {
     assert(crewId == null || secret != null,
         'crewId가 있으면 secret(공개/비공개)을 반드시 지정해야 합니다.');
@@ -780,6 +933,11 @@ class LiveTalkViewModel extends GetxController {
         if (imageUrl != null) 'image_url': imageUrl,
         if (crewId != null) 'crew_id': crewId,
         if (crewId != null) 'secret': secret,
+        if (resortId != null) 'resort_id': resortId,
+        if (resortName != null) 'resort_name': resortName,
+        if (slopeId != null) 'slope_id': slopeId,
+        if (slopeName != null) 'slope_name': slopeName,
+        if (capturedAt != null) 'captured_at': capturedAt.toIso8601String(),
       };
 
       final response = await _api.create(body);

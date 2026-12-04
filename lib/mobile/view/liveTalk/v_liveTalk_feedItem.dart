@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:video_player/video_player.dart';
 
 class LiveTalkFeedItem extends StatelessWidget {
   final FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
@@ -49,13 +50,17 @@ class LiveTalkFeedItem extends StatelessWidget {
           // 상단: 프로필 + 닉네임 + 시간 + 더보기
           _buildHeader(),
 
+          // 실시간현황 캡션: 스키장(· 슬로프) · 촬영시각 (resort_name 있을 때만)
+          if (liveTalk.resortName != null && liveTalk.resortName!.isNotEmpty)
+            _buildRealtimeCaption(),
+
           // 중간: 텍스트 본문 (있는 경우)
           if (liveTalk.description != null && liveTalk.description!.isNotEmpty)
             _buildContent(),
 
-          // 중간: 이미지 (있는 경우)
+          // 중간: 미디어 (있는 경우) — 영상이면 재생 위젯, 아니면 이미지
           if (liveTalk.imageUrl != null && liveTalk.imageUrl!.isNotEmpty)
-            _buildImage(context),
+            (liveTalk.isVideo ? _buildVideo(context) : _buildImage(context)),
 
           // 하단: 좋아요 + 댓글
           _buildActions(),
@@ -185,6 +190,20 @@ class LiveTalkFeedItem extends StatelessWidget {
     );
   }
 
+  /// 영상(.mp4) — 정방형 박스 안에서 탭하면 재생/일시정지, 루프.
+  Widget _buildVideo(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, left: 16, right: 16, bottom: 10),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: _LiveTalkVideoPlayer(url: liveTalk.imageUrl!),
+        ),
+      ),
+    );
+  }
+
   Widget _buildImage(BuildContext context) {
     const double maxHeight = 400;
     final imageUrl = liveTalk.imageUrl!;
@@ -301,6 +320,40 @@ class LiveTalkFeedItem extends StatelessWidget {
     );
   }
 
+  /// 실시간현황 캡션: "{스키장}{ · 슬로프} · {yyyy-MM-dd HH:mm}" (회색)
+  Widget _buildRealtimeCaption() {
+    final resort = liveTalk.resortName ?? '';
+    final slope = liveTalk.slopeName;
+    final timeStr = _formatCaptionTime(liveTalk.capturedAt ?? liveTalk.uploadTime);
+
+    final buf = StringBuffer(resort);
+    if (slope != null && slope.isNotEmpty) buf.write(' · $slope');
+    if (timeStr.isNotEmpty) buf.write(' · $timeStr');
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 16, bottom: 6),
+      child: Text(
+        buf.toString(),
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: 12,
+          color: SDSColor.gray400,
+        ),
+      ),
+    );
+  }
+
+  /// ISO8601/서버 시간 문자열 → "yyyy-MM-dd HH:mm" (파싱 실패 시 앞 16자 폴백)
+  String _formatCaptionTime(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    final dt = DateTime.tryParse(raw);
+    if (dt == null) {
+      return raw.length >= 16 ? raw.substring(0, 16).replaceFirst('T', ' ') : raw;
+    }
+    final local = dt.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
+  }
+
   Widget _buildContent() {
     return Padding(
       padding: const EdgeInsets.only(left: 16, right: 16, bottom: 6),
@@ -373,6 +426,118 @@ class LiveTalkFeedItem extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 실시간현황 피드 영상 플레이어.
+/// 음소거 루프로 자동재생, 탭하면 일시정지/재생 토글. 로딩 중 셔머.
+class _LiveTalkVideoPlayer extends StatefulWidget {
+  final String url;
+
+  const _LiveTalkVideoPlayer({Key? key, required this.url}) : super(key: key);
+
+  @override
+  State<_LiveTalkVideoPlayer> createState() => _LiveTalkVideoPlayerState();
+}
+
+class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
+  VideoPlayerController? _controller;
+  bool _initialized = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final controller =
+          VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      await controller.initialize();
+      controller.setLooping(true);
+      controller.setVolume(0);
+      controller.play();
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
+      setState(() {
+        _controller = controller;
+        _initialized = true;
+      });
+    } catch (e) {
+      print('LiveTalk video init error: $e');
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    final c = _controller;
+    if (c == null) return;
+    setState(() {
+      c.value.isPlaying ? c.pause() : c.play();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) {
+      return Container(
+        color: SDSColor.gray100,
+        child: Center(
+          child: Icon(Icons.videocam_off_outlined,
+              color: SDSColor.gray400, size: 48),
+        ),
+      );
+    }
+    final c = _controller;
+    if (!_initialized || c == null) {
+      return Shimmer.fromColors(
+        baseColor: Colors.grey[300]!,
+        highlightColor: Colors.grey[100]!,
+        period: const Duration(milliseconds: 1000),
+        child: Container(color: Colors.white),
+      );
+    }
+    return GestureDetector(
+      onTap: _toggle,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: c.value.size.width,
+              height: c.value.size.height,
+              child: VideoPlayer(c),
+            ),
+          ),
+          // 일시정지 상태일 때만 재생 아이콘
+          if (!c.value.isPlaying)
+            Center(
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.4),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.play_arrow,
+                    color: Colors.white, size: 32),
+              ),
+            ),
         ],
       ),
     );

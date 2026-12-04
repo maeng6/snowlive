@@ -173,6 +173,12 @@ class LiveTalk {
   int? likeCount;
   bool? isLiked;
   int? commentCount;
+  // 실시간현황(사진) 컨텍스트 — 촬영 시점 라이브온 스키장/슬로프 스냅샷. 일반/크루톡 글은 null.
+  int? resortId;
+  String? resortName;
+  int? slopeId;
+  String? slopeName;
+  String? capturedAt;
   bool? block;
   int? report;
   String? uploadTime;
@@ -190,6 +196,11 @@ class LiveTalk {
     this.likeCount,
     this.isLiked,
     this.commentCount,
+    this.resortId,
+    this.resortName,
+    this.slopeId,
+    this.slopeName,
+    this.capturedAt,
     this.block,
     this.report,
     this.uploadTime,
@@ -199,6 +210,14 @@ class LiveTalk {
 
   /// 크루 라이브톡인지(crew_id가 있으면 크루톡).
   bool get isCrewTalk => crewId != null;
+
+  /// 미디어가 영상인지(.mp4) — image_url 확장자로 판별(실시간현황 영상).
+  bool get isVideo {
+    final url = imageUrl;
+    if (url == null || url.isEmpty) return false;
+    final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    return path.contains('.mp4') || path.contains('.mov');
+  }
 
   LiveTalk.fromJson(Map<String, dynamic> json) {
     livetalkId = json['livetalk_id'];
@@ -213,6 +232,11 @@ class LiveTalk {
     likeCount = json['like_count'] ?? 0;
     isLiked = json['is_liked'] ?? false;
     commentCount = json['comment_count'] ?? 0;
+    resortId = json['resort_id'];
+    resortName = json['resort_name'];
+    slopeId = json['slope_id'];
+    slopeName = json['slope_name'];
+    capturedAt = json['captured_at'];
     block = json['block'] ?? false;
     report = json['report'] ?? 0;
     uploadTime = json['upload_time'];
@@ -236,6 +260,11 @@ class LiveTalk {
       'like_count': likeCount,
       'is_liked': isLiked,
       'comment_count': commentCount,
+      'resort_id': resortId,
+      'resort_name': resortName,
+      'slope_id': slopeId,
+      'slope_name': slopeName,
+      'captured_at': capturedAt,
       'block': block,
       'report': report,
       'upload_time': uploadTime,
