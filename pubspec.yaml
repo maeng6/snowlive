@@ -53,6 +53,10 @@ dependencies:
   image_picker: ^1.0.4
   # 실시간현황 정방형 촬영(커스텀 카메라: 1:1 뷰파인더, 탭=사진/꾹=최대5초 영상).
   camera: ^0.11.0+2
+  # Android는 기본 camerax 구현(camera_android_camerax)의 채널 연결 오류
+  # (ProcessCameraProvider.getInstance "Unable to establish connection")를 피하려고
+  # 안정적인 Camera2 구현(camera_android)을 명시적으로 얹어 기본 구현을 대체한다.
+  camera_android: ^0.10.9+13
   # 웹 라이브톡 올리기의 파일 드래그앤드롭에 필요(dragover 기본동작 차단).
   web: ^1.1.1
   permission_handler: ^12.0.1
