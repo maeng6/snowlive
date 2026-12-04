@@ -14,6 +14,8 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 
 class LiveTalkViewModel extends GetxController {
   final LiveTalkAPI _api = LiveTalkAPI();
@@ -726,16 +728,50 @@ class LiveTalkViewModel extends GetxController {
   }
 
   /// File로 영상 업로드 (실시간현황 5초 영상용). 성공 시 다운로드 URL(.mp4) 반환.
+  /// 카메라 원본(고비트레이트·moov atom이 파일 끝)을 피드에서 '바로 가볍게' 재생되도록
+  /// 웹 스트리밍용 MP4로 변환한다. 핵심은 두 가지:
+  ///  ① +faststart : moov atom(재생 메타)을 파일 '앞'으로 옮겨, 전체 다운로드 전에 즉시 재생 시작.
+  ///  ② 720p·~1.8Mbps H.264 : 5초 클립이 ~1MB 수준으로 작아져 로딩 지연 제거.
+  /// 변환 실패 시 원본 업로드로 폴백(절대 업로드를 막지 않는다).
+  Future<File> _transcodeForFeed(File src) async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final outPath =
+          '${tempDir.path}/ltvid_${DateTime.now().millisecondsSinceEpoch}.mp4';
+      // scale: 긴 변 720 상한(원본이 더 작으면 그대로), 짝수 치수 보정(-2).
+      // 긴 변 720 상한(원본이 더 작으면 유지), 짝수 치수 보정(-2). 정방형이면 720x720.
+      final cmd =
+          '-y -i "${src.path}" '
+          '-vf "scale=\'min(720,iw)\':-2" '
+          '-c:v libx264 -preset veryfast -profile:v baseline -level 3.1 -pix_fmt yuv420p '
+          '-b:v 1800k -maxrate 2200k -bufsize 4000k '
+          '-c:a aac -b:a 96k -movflags +faststart "$outPath"';
+      final session = await FFmpegKit.execute(cmd);
+      final rc = await session.getReturnCode();
+      final out = File(outPath);
+      if (ReturnCode.isSuccess(rc) && await out.exists() && await out.length() > 0) {
+        return out;
+      }
+      print('영상 변환 실패(원본 업로드로 폴백) rc=$rc');
+    } catch (e) {
+      print('영상 변환 예외(원본 업로드로 폴백): $e');
+    }
+    return src;
+  }
+
   Future<String?> _uploadVideoFile(File videoFile) async {
     try {
       isUploadingImage.value = true;
+
+      // 피드 즉시재생용 변환(faststart + 저용량). 실패 시 원본.
+      final uploadFile = await _transcodeForFeed(videoFile);
 
       final fileName =
           'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
       final ref = FirebaseStorage.instance.ref().child(fileName);
       final metadata = SettableMetadata(contentType: 'video/mp4');
 
-      await ref.putFile(videoFile, metadata);
+      await ref.putFile(uploadFile, metadata);
       final downloadUrl = await ref.getDownloadURL();
 
       return downloadUrl;
