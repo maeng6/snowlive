@@ -13,6 +13,7 @@ import 'package:get/get.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 class LiveTalkFeedItem extends StatelessWidget {
   final FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
@@ -558,8 +559,12 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer> {
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      final controller =
-          VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      // 디스크 캐시: 한 번 받은 영상은 로컬 파일로 저장 → 피드를 내렸다 다시 올려도
+      // 네트워크 재다운로드 없이 로컬 파일에서 즉시 재생(캐시 히트). 첫 1회만 네트워크.
+      final cached =
+          await DefaultCacheManager().getSingleFile(widget.url);
+      if (_disposed || !mounted) return;
+      final controller = VideoPlayerController.file(cached);
       await controller.initialize();
       controller.setLooping(true);
       controller.setVolume(_muted ? 0 : 1);
