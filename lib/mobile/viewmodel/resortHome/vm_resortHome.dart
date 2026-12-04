@@ -446,97 +446,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       print('🔍 [복구 체크] 서버 liveOn: $isServerLiveOn, 앱 추적 중: $isAppTracking');
 
-      // 서버는 liveOn인데 앱은 추적 안 하는 경우 → 비정상 종료됨
+      // 서버는 liveOn인데 앱은 추적 안 하는 경우 → 비정상 종료됨.
+      // 확인 다이얼로그/라이딩 요약카드 없이 '조용히' 라이브온만 재시작한다.
+      // (복구 중 다이얼로그·카드가 스피너 위에 쌓여 cancelDialog가 바닥 스피너를
+      //  못 닫고 무한회전하던 문제 제거. restoreLiveOn은 liveOff showSummary:false라
+      //  카드가 안 뜨고, 로딩 스피너만 깔끔히 열고 닫는다.)
       if (isServerLiveOn && !isAppTracking) {
-        print('⚠️ [복구 체크] 비정상 종료 감지! 복구 다이얼로그 표시');
-        await _showRecoveryDialog(userId);
+        print('⚠️ [복구 체크] 비정상 종료 감지! 라이브온 자동 재시작(조용히)');
+        await restoreLiveOn(userId);
       }
     } catch (e) {
       print('❌ [복구 체크] 오류: $e');
-    }
-  }
-
-  /// 라이브 복구 다이얼로그 표시
-  Future<void> _showRecoveryDialog(int userId) async {
-    // 약간의 딜레이 (UI가 완전히 로드된 후 표시)
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    final result = await Get.dialog<bool>(
-      AlertDialog(
-        backgroundColor: SDSColor.snowliveWhite,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        contentPadding: const EdgeInsets.only(bottom: 0, left: 28, right: 28, top: 30),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '라이브가 중단되었습니다',
-              style: SDSTextStyle.bold.copyWith(fontSize: 18, color: SDSColor.gray900),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '앱이 백그라운드에서 종료되어\n라이브 추적이 중단되었습니다.\n다시 시작하시겠습니까?',
-              style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray600),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => Get.back(result: false),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: Text(
-                      '종료하기',
-                      style: SDSTextStyle.regular.copyWith(fontSize: 16, color: SDSColor.gray500),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Get.back(result: true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SDSColor.snowliveBlue,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: Text(
-                      '다시 시작',
-                      style: SDSTextStyle.bold.copyWith(fontSize: 16, color: SDSColor.snowliveWhite),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-      barrierDismissible: false,
-    );
-
-    if (result == true) {
-      // 라이브 다시 시작 (liveOff → startLiveLocationService)
-      await restoreLiveOn(userId);
-    } else {
-      // 종료하기 선택 → liveOff 호출(사용자가 직접 종료 → 자동 재점화 억제).
-      // ⚠️ CustomFullScreenDialog로 감싸지 않는다. liveOff가 내부에서 isLoading 스피너 +
-      //    라이딩 요약카드(+리뷰 다이얼로그)를 직접 띄우므로, 바깥 스피너로 감싸면
-      //    스피너 '위'에 카드/리뷰가 쌓이고 cancelDialog의 Get.back()이 위쪽만 pop해
-      //    바닥 스피너가 남아 무한회전한다(재시작 복구 후 카드 닫으면 스피너 안 꺼짐 버그).
-      //    다른 호출부(경계이탈 등)와 동일하게 liveOff 내부 로딩에 맡긴다.
-      try {
-        await liveOff({"user_id": userId}, userId, manualByUser: true);
-        await _userViewModel.updateUserModel_api(userId);
-        print('✅ [복구] 라이브 종료 완료');
-      } catch (e) {
-        print('❌ [복구] 라이브 종료 실패: $e');
-      }
     }
   }
 
