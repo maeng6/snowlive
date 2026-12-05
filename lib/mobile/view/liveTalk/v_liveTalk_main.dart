@@ -703,6 +703,8 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
     );
   }
 
+  /// 빈 목록 — 웹 공용 빈 상태(`WebEmptyState`)와 같은 에셋·스타일.
+  /// 아이콘 64 + 간격 10 + Regular 14 / 줄높이 20 / gray600.
   Widget _buildEmptyState() {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -711,25 +713,19 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
         Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.photo_camera_outlined,
-              size: 64,
-              color: SDSColor.gray300,
+            Image.asset(
+              'assets/imgs/icons/icon_nodata.png',
+              width: 64,
+              height: 64,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             Text(
-              '아직 공유된 사진이 없습니다',
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 16,
-                color: SDSColor.gray500,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '첫 번째 현장 사진을 올려보세요!',
+              '아직 올라온 라이브톡이 없어요',
+              textAlign: TextAlign.center,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 14,
-                color: SDSColor.gray400,
+                height: 20 / 14,
+                color: SDSColor.gray600,
               ),
             ),
           ],
