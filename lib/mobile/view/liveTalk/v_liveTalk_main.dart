@@ -14,6 +14,11 @@ import 'package:loading_animation_widget/loading_animation_widget.dart';
 
 // 떠 있는 요소들의 좌표 — 카메라 FAB / 필터 칩 / 안내 툴팁이 서로 맞물린다.
 const double _kInfoTooltipGap = 6; // 안내 버튼 ↔ 툴팁 간격
+
+/// 스키장 필터 라벨. 이 필터는 **슬로프현황만** 걸러낸다(일반 라이브톡 글에는
+/// 스키장이 없다) — 그래서 이름 뒤에 '현황'을 붙여 무엇을 거르는지 드러낸다.
+String resortFilterLabel(String? name) =>
+    (name == null || name.isEmpty) ? '전체 스키장 현황' : '$name 현황';
 const double _kFilterRowH = 60; // 게시판 카테고리 칩 줄과 같은 높이(상하 12 + 칩 36)
 const double _kFabRight = 16;
 const double _kFabSize = 56;
@@ -564,11 +569,12 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
       final options = _liveTalkViewModel.resortFilterOptions;
       final selectedId = _liveTalkViewModel.selectedResortId.value;
       final selected = selectedId != null;
-      String label = '전체 스키장';
+      String? name;
       if (selected) {
         final found = options.firstWhereOrNull((e) => e['id'] == selectedId);
-        if (found != null) label = (found['name'] as String?) ?? label;
+        name = found?['name'] as String?;
       }
+      final label = resortFilterLabel(name);
 
       // 게시판 카테고리 칩·랭킹 필터와 같은 36.
       return SizedBox(
@@ -689,9 +695,12 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               child: SingleChildScrollView(
                 child: Wrap(
                   children: [
-                    row('전체 스키장', null),
+                    row(resortFilterLabel(null), null),
                     ...options.map(
-                      (e) => row((e['name'] as String?) ?? '', e['id'] as int?),
+                      (e) => row(
+                        resortFilterLabel(e['name'] as String?),
+                        e['id'] as int?,
+                      ),
                     ),
                   ],
                 ),
@@ -720,7 +729,10 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
             ),
             const SizedBox(height: 10),
             Text(
-              '아직 올라온 라이브톡이 없어요',
+              // 스키장을 고르면 슬로프현황만 남는다 — 비었을 때 문구도 그에 맞춘다.
+              _liveTalkViewModel.selectedResortId.value == null
+                  ? '아직 올라온 라이브톡이 없어요'
+                  : '아직 올라온 슬로프 현황이 없어요',
               textAlign: TextAlign.center,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 14,

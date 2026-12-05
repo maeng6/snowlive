@@ -360,7 +360,12 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
             );
           }
           if (items.isEmpty) {
-            return const WebEmptyState(message: '아직 올라온 라이브톡이 없어요');
+            // 스키장을 고르면 슬로프현황만 남는다 — 비었을 때 문구도 그에 맞춘다.
+            return WebEmptyState(
+              message: _vm.resortId == null
+                  ? '아직 올라온 라이브톡이 없어요'
+                  : '아직 올라온 슬로프 현황이 없어요',
+            );
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -418,10 +423,13 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
     return Obx(() {
       final options = _vm.resortOptions;
       final selected = _vm.resortId ?? _kAllResortId;
+      // 이 필터는 **슬로프현황만** 걸러낸다(일반 라이브톡 글에는 스키장이
+      // 없다) — 이름 뒤에 '현황'을 붙여 무엇을 거르는지 드러낸다.
       String nameOf(int id) {
-        if (id == _kAllResortId) return '전체 스키장';
+        if (id == _kAllResortId) return '전체 스키장 현황';
         final found = options.firstWhereOrNull((e) => e['id'] == id);
-        return (found?['name'] as String?) ?? '전체 스키장';
+        final name = found?['name'] as String?;
+        return (name == null || name.isEmpty) ? '전체 스키장 현황' : '$name 현황';
       }
 
       return FleamarketFilterPill<int>(
