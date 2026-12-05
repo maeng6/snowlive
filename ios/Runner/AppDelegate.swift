@@ -5,6 +5,7 @@ import UserNotifications
 import WidgetKit
 import CoreLocation  // 자동 라이브온: 네이티브 지오펜스(리전 모니터링)
 import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
+import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 getExitReasons의 iOS짝)
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -35,6 +36,8 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
   static let kArrivalEnabled = "snowlive_geo_arrival_enabled"
   // rid별 마지막 도착알림 시각(epoch). requestState가 등록마다 inside를 쏘므로 중복 억제용.
   static let kGeoLastNoti = "snowlive_geo_last_noti"
+  // MetricKit: 최근 앱 종료사유 요약(Dart가 실행 시 1회 읽어 업로드로그에 남김).
+  static let kLastExitSummary = "snowlive_last_exit_summary"
 
   override func application(
     _ application: UIApplication,
@@ -71,6 +74,11 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
     debugNotificationSettings()
     if #available(iOS 16.1, *) { debugLiveActivitiesStatus() }
 
+    // ✅ MetricKit 구독 — iOS가 앱을 왜 종료했는지(특히 백그라운드 메모리/워치독 등)
+    //    집계 페이로드로 수신해 UserDefaults에 요약 저장한다. 다음 실행 때 Dart가 읽어
+    //    업로드로그에 남긴다. 페이로드는 하루 1회(진단은 더 즉시) 전달된다.
+    if #available(iOS 13.0, *) { MXMetricManager.shared.add(self) }
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -94,6 +102,26 @@ import NidThirdPartyLogin  // 네이버 로그인 복귀 URL 처리
       }
     }
     print("🔌 battery channel registered")
+
+    // ============================
+    // 1-a) iOS 종료사유(MetricKit) 채널 — Dart가 실행 시 최근 종료요약을 읽어 로그로 남긴다.
+    // ============================
+    let exitChannel = FlutterMethodChannel(
+      name: "ios_exit_reasons",
+      binaryMessenger: controller.binaryMessenger
+    )
+    exitChannel.setMethodCallHandler { (call, result) in
+      if call.method == "getLastExitSummary" {
+        let d = UserDefaults.standard
+        let s = d.string(forKey: AppDelegate.kLastExitSummary)
+        // 한 번 읽으면 비워 중복 로깅 방지.
+        if s != nil { d.removeObject(forKey: AppDelegate.kLastExitSummary) }
+        result(s)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    print("🪦 ios_exit_reasons channel registered")
 
     // ============================
     // 1-b) 자동 라이브온 네이티브 지오펜스 채널
@@ -737,5 +765,54 @@ class SceneDelegate: FlutterSceneDelegate {
       let appDelegate = UIApplication.shared.delegate as? AppDelegate
     else { return }
     appDelegate.handleDeepLink(url, controller: controller)
+  }
+}
+
+// MARK: - MetricKit (iOS 백그라운드 종료사유 측정)
+// 안드로이드 getHistoricalProcessExitReasons의 iOS짝. iOS가 앱을 왜 종료했는지
+// (특히 백그라운드 메모리 자원한도 초과·메모리압박·워치독·백그라운드태스크 타임아웃 등)를
+// 집계 페이로드로 받아 요약 문자열을 UserDefaults에 저장한다. Dart가 다음 실행 때 읽어
+// 업로드로그에 '🪦 [iOS종료]'로 남긴다. 페이로드는 하루 1회(진단은 iOS 15+에서 더 즉시) 전달.
+@available(iOS 13.0, *)
+extension AppDelegate: MXMetricManagerSubscriber {
+  func didReceive(_ payloads: [MXMetricPayload]) {
+    guard #available(iOS 14.0, *) else { return } // MXAppExitMetric은 iOS 14+
+    for p in payloads {
+      guard let exit = p.applicationExitMetrics else { continue }
+      let bg = exit.backgroundExitData
+      let fg = exit.foregroundExitData
+      // 백그라운드 종료 중 '비정상'만 뽑는다(정상종료 cumulativeNormalAppExitCount 제외).
+      var parts: [String] = []
+      func add(_ label: String, _ n: Int) { if n > 0 { parts.append("\(label)=\(n)") } }
+      add("mem한도", bg.cumulativeMemoryResourceLimitExitCount)       // jetsam: 메모리 한도 초과(핵심)
+      add("mem압박", bg.cumulativeMemoryPressureExitCount)            // 시스템 메모리 압박으로 종료(핵심)
+      add("워치독", bg.cumulativeAppWatchdogExitCount)                 // 응답없음(행) 강제종료
+      add("bg태스크초과", bg.cumulativeBackgroundTaskAssertionTimeoutExitCount) // 백그라운드 태스크 시간초과
+      add("badAccess", bg.cumulativeBadAccessExitCount)
+      add("abnormal", bg.cumulativeAbnormalExitCount)
+      add("illegal", bg.cumulativeIllegalInstructionExitCount)
+      add("cpu한도", bg.cumulativeCPUResourceLimitExitCount)
+      add("잠금파일", bg.cumulativeSuspendedWithLockedFileExitCount)
+      let fgAbn = fg.cumulativeBadAccessExitCount + fg.cumulativeAbnormalExitCount
+        + fg.cumulativeAppWatchdogExitCount + fg.cumulativeIllegalInstructionExitCount
+      if fgAbn > 0 { parts.append("fg비정상=\(fgAbn)") }
+      if parts.isEmpty { continue }
+      let summary = "bg[" + parts.joined(separator: ",") + "] @\(p.timeStampEnd)"
+      UserDefaults.standard.set(summary, forKey: AppDelegate.kLastExitSummary)
+      print("🪦 [MetricKit] \(summary)")
+    }
+  }
+
+  @available(iOS 14.0, *)
+  func didReceive(_ payloads: [MXDiagnosticPayload]) {
+    for p in payloads {
+      guard let crashes = p.crashDiagnostics, !crashes.isEmpty else { continue }
+      let c = crashes[0]
+      let reason = c.terminationReason ?? "?"
+      let sig = c.signal?.intValue ?? -1
+      let summary = "crash[reason=\(reason),signal=\(sig)] @\(p.timeStampEnd)"
+      UserDefaults.standard.set(summary, forKey: AppDelegate.kLastExitSummary)
+      print("🪦 [MetricKit-crash] \(summary)")
+    }
   }
 }

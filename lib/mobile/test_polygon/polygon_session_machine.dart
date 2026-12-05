@@ -106,6 +106,10 @@ class PolygonSessionMachine {
   // '빠른 실제 라이딩'을 오삭제한다. 평활 속도의 상위값(p80)이 이 스키속도(km/h) 이상이면
   // 고도가 어떻든 실제 하강(라이딩)으로 보고 고도 가드로 드롭하지 않는다(리프트는 3~6km/h).
   final double skiSpeedKmh;
+  // 🆕 지터 오탐 방지: 곡률이 높아도(지그재그·정체) 고도가 이만큼 이상 떨어졌으면 '실주행'으로
+  // 보고 지터(제자리 튐)로 드롭하지 않는다. 느린 초보가 꾸불꾸불/정체하며 긴 슬로프를 내려오면
+  // 경로/직선비(곡률)가 2.5+로 튀지만, 고도가 수십 m 떨어지면 분명한 하강이다.
+  final double jitterExemptDescentM;
   // 🆕 누적 진입게이트: 앵커(이번 체류 최저 진행률) 대비 '순 진행률 증가'가 이 비율 이상이면
   // 세션 확정. 연속 2점 하강(entryConfirm)이 성긴 GPS/중간진입/노이즈로 끊겨도 순 하강이
   // 쌓이면 시작 → 교차슬로프/희소GPS 미커밋 방지.
@@ -121,6 +125,7 @@ class PolygonSessionMachine {
       {this.entryConfirm = 2, this.exitConfirm = 2, this.bandM = 25, this.noiseFloorM = 5,
       this.minDescentM = 15, this.minDescentRatio = 0.05, this.reentryGraceMs = 8000,
       this.altRiseTolM = 1.0, this.minNetDescentM = 3.0, this.skiSpeedKmh = 15.0,
+      this.jitterExemptDescentM = 20.0,
       this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03, this.relaxGates = false});
 
   final Map<int, _Cand> _active = {};
@@ -132,6 +137,7 @@ class PolygonSessionMachine {
   final List<_Cand> _cluster = []; // 시간상 겹치는 후보 그룹 (dedup용)
 
   final List<CommitEvent> commits = [];
+  static const int _maxRetainedCommits = 1; // 직전 1개만 보관(소비는 onCommit 콜백, 리스트 재사용 안 함)
   void Function(String)? onLog;
   void Function(CommitEvent)? onCommit;
 
@@ -380,7 +386,23 @@ class PolygonSessionMachine {
   }
 
   /// GPS 지터(바닥 승차장/정지 중 좌표가 좁은 영역서 튐)로 생긴 가짜 세션.
-  bool _isJitter(_Cand c) => c.track.length >= 8 && _curvature(c) >= 2.5;
+  /// ⚠️ 단, 고도가 충분히 떨어진 '실제 하강'은 곡률이 높아도 지터가 아니다 — 느린 초보가
+  /// 지그재그·정체하며 긴 슬로프를 내려오면 경로/직선비가 2.5+로 튀지만 수십 m 하강한 실주행.
+  /// (제자리 GPS 튐은 고도가 거의 안 변한다.) 이 예외가 없으면 겹침폴리곤에서 느린 실주행이
+  /// 지터로 걸러져, 커버리지 큰 '진짜 슬로프'가 버려지고 겹친 짧은 슬로프로 오귀속된다.
+  bool _isJitter(_Cand c) {
+    if (c.track.length < 8 || _curvature(c) < 2.5) return false;
+    final a = <double>[];
+    for (final v in c.trackAlt) {
+      if (v != null) a.add(v);
+    }
+    if (a.length >= 6) {
+      final head = (a[0] + a[1] + a[2]) / 3.0;
+      final tail = (a[a.length - 1] + a[a.length - 2] + a[a.length - 3]) / 3.0;
+      if (head - tail >= jitterExemptDescentM) return false; // 실제 하강 → 지터 아님
+    }
+    return true;
+  }
 
   /// 종료된 후보 그룹을 시간포함(nesting) 기반으로 dedup → 커밋
   void _finalizeGroup() {
@@ -466,6 +488,12 @@ class PolygonSessionMachine {
         samples: samples,
       );
       commits.add(ev);
+      // 🧹 메모리 가드: commits는 디버그 뷰 참조용일 뿐 생산 소비는 onCommit 콜백이 한다.
+      //    각 CommitEvent가 track+samples를 통째 보관하므로, 하루 수십~수백 런이 쌓이면
+      //    iOS 백그라운드 메모리 압박(jetsam)의 먹잇감이 된다. 최근 것만 남기고 앞을 버린다.
+      while (commits.length > _maxRetainedCommits) {
+        commits.removeAt(0);
+      }
       onCommit?.call(ev);
       _log('✅ 커밋 ${c.s.name} (${c.reason}) 진행률 ${(c.covRatio * 100).toStringAsFixed(0)}% cov ${c.coverageM.toStringAsFixed(0)}m 거리 ${dist.toStringAsFixed(0)}m');
     }
