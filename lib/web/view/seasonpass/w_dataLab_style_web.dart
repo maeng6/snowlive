@@ -1,5 +1,6 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
 /// 데이터랩 전용 다크 토큰·치수.
 ///
@@ -244,4 +245,23 @@ class _CheckPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _CheckPainter old) =>
       old.fill != fill || old.stroke != stroke;
+}
+
+/// 앱 공통 로딩 박스(`CustomFullScreenDialog`)와 같은 모양 — 90 정사각,
+/// 검정 80%, 라운드 20, 흰 로티. 웹은 `Get.dialog`를 쓰지 않으므로(셸 안쪽
+/// Navigator에 붙어 딤이 잘린다) 다이얼로그가 아니라 **위젯으로** 쓴다.
+class DataLabLoadingBox extends StatelessWidget {
+  const DataLabLoadingBox({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 90,
+    height: 90,
+    padding: const EdgeInsets.all(24),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(20),
+      color: SDSColor.snowliveBlack.withOpacity(0.8),
+    ),
+    child: Lottie.asset('assets/json/loadings_wht_final.json'),
+  );
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
@@ -65,6 +66,9 @@ const double _kMobileListCardGap = 12;
 /// 카드 보기에서 날짜 위 여백.
 const double _kMobileDateTopGap = 20;
 
+/// 탭·보기 전환 로딩 최소 노출 시간.
+const Duration _kSwitchLoadingMs = Duration(milliseconds: 400);
+
 /// 모바일 오픈채팅 플로팅 버튼(w_web_shell.dart) 규격 — 배지를 그 위에 맞춰
 /// 올리려고 같은 값을 쓴다. 저쪽이 바뀌면 여기도 같이 봐야 한다.
 const double _kOpenChatSize = 53;
@@ -116,8 +120,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 기록 탭의 보기 — false 표(197:74580) / true 카드(201:91372).
   bool _mobileCardView = false;
 
+  /// 탭·보기를 막 바꿔 아직 새 내용을 그리기 전. 표가 길면 한 프레임이 길어서
+  /// 화면이 멈춘 것처럼 보인다 — 그동안 공통 로딩 박스를 띄운다.
+  bool _mobileSwitching = false;
+
   /// 모바일 탭 줄을 상단에 고정하려면 페이지 스크롤 위치가 필요하다.
   final ScrollController _scrollCtrl = ScrollController();
+
+  Timer? _switchTimer;
 
   @override
   void initState() {
@@ -140,6 +150,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   void dispose() {
     _authWorker?.dispose();
     _messageWorker?.dispose();
+    _switchTimer?.cancel();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -515,6 +526,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final applied = await showWebOverlayModal<bool>(
       context: context,
       alignment: Alignment.bottomCenter,
+      // 라이브톡 `게시글 올리기` 시트와 같은 규격 — 전체폭 + 위만 라운드다.
+      // (중고거래 필터가 쓰는 '떠 있는 카드'는 값 하나 고르는 단순 목록용이고,
+      //  입력이 들어가는 폼 성격 시트는 이쪽을 쓴다.)
       padding: EdgeInsets.zero,
       builder: (ctx, close) => StatefulBuilder(
         builder: (ctx, setSheet) {
@@ -540,72 +554,77 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
           return Material(
             type: MaterialType.transparency,
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: SDSColor.snowliveWhite,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Text(
-                      '필터',
-                      style: SDSTextStyle.bold.copyWith(
-                        fontSize: 16,
-                        color: SDSColor.gray900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  _sheetField(
-                    label: '스키장',
-                    value: resortItems()[resort] ?? '전체 스키장',
-                    onTap: () => pick(
-                      items: resortItems(),
-                      value: resort,
-                      title: '스키장',
-                      onPick: (v) {
-                        resort = v;
-                        slope = null; // 스키장이 바뀌면 슬로프는 초기화.
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _sheetField(
-                    label: '슬로프',
-                    value: slopeItems()[slope] ?? '전체 슬로프',
-                    onTap: () => pick(
-                      items: slopeItems(),
-                      value: slope,
-                      title: '슬로프',
-                      onPick: (v) => slope = v,
-                    ),
-                  ),
-                  const SizedBox(height: 44),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _sheetButton(
-                          label: '취소',
-                          background: SDSColor.gray300,
-                          onTap: () => close(false),
+            child: SafeArea(
+              top: false,
+              child: Container(
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  color: SDSColor.snowliveWhite,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                // 타이틀은 시트 상단 28(목업 204:94631) — 날짜 시트와 같다.
+                padding: const EdgeInsets.fromLTRB(16, 28, 16, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Text(
+                        '필터',
+                        style: SDSTextStyle.bold.copyWith(
+                          fontSize: 16,
+                          color: SDSColor.gray900,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _sheetButton(
-                          label: '적용',
-                          background: SDSColor.snowliveBlue,
-                          onTap: () => close(true),
-                        ),
+                    ),
+                    const SizedBox(height: 20),
+                    _sheetField(
+                      label: '스키장',
+                      value: resortItems()[resort] ?? '전체 스키장',
+                      onTap: () => pick(
+                        items: resortItems(),
+                        value: resort,
+                        title: '스키장',
+                        onPick: (v) {
+                          resort = v;
+                          slope = null; // 스키장이 바뀌면 슬로프는 초기화.
+                        },
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(height: 16),
+                    _sheetField(
+                      label: '슬로프',
+                      value: slopeItems()[slope] ?? '전체 슬로프',
+                      onTap: () => pick(
+                        items: slopeItems(),
+                        value: slope,
+                        title: '슬로프',
+                        onPick: (v) => slope = v,
+                      ),
+                    ),
+                    const SizedBox(height: 44),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _sheetButton(
+                            label: '취소',
+                            background: SDSColor.gray300,
+                            onTap: () => close(false),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _sheetButton(
+                            label: '적용',
+                            background: SDSColor.snowliveBlue,
+                            onTap: () => close(true),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -782,15 +801,28 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           ),
         ),
       ),
-      onTap: () => setState(() => _mobileCardView = cardView),
+      onTap: () => _switchMobile(() => _mobileCardView = cardView),
     );
+  }
+
+  /// 탭·보기 전환 — 바뀐 내용 위에 로딩을 잠깐 겹쳐 띄운다. 한 프레임만
+  /// 띄우면 로티가 첫 장면에서 멈춘 것처럼 보여 최소 시간을 준다.
+  void _switchMobile(VoidCallback apply) {
+    setState(() {
+      apply();
+      _mobileSwitching = true;
+    });
+    _switchTimer?.cancel();
+    _switchTimer = Timer(_kSwitchLoadingMs, () {
+      if (mounted) setState(() => _mobileSwitching = false);
+    });
   }
 
   Widget _mobileTabText(String label, int index) {
     final on = _mobileTab == index;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _mobileTab = index),
+      onTap: () => _switchMobile(() => _mobileTab = index),
       child: Text(
         label,
         style: SDSTextStyle.bold.copyWith(
@@ -1316,8 +1348,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       const SizedBox(height: _kMobileListHeadGap),
       if (_loadingTracks)
         const Padding(
-          padding: EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: CircularProgressIndicator()),
+          padding: EdgeInsets.symmetric(vertical: 60),
+          child: Center(child: DataLabLoadingBox()),
         )
       else if (_byDate.isEmpty)
         Padding(
@@ -2144,6 +2176,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             child: Center(child: _filterChips()),
           ),
         if (_mobile) _mobileStickyBar(),
+        // 탭·보기 전환 중 — 내용을 치우지 않고 **위에 겹쳐서** 띄운다.
+        // 치우면 페이지 높이가 줄었다 늘며 스크롤이 튄다.
+        if (_mobile && _mobileSwitching)
+          const Positioned.fill(
+            child: IgnorePointer(child: Center(child: DataLabLoadingBox())),
+          ),
         // 모바일은 상단 바에 자리를 내주고 **오픈채팅 버튼 위**로 내려간다.
         // 크기도 그 버튼(53)에 맞추고 16 띄운다.
         if (_mobile)

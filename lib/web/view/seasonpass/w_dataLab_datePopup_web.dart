@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 /// 위에 시작/종료 두 칸, 아래 연·월·일 휠. 활성 칸만 파란 테두리를 두르고
 /// 휠은 그 칸의 날짜를 고친다. `전체 기간 보기`는 기간을 아예 없앤다.
 const double _kCardW = 390;
-const double _kCardH = 490;
+const double _kCardH = 435;
 
 /// 휠 영역(카드 기준) — 위아래 페이드 20이 뷰포트 끝에 딱 붙는다.
 ///
@@ -39,7 +39,20 @@ const double _kColW = 95;
 const Color _kFieldBg = SDSColor.gray50;
 const double _kFieldPadV = 11;
 const double _kFieldLineH = 20;
-const Color _kAllPeriodText = Color(0xFF949494);
+
+/// 타이틀 줄 — PC 팝업은 닫기 버튼 줄이 있어 40이지만, 시트는 그 줄이 없어
+/// 그만큼 비어 보인다. 목업(201:92039)대로 타이틀 28 / 입력칸 79로 올린다.
+/// 휠(187)부터 아래는 PC와 같다.
+const double _kTitleTop = 40;
+const double _kSheetTitleTop = 28;
+const double _kFieldTop = 89;
+const double _kSheetFieldTop = 79;
+
+/// 입력칸 세로 가운데(라벨 18 + 간격 8 + 칸 44의 절반).
+const double _kDashOffset = 18 + 8 + 44 / 2 + 0.5;
+
+/// 전체 기간 버튼 — 타이틀(글줄 20) 가운데에 맞춘다(34 높이).
+const double _kAllPeriodDy = (20 - 34) / 2;
 
 /// 비선택 숫자 불투명도.
 const double _kDimOpacity = 0.3;
@@ -68,6 +81,7 @@ Future<DataLabDateRange?> showDataLabDatePopup(
   return showWebOverlayModal<DataLabDateRange>(
     context: context,
     alignment: sheet ? Alignment.bottomCenter : Alignment.center,
+    // 라이브톡 `게시글 올리기` 시트와 같이 전체폭으로 붙인다.
     padding: sheet ? EdgeInsets.zero : const EdgeInsets.all(24),
     builder: (_, close) => _DatePopup(
       start: start,
@@ -174,6 +188,7 @@ class _DatePopupState extends State<_DatePopup> {
     final sheet = widget.sheet;
     return Material(
       color: SDSColor.snowliveWhite,
+      // 시트는 위만 둥글다(라이브톡 게시글 올리기와 동일) / PC 팝업은 네 모서리.
       borderRadius: sheet
           ? const BorderRadius.vertical(top: Radius.circular(16))
           : BorderRadius.circular(16),
@@ -188,12 +203,14 @@ class _DatePopupState extends State<_DatePopup> {
             final w = c.maxWidth;
             // 시작·종료 칸: 좌우 24, 가운데 24를 띄우고 반씩 나눈다.
             final fieldW = (w - 24 * 2 - 24) / 2;
+            final titleTop = sheet ? _kSheetTitleTop : _kTitleTop;
+            final fieldTop = sheet ? _kSheetFieldTop : _kFieldTop;
             return Stack(
               children: [
                 Positioned(
                   left: 0,
                   right: 0,
-                  top: 40,
+                  top: titleTop,
                   child: Text(
                     '날짜 선택',
                     textAlign: TextAlign.center,
@@ -205,7 +222,7 @@ class _DatePopupState extends State<_DatePopup> {
                 ),
                 Positioned(
                   left: 24,
-                  top: 89,
+                  top: fieldTop,
                   width: fieldW,
                   child: _field(
                     '시작일자',
@@ -216,7 +233,7 @@ class _DatePopupState extends State<_DatePopup> {
                 ),
                 Positioned(
                   left: 24 + fieldW + 24,
-                  top: 89,
+                  top: fieldTop,
                   width: fieldW,
                   child: _field(
                     '종료일자',
@@ -227,7 +244,7 @@ class _DatePopupState extends State<_DatePopup> {
                 ),
                 Positioned(
                   left: w / 2 - 5,
-                  top: 137.5,
+                  top: fieldTop + _kDashOffset,
                   child: const SizedBox(
                     width: 10,
                     height: 1,
@@ -248,10 +265,10 @@ class _DatePopupState extends State<_DatePopup> {
                   height: 48,
                   child: _confirmButton(),
                 ),
+                // 타이틀 줄 오른쪽(목업 201:92039). 예전엔 하단 가운데였다.
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 429,
+                  top: titleTop + _kAllPeriodDy,
+                  right: 24,
                   child: _allPeriodButton(),
                 ),
                 if (!sheet) WebPopupCloseButton(onTap: widget.onClose),
@@ -411,21 +428,27 @@ class _DatePopupState extends State<_DatePopup> {
   );
 
   /// 전체 기간 — 기간 제한을 없앤다(start·end 모두 null).
-  Widget _allPeriodButton() => Center(
-    child: DataLabHover(
-      builder: (hovered) => InkWell(
-        onTap: () => widget.onClose(const DataLabDateRange(null, null)),
-        splashFactory: NoSplash.splashFactory,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-          child: Text(
-            '전체 기간 보기',
-            // 면이 없는 글자 버튼이라 글자를 진하게 해서 hover를 표시한다.
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: 16,
-              height: 20 / 16,
-              color: hovered ? SDSColor.gray900 : _kAllPeriodText,
-            ),
+  /// 전체 기간으로 되돌리는 라인 버튼. 웹 공통 라인 버튼(빈 상태 액션)과 같은
+  /// 규격 — 높이 34(상하 9 + 글줄 16) · 좌우 12 · 라운드 20 · 테두리 gray200 ·
+  /// ExtraBold 13. hover는 면이 gray50이 된다.
+  Widget _allPeriodButton() => DataLabHover(
+    builder: (hovered) => InkWell(
+      onTap: () => widget.onClose(const DataLabDateRange(null, null)),
+      borderRadius: BorderRadius.circular(20),
+      splashFactory: NoSplash.splashFactory,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: hovered ? SDSColor.gray50 : SDSColor.snowliveWhite,
+          border: Border.all(color: SDSColor.gray200),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          '전체',
+          style: SDSTextStyle.extraBold.copyWith(
+            fontSize: 13,
+            height: 16 / 13,
+            color: SDSColor.gray900,
           ),
         ),
       ),
@@ -494,17 +517,26 @@ class _DateWheelState extends State<_DateWheel> {
         onSelectedItemChanged: widget.onChanged,
         childDelegate: ListWheelChildBuilderDelegate(
           childCount: widget.count,
-          builder: (_, i) => Center(
-            child: Text(
-              widget.label(i),
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: _kWheelFont,
-                color: SDSColor.gray900.withOpacity(
-                  i == widget.selected ? 1 : _kDimOpacity,
-                ),
+          builder: (_, i) {
+            final sel = i == widget.selected;
+            // 가운데 회색 띠에 들어온 값만 굵게. 지나가면 레귤러로 돌아간다.
+            // 색은 부드럽게 섞이고 굵기는 중간에서 바뀐다(굵기는 단계값이라
+            // 중간값이 없다) — 그래서 짧은 시간을 준다.
+            return Center(
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 150),
+                curve: Curves.easeOut,
+                style: (sel ? SDSTextStyle.bold : SDSTextStyle.regular)
+                    .copyWith(
+                      fontSize: _kWheelFont,
+                      color: SDSColor.gray900.withOpacity(
+                        sel ? 1 : _kDimOpacity,
+                      ),
+                    ),
+                child: Text(widget.label(i)),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
