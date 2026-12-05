@@ -57,6 +57,7 @@ class _RidingCardListViewState extends State<RidingCardListView> {
     );
     await _ridingCardViewModel.fetchDailyRidingCardList(
       userId: _userViewModel.user.user_id,
+      season: _ridingCardViewModel.selectedSeasonDb.value,
     );
   }
 
@@ -478,10 +479,18 @@ class _RidingCardListViewState extends State<RidingCardListView> {
                             season['db']!,
                           );
                           CustomFullScreenDialog.showDialog();
-                          await _ridingCardViewModel.fetchSeasonRidingCard(
-                            userId: _userViewModel.user.user_id,
-                            season: season['db']!,
-                          );
+                          await Future.wait([
+                            _ridingCardViewModel.fetchSeasonRidingCard(
+                              userId: _userViewModel.user.user_id,
+                              season: season['db']!,
+                            ),
+                            // 시즌 변경 시 데일리 리스트도 그 시즌으로 다시 불러온다
+                            // (안 그러면 2526 카드가 2627 필터에서도 계속 보임).
+                            _ridingCardViewModel.fetchDailyRidingCardList(
+                              userId: _userViewModel.user.user_id,
+                              season: season['db']!,
+                            ),
+                          ]);
                           CustomFullScreenDialog.cancelDialog();
                         }
                       },

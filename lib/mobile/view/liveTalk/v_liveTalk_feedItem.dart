@@ -330,6 +330,13 @@ class LiveTalkFeedItem extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
+        // ⌨️ 키보드(입력폼)가 올라와 있으면 첫 탭은 키보드만 내리고 확대보기는 열지 않는다.
+        //    (키보드 내리려 이미지를 눌렀는데 뷰어까지 뜨는 오동작 방지)
+        final primary = FocusManager.instance.primaryFocus;
+        if (primary != null && primary.hasFocus) {
+          primary.unfocus();
+          return;
+        }
         Navigator.push(
           context,
           MaterialPageRoute(

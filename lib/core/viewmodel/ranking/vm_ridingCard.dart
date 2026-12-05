@@ -187,11 +187,13 @@ class RidingCardViewModel extends GetxController {
   // ============================================
 
   /// 데일리 기록 카드 리스트 조회
-  Future<void> fetchDailyRidingCardList({int? userId}) async {
+  Future<void> fetchDailyRidingCardList({int? userId, String? season}) async {
     isLoadingDailyList.value = true;
     try {
       final response = await _api.fetchDailyRidingCardList({
         'user_id': userId ?? _userViewModel.user.user_id,
+        // 시즌 필터(미지정 시 현재 선택된 시즌). 2526/2627 섞여 보이던 문제 해결.
+        'season': season ?? selectedSeasonDb.value,
       });
 
       if (response.success) {
