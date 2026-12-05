@@ -19,7 +19,6 @@ const double _kCardH = 490;
 /// 같게 둬서 위아래 요소와의 간격은 유지한다.
 const double _kWheelLeft = 30;
 const double _kWheelTop = 187;
-const double _kWheelW = 330;
 const double _kWheelH = 160;
 const double _kItemH = 40;
 const double _kFadeH = 20;
@@ -56,21 +55,27 @@ class DataLabDateRange {
   bool get isAll => start == null || end == null;
 }
 
+/// [sheet]면 화면 아래에 붙는 전체폭 바텀시트로 띄운다(모바일 목업 201:92039).
+/// 내용·동작은 PC 팝업과 같고 껍데기와 가로 배치만 폭에 맞춘다.
 Future<DataLabDateRange?> showDataLabDatePopup(
   BuildContext context, {
   DateTime? start,
   DateTime? end,
   required DateTime firstDate,
   required DateTime lastDate,
+  bool sheet = false,
 }) {
   return showWebOverlayModal<DataLabDateRange>(
     context: context,
+    alignment: sheet ? Alignment.bottomCenter : Alignment.center,
+    padding: sheet ? EdgeInsets.zero : const EdgeInsets.all(24),
     builder: (_, close) => _DatePopup(
       start: start,
       end: end,
       firstDate: firstDate,
       lastDate: lastDate,
       onClose: close,
+      sheet: sheet,
     ),
   );
 }
@@ -82,12 +87,16 @@ class _DatePopup extends StatefulWidget {
   final DateTime lastDate;
   final void Function([DataLabDateRange? result]) onClose;
 
+  /// 바텀시트 모드(모바일) — 전체폭 + 위쪽만 둥글게.
+  final bool sheet;
+
   const _DatePopup({
     required this.start,
     required this.end,
     required this.firstDate,
     required this.lastDate,
     required this.onClose,
+    this.sheet = false,
   });
 
   @override
@@ -162,66 +171,93 @@ class _DatePopupState extends State<_DatePopup> {
 
   @override
   Widget build(BuildContext context) {
+    final sheet = widget.sheet;
     return Material(
       color: SDSColor.snowliveWhite,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: sheet
+          ? const BorderRadius.vertical(top: Radius.circular(16))
+          : BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        width: _kCardW,
+        width: sheet ? double.infinity : _kCardW,
         height: _kCardH,
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 40,
-              child: Text(
-                '날짜 선택',
-                textAlign: TextAlign.center,
-                style: SDSTextStyle.bold.copyWith(
-                  fontSize: 16,
-                  color: SDSColor.gray900,
+        // 가로 좌표는 실제 폭에서 뽑는다 — 시트는 기기 폭(375 등)이라 카드
+        // 기준 고정값(390)을 그대로 쓰면 넘친다.
+        child: LayoutBuilder(
+          builder: (context, c) {
+            final w = c.maxWidth;
+            // 시작·종료 칸: 좌우 24, 가운데 24를 띄우고 반씩 나눈다.
+            final fieldW = (w - 24 * 2 - 24) / 2;
+            return Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 40,
+                  child: Text(
+                    '날짜 선택',
+                    textAlign: TextAlign.center,
+                    style: SDSTextStyle.bold.copyWith(
+                      fontSize: 16,
+                      color: SDSColor.gray900,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Positioned(
-              left: 24,
-              top: 89,
-              width: 156,
-              child: _field('시작일자', _start, _editStart, () => _switchTo(true)),
-            ),
-            Positioned(
-              left: 204,
-              top: 89,
-              width: 156,
-              child: _field('종료일자', _end, !_editStart, () => _switchTo(false)),
-            ),
-            const Positioned(
-              left: 187,
-              top: 137.5,
-              child: SizedBox(
-                width: 10,
-                height: 1,
-                child: ColoredBox(color: SDSColor.snowliveBlack),
-              ),
-            ),
-            Positioned(
-              left: _kWheelLeft,
-              top: _kWheelTop,
-              width: _kWheelW,
-              height: _kWheelH,
-              child: _wheels(),
-            ),
-            Positioned(
-              left: 24,
-              right: 24,
-              top: 363,
-              height: 48,
-              child: _confirmButton(),
-            ),
-            Positioned(left: 0, right: 0, top: 429, child: _allPeriodButton()),
-            WebPopupCloseButton(onTap: widget.onClose),
-          ],
+                Positioned(
+                  left: 24,
+                  top: 89,
+                  width: fieldW,
+                  child: _field(
+                    '시작일자',
+                    _start,
+                    _editStart,
+                    () => _switchTo(true),
+                  ),
+                ),
+                Positioned(
+                  left: 24 + fieldW + 24,
+                  top: 89,
+                  width: fieldW,
+                  child: _field(
+                    '종료일자',
+                    _end,
+                    !_editStart,
+                    () => _switchTo(false),
+                  ),
+                ),
+                Positioned(
+                  left: w / 2 - 5,
+                  top: 137.5,
+                  child: const SizedBox(
+                    width: 10,
+                    height: 1,
+                    child: ColoredBox(color: SDSColor.snowliveBlack),
+                  ),
+                ),
+                Positioned(
+                  left: _kWheelLeft,
+                  top: _kWheelTop,
+                  width: w - _kWheelLeft * 2,
+                  height: _kWheelH,
+                  child: _wheels(),
+                ),
+                Positioned(
+                  left: 24,
+                  right: 24,
+                  top: 363,
+                  height: 48,
+                  child: _confirmButton(),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 429,
+                  child: _allPeriodButton(),
+                ),
+                if (!sheet) WebPopupCloseButton(onTap: widget.onClose),
+              ],
+            );
+          },
         ),
       ),
     );
