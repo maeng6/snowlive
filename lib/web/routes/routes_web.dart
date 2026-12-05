@@ -278,6 +278,7 @@ class WebRoutes {
     GetPage(
       name: phoenixAwards,
       page: () => const PhoenixAwardsViewWeb(),
+      binding: WebSeasonAwardsBinding(),
     ),
     GetPage(
       name: seasonPassSuccess,
