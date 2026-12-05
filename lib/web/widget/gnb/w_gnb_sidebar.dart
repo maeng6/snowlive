@@ -37,43 +37,59 @@ class WebGnbSidebar extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 각 메뉴는 어드민 '메뉴 설정' 토글로 끄면 숨김(테스트 대상은 노출).
-              Obx(
-                () => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final item in kGnbPrimaryItems)
-                      if (PaidVisibilityControllerWeb.menuVisible(
-                        item.routePrefix,
-                      ))
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: GnbNavRow(item: item, collapsed: collapsed),
-                        ),
-                  ],
-                ),
-              ),
-              if (!collapsed) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Divider(color: SDSColor.gray100, height: 1),
-                ),
-                // 유료기능 출시 전에는 '시즌권' 메뉴를 테스트 대상에게만 노출.
-                Obx(
-                  () => Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final item in kGnbSecondaryItems)
-                        if (gnbSecondaryVisible(item))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: GnbNavRow(item: item),
+              // 메뉴가 창 높이보다 길어지면(창이 낮거나 메뉴가 늘면) 세로로 삐져나와
+              // overflow 줄무늬가 떴다 → 항목 영역만 스크롤하고 토글 버튼은 바닥에 고정.
+              // 사이드바 폭(200)에 스크롤바까지 보이면 지저분해서 숨긴다.
+              Expanded(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // 각 메뉴는 어드민 '메뉴 설정' 토글로 끄면 숨김(테스트 대상은 노출).
+                        Obx(
+                          () => Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final item in kGnbPrimaryItems)
+                                if (PaidVisibilityControllerWeb.menuVisible(
+                                  item.routePrefix,
+                                ))
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    child: GnbNavRow(item: item, collapsed: collapsed),
+                                  ),
+                            ],
                           ),
-                    ],
+                        ),
+                        if (!collapsed) ...[
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                            child: Divider(color: SDSColor.gray100, height: 1),
+                          ),
+                          // 유료기능 출시 전에는 '시즌권' 메뉴를 테스트 대상에게만 노출.
+                          Obx(
+                            () => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final item in kGnbSecondaryItems)
+                                  if (gnbSecondaryVisible(item))
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: GnbNavRow(item: item),
+                                    ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      ],
+                    ),
                   ),
                 ),
-              ],
-              const Spacer(),
+              ),
+              const SizedBox(height: 12),
               // 접기/펼치기 토글 버튼(원형, 1px 보더).
               // 좌측 오프셋 16(=12+4)에 고정하면 접힘 폭(69)에서 정확히 가운데가 되어.
               // 접고 펼 때 버튼이 움직이지 않는다.
