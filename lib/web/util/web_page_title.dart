@@ -19,6 +19,8 @@ const Map<String, String> kWebPageNames = {
   WebRoutes.fleamarketAlert: '중고거래 알림 설정',
   // 추천 상품(쿠팡 파트너스)
   WebRoutes.shop: '추천 상품',
+  // 시즌 어워즈
+  WebRoutes.phoenixAwards: '시즌 어워즈',
   // 각종소식 · 커뮤니티
   WebRoutes.event: '각종소식',
   WebRoutes.community: '커뮤니티',

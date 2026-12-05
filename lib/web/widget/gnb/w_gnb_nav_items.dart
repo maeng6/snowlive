@@ -1,7 +1,7 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
-import 'package:com.snowlive/web/util/web_hard_reload_web.dart';
+import 'package:com.snowlive/web/util/web_hard_reload.dart';
 import 'package:com.snowlive/web/view/shop/shop_sections_web.dart' show kShopMenuLabel;
 import 'package:com.snowlive/web/viewmodel/alarm/vm_alarmCenter_web.dart';
 import 'package:com.snowlive/web/viewmodel/fleamarket/vm_fleamarketPagination_web.dart';

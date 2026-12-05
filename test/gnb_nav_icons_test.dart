@@ -24,8 +24,11 @@ void main() {
     for (final item in kGnbSecondaryItems) {
       expect(item.isPlaceholder, isFalse, reason: item.label);
     }
-    // 데이터랩(시즌권 데이터)은 maeng이 2차 그룹 맨 앞에 넣었다.
-    expect(kGnbSecondaryItems.map((i) => i.label), ['데이터랩', '친구', '알림', '설정']);
+    // 2차 그룹 순서: 눈송이 상점 · 시즌어워즈 · 데이터랩(maeng) → 친구 · 알림 · 설정.
+    expect(
+      kGnbSecondaryItems.map((i) => i.label),
+      ['눈송이 상점', '시즌어워즈', '데이터랩', '친구', '알림', '설정'],
+    );
   });
 
   test('2차 메뉴(친구·알림·설정)는 아이콘이 없다 — 텍스트만', () {

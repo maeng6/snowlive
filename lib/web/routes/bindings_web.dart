@@ -1,3 +1,5 @@
+import 'package:com.snowlive/web/data/season_awards_repository_web.dart';
+import 'package:com.snowlive/web/viewmodel/awards/vm_seasonAwards_web.dart';
 import 'package:com.snowlive/core/viewmodel/fleamarket/vm_fleamarketList.dart';
 import 'package:com.snowlive/core/viewmodel/fleamarket/vm_fleamarketSearch.dart';
 import 'package:com.snowlive/core/viewmodel/fleamarket/vm_fleamarketDetail.dart';
@@ -385,5 +387,16 @@ class WebCrewSettingBinding extends Bindings {
     Get.lazyPut(() => CrewSettingViewModelWeb(), fenix: true);
     // 로고 업로드에 쓴다(크루 만들기와 같은 웹 이미지 파이프라인).
     Get.lazyPut(() => ImageControllerWeb(), fenix: true);
+  }
+}
+
+/// 시즌 어워즈. 지금은 목업 저장소 — 서버가 붙으면 `ApiSeasonAwardsRepository`로 교체.
+class WebSeasonAwardsBinding extends Bindings {
+  @override
+  void dependencies() {
+    Get.lazyPut(
+      () => SeasonAwardsViewModelWeb(MockSeasonAwardsRepository()),
+      fenix: true,
+    );
   }
 }
