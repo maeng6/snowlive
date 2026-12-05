@@ -15,7 +15,8 @@ import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 class LiveTalkFeedItem extends StatelessWidget {
-  final FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
+  final FriendDetailViewModel _friendDetailViewModel =
+      Get.find<FriendDetailViewModel>();
   final UserViewModel _userViewModel = Get.find<UserViewModel>();
   final LiveTalkViewModel _liveTalkViewModel = Get.find<LiveTalkViewModel>();
   final LiveTalk liveTalk;
@@ -24,6 +25,9 @@ class LiveTalkFeedItem extends StatelessWidget {
   final VoidCallback onMore;
   final bool isLast;
 
+  /// 첫 글은 위 여백을 줄인다 — 바로 위 필터 줄과 너무 떨어져 보여서.
+  final bool isFirst;
+
   LiveTalkFeedItem({
     Key? key,
     required this.liveTalk,
@@ -31,7 +35,15 @@ class LiveTalkFeedItem extends StatelessWidget {
     required this.onComment,
     required this.onMore,
     this.isLast = false,
+    this.isFirst = false,
   }) : super(key: key);
+
+  double get _headerTop => isFirst ? 8 : 20;
+
+  /// 익명 글은 서버 값과 무관하게 '익명'으로 고정한다.
+  String get _displayName => liveTalk.isAnonymous == true
+      ? '익명'
+      : (liveTalk.userInfo?.displayName ?? '익명');
 
   @override
   Widget build(BuildContext context) {
@@ -41,9 +53,7 @@ class LiveTalkFeedItem extends StatelessWidget {
         color: SDSColor.snowliveWhite,
         border: isLast
             ? null
-            : Border(
-                bottom: BorderSide(color: SDSColor.gray50, width: 1),
-              ),
+            : Border(bottom: BorderSide(color: SDSColor.gray50, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,87 +95,78 @@ class LiveTalkFeedItem extends StatelessWidget {
     );
   }
 
-  /// 실시간현황 헤더 — 작성자보다 장소·시간을 앞세운다.
-  /// 1) 스키장 · 슬로프(강조)  2) 날짜 시간  3) 작성자(프로필·닉네임, 작게)
+  /// 실시간현황 헤더 — 일반 글과 **같은 자리**(좌측 아바타+닉네임)를 쓰고,
+  /// 닉네임 아래 한 줄로 스키장·슬로프를 붙인다. 피드에 두 유형이 섞여도
+  /// 닉네임을 찾는 위치가 바뀌지 않게 하려는 것.
   Widget _buildRealtimeHeader() {
-    final userInfo = liveTalk.userInfo;
     final resort = liveTalk.resortName ?? '';
     final slope = liveTalk.slopeName;
-    final place = (slope != null && slope.isNotEmpty)
-        ? '$resort · $slope'
-        : resort;
-    final timeStr = _formatCaptionTime(liveTalk.capturedAt ?? liveTalk.uploadTime);
+    // 시간 표기는 일반 라이브톡 글과 같은 '○○ 전' 형식으로 맞춘다.
+    final rawTime = liveTalk.capturedAt ?? liveTalk.uploadTime;
+    final timeStr = (rawTime != null && rawTime.isNotEmpty)
+        ? GetDatetime().getAgoString(rawTime)
+        : '';
 
     return Padding(
-      padding: const EdgeInsets.only(top: 20, left: 16, right: 16, bottom: 6),
-      // 한 줄: [좌] 스키장 슬로프명(좌측정렬) … [우] 작성자 날짜 시간 ⋯(우측정렬)
+      padding: EdgeInsets.only(top: _headerTop, left: 16, right: 16, bottom: 6),
       child: Row(
+        // 프사는 닉네임 줄에 맞춰 위로 붙인다.
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 좌측: 스키장 · 슬로프 (남는 폭 차지, 길면 말줄임)
+          GestureDetector(onTap: _navigateToProfile, child: _buildAvatar()),
+          const SizedBox(width: 6),
           Expanded(
-            child: Text(
-              place,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 15,
-                color: SDSColor.snowliveBlack,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 첫 줄: 닉네임 + 시간
+                Row(
+                  children: [
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: _navigateToProfile,
+                        child: Text(
+                          _displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SDSTextStyle.bold.copyWith(
+                            fontSize: 13,
+                            color: SDSColor.snowliveBlack,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (timeStr.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        timeStr,
+                        style: SDSTextStyle.regular.copyWith(
+                          fontSize: 13,
+                          color: SDSColor.gray400,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
+                // 둘째 줄: 스키장 · 슬로프를 각각 작은 뱃지로.
+                Row(
+                  children: [
+                    Flexible(child: _placeBadge(resort)),
+                    if (slope != null && slope.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      Flexible(child: _placeBadge(slope)),
+                    ],
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          // 우측: 작성자(프로필+닉네임)
-          GestureDetector(
-            onTap: _navigateToProfile,
-            child: ClipOval(
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: (userInfo?.profileImageUrl != null &&
-                        userInfo!.profileImageUrl!.isNotEmpty)
-                    ? ExtendedImage.network(
-                        userInfo.profileImageUrl!,
-                        fit: BoxFit.cover,
-                        cache: true,
-                        cacheWidth: 60,
-                        cacheHeight: 60,
-                        loadStateChanged: (state) =>
-                            state.extendedImageLoadState == LoadState.completed
-                                ? null
-                                : _buildDefaultAvatar(),
-                      )
-                    : _buildDefaultAvatar(),
-              ),
-            ),
-          ),
-          const SizedBox(width: 5),
-          GestureDetector(
-            onTap: _navigateToProfile,
-            child: Text(
-              userInfo?.displayName ?? '익명',
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                color: SDSColor.gray600,
-              ),
-            ),
-          ),
-          if (timeStr.isNotEmpty) ...[
-            const SizedBox(width: 6),
-            // 날짜 시간
-            Text(
-              timeStr,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                color: SDSColor.gray400,
-              ),
-            ),
-          ],
-          // 더보기 ⋯
           GestureDetector(
             onTap: onMore,
             child: const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: Icon(Icons.more_horiz, color: SDSColor.gray300, size: 22),
+              padding: EdgeInsets.only(left: 8),
+              child: Icon(Icons.more_horiz, color: SDSColor.gray200, size: 24),
             ),
           ),
         ],
@@ -173,82 +174,115 @@ class LiveTalkFeedItem extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader() {
+  /// 장소 뱃지 — 작게, 여백도 좁게. 이 글의 핵심이라 연한 블루로 묶는다.
+  Widget _placeBadge(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: SDSColor.blue50,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: 12,
+          color: SDSColor.snowliveBlue,
+        ),
+      ),
+    );
+  }
+
+  /// 작성자 프로필 사진 — 두 헤더가 같이 쓴다(닉네임 x좌표를 맞추려고 같은 크기).
+  /// 익명 글은 서버가 프로필 사진까지는 지워주지 않아서 여기서 기본 이미지로 막는다.
+  static const double _kAvatar = 28;
+
+  Widget _buildAvatar() {
     final userInfo = liveTalk.userInfo;
+    final anonymous = liveTalk.isAnonymous == true;
+    return Container(
+      width: _kAvatar,
+      height: _kAvatar,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: SDSColor.gray100,
+      ),
+      child: ClipOval(
+        child:
+            !anonymous &&
+                userInfo?.profileImageUrl != null &&
+                userInfo!.profileImageUrl!.isNotEmpty
+            ? ExtendedImage.network(
+                userInfo.profileImageUrl!,
+                fit: BoxFit.cover,
+                cache: true,
+                cacheWidth: 84,
+                cacheHeight: 84,
+                loadStateChanged: (state) {
+                  switch (state.extendedImageLoadState) {
+                    case LoadState.loading:
+                      return Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Container(
+                          width: _kAvatar,
+                          height: _kAvatar,
+                          color: Colors.white,
+                        ),
+                      );
+                    case LoadState.failed:
+                      return _buildDefaultAvatar();
+                    case LoadState.completed:
+                      return null;
+                  }
+                },
+              )
+            : _buildDefaultAvatar(),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
     final uploadTime = liveTalk.uploadTime;
 
     return Padding(
-      padding: EdgeInsets.only(top: 20, left: 16, right: 16, bottom: 6),
+      padding: EdgeInsets.only(top: _headerTop, left: 16, right: 16, bottom: 6),
       child: Row(
         children: [
           // 프로필 이미지
-          GestureDetector(
-            onTap: _navigateToProfile,
-            child: Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: SDSColor.gray100,
-              ),
-              child: ClipOval(
-                child: userInfo?.profileImageUrl != null &&
-                        userInfo!.profileImageUrl!.isNotEmpty
-                    ? ExtendedImage.network(
-                        userInfo.profileImageUrl!,
-                        fit: BoxFit.cover,
-                        cache: true,
-                        cacheWidth: 90,
-                        cacheHeight: 90,
-                        loadStateChanged: (state) {
-                          switch (state.extendedImageLoadState) {
-                            case LoadState.loading:
-                              return Shimmer.fromColors(
-                                baseColor: Colors.grey[300]!,
-                                highlightColor: Colors.grey[100]!,
-                                child: Container(
-                                  width: 30,
-                                  height: 30,
-                                  color: Colors.white,
-                                ),
-                              );
-                            case LoadState.failed:
-                              return _buildDefaultAvatar();
-                            case LoadState.completed:
-                              return null;
-                          }
-                        },
-                      )
-                    : _buildDefaultAvatar(),
-              ),
-            ),
-          ),
+          GestureDetector(onTap: _navigateToProfile, child: _buildAvatar()),
+          const SizedBox(width: 6),
 
-          const SizedBox(width: 8),
-
-          // 닉네임
-          GestureDetector(
-            onTap: _navigateToProfile,
-            child: Text(
-              userInfo?.displayName ?? '익명',
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 14,
-                color: SDSColor.snowliveBlack,
-              ),
-            ),
-          ),
-
-          // 공간 확보
-          const Spacer(),
-
-          // 시간
-          Text(
-            uploadTime != null
-                ? GetDatetime().getAgoString(uploadTime)
-                : '',
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: 13,
-              color: SDSColor.gray400,
+          // 닉네임 + 시간(바로 옆에 붙인다) — 남는 폭은 ⋯ 앞에서 비운다.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: GestureDetector(
+                    onTap: _navigateToProfile,
+                    child: Text(
+                      _displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SDSTextStyle.bold.copyWith(
+                        fontSize: 13,
+                        color: SDSColor.snowliveBlack,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  uploadTime != null
+                      ? GetDatetime().getAgoString(uploadTime)
+                      : '',
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 13,
+                    color: SDSColor.gray400,
+                  ),
+                ),
+              ],
             ),
           ),
 
@@ -257,11 +291,7 @@ class LiveTalkFeedItem extends StatelessWidget {
             onTap: onMore,
             child: Padding(
               padding: const EdgeInsets.only(left: 16),
-              child: Icon(
-                Icons.more_horiz,
-                color: SDSColor.gray300,
-                size: 24,
-              ),
+              child: Icon(Icons.more_horiz, color: SDSColor.gray200, size: 24),
             ),
           ),
         ],
@@ -269,16 +299,11 @@ class LiveTalkFeedItem extends StatelessWidget {
     );
   }
 
+  /// 앱 공통 기본 프로필 이미지(스노우라이브 로고 원형).
   Widget _buildDefaultAvatar() {
-    return Container(
-      color: SDSColor.gray100,
-      child: Center(
-        child: Icon(
-          Icons.person,
-          color: SDSColor.gray300,
-          size: 20,
-        ),
-      ),
+    return Image.asset(
+      'assets/imgs/profile/img_profile_default_circle.png',
+      fit: BoxFit.cover,
     );
   }
 
@@ -308,10 +333,8 @@ class LiveTalkFeedItem extends StatelessWidget {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => LiveTalkImageScreen(
-              imageUrls: [imageUrl],
-              initialIndex: 0,
-            ),
+            builder: (context) =>
+                LiveTalkImageScreen(imageUrls: [imageUrl], initialIndex: 0),
           ),
         );
       },
@@ -390,7 +413,11 @@ class LiveTalkFeedItem extends StatelessWidget {
                       }
 
                       // 크기를 캐시에 저장 (다음 스크롤 시 사용)
-                      _liveTalkViewModel.cacheImageSize(imageUrl, finalWidth, finalHeight);
+                      _liveTalkViewModel.cacheImageSize(
+                        imageUrl,
+                        finalWidth,
+                        finalHeight,
+                      );
 
                       return Center(
                         child: SizedBox(
@@ -416,7 +443,9 @@ class LiveTalkFeedItem extends StatelessWidget {
   Widget _buildRealtimeCaption() {
     final resort = liveTalk.resortName ?? '';
     final slope = liveTalk.slopeName;
-    final timeStr = _formatCaptionTime(liveTalk.capturedAt ?? liveTalk.uploadTime);
+    final timeStr = _formatCaptionTime(
+      liveTalk.capturedAt ?? liveTalk.uploadTime,
+    );
 
     final buf = StringBuffer(resort);
     if (slope != null && slope.isNotEmpty) buf.write(' · $slope');
@@ -439,7 +468,9 @@ class LiveTalkFeedItem extends StatelessWidget {
     if (raw == null || raw.isEmpty) return '';
     final dt = DateTime.tryParse(raw);
     if (dt == null) {
-      return raw.length >= 16 ? raw.substring(0, 16).replaceFirst('T', ' ') : raw;
+      return raw.length >= 16
+          ? raw.substring(0, 16).replaceFirst('T', ' ')
+          : raw;
     }
     final local = dt.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
@@ -493,7 +524,7 @@ class LiveTalkFeedItem extends StatelessWidget {
             ),
           ),
 
-          const SizedBox(width: 20),
+          const SizedBox(width: 12),
 
           // 댓글 버튼
           GestureDetector(
@@ -565,8 +596,9 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer>
     if (_loading) return;
     setState(() => _loading = true);
     try {
-      final controller =
-          VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      final controller = VideoPlayerController.networkUrl(
+        Uri.parse(widget.url),
+      );
       await controller.initialize();
       controller.setLooping(true);
       controller.setVolume(_muted ? 0 : 1);
@@ -584,10 +616,11 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer>
       updateKeepAlive(); // 로드 완료 → 리스트에서 살려두기 시작
     } catch (e) {
       print('LiveTalk video init error: $e');
-      if (mounted) setState(() {
-        _failed = true;
-        _loading = false;
-      });
+      if (mounted)
+        setState(() {
+          _failed = true;
+          _loading = false;
+        });
     }
   }
 
@@ -636,8 +669,11 @@ class _LiveTalkVideoPlayerState extends State<_LiveTalkVideoPlayer>
       return Container(
         color: SDSColor.gray100,
         child: Center(
-          child: Icon(Icons.videocam_off_outlined,
-              color: SDSColor.gray400, size: 48),
+          child: Icon(
+            Icons.videocam_off_outlined,
+            color: SDSColor.gray400,
+            size: 48,
+          ),
         ),
       );
     }

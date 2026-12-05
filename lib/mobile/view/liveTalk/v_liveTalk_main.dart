@@ -2,14 +2,27 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_liveTalk.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_liveTalk_feedItem.dart';
+import 'package:com.snowlive/mobile/view/liveTalk/v_liveTalk_inputArea.dart';
 import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_camera.dart';
 import 'package:com.snowlive/core/viewmodel/liveTalk/vm_liveTalk.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 
-/// 실시간현황(구 라이브톡) — 사진 전용 피드.
+// 떠 있는 요소들의 좌표 — 카메라 FAB / 필터 칩 / 안내 툴팁이 서로 맞물린다.
+const double _kInfoTooltipGap = 6; // 안내 버튼 ↔ 툴팁 간격
+const double _kFilterRowH = 60; // 게시판 카테고리 칩 줄과 같은 높이(상하 12 + 칩 36)
+const double _kFabRight = 16;
+const double _kFabSize = 56;
+const double _kFabBottomGap = 16; // 입력 영역과 FAB 사이
+const double _kTooltipW = 420; // 두 줄 유지용 상한(실제 폭은 화면에 맞춤)
+const double _kTailW = 12;
+const double _kTailH = 8;
+
+/// 라이브톡 + 실시간현황 피드.
+/// 상단 스키장 필터는 플로팅, 하단은 입력 영역 + 카메라 FAB.
 /// 상단 헤더(안내문구 + 스키장 필터) · 사진 피드 · 카메라 FAB.
 class LiveTalkMainView extends StatefulWidget {
   const LiveTalkMainView({Key? key}) : super(key: key);
@@ -24,6 +37,13 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
 
   // pull-to-refresh 중인지 여부
   bool _isRefreshing = false;
+
+  // 안내 버튼 중심에 툴팁 꼬리를 맞추기 위한 실측값(버블 우측 끝 기준).
+  final GlobalKey _infoKey = GlobalKey();
+  final GlobalKey _feedStackKey = GlobalKey();
+  double _infoTailRight = 48;
+  // 안내 버튼 아래 6px에 툴팁을 붙인다. 피드 Stack 기준이라 음수가 된다.
+  double _infoTooltipTop = -16;
 
   @override
   void initState() {
@@ -73,9 +93,12 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
       backgroundColor: SDSColor.snowliveWhite,
       body: Column(
         children: [
-          _buildTopHeader(),
+          _buildFilterRow(),
           Expanded(
             child: Stack(
+              key: _feedStackKey,
+              // 안내 툴팁이 필터 줄 쪽으로 넘어와 붙는다.
+              clipBehavior: Clip.none,
               children: [
                 // 피드 목록
                 Obx(() {
@@ -104,7 +127,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                       controller: _liveTalkViewModel.scrollController,
                       physics: const AlwaysScrollableScrollPhysics(),
                       cacheExtent: 1000,
-                      padding: const EdgeInsets.only(top: 0, bottom: 100),
+                      padding: const EdgeInsets.only(bottom: 100),
                       itemCount: _liveTalkViewModel.liveTalkList.length + 1,
                       itemBuilder: (context, index) {
                         if (index == _liveTalkViewModel.liveTalkList.length) {
@@ -140,6 +163,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                           onComment: () => _goToCommentScreen(liveTalk),
                           onMore: () => _showMoreBottomSheet(liveTalk, index),
                           isLast: isLast,
+                          isFirst: index == 0,
                         );
                       },
                     ),
@@ -152,16 +176,24 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                     return Positioned(
                       left: 0,
                       right: 0,
-                      bottom: 16 + 56 + 10,
+                      bottom:
+                          _liveTalkViewModel.inputAreaHeight.value +
+                          16 +
+                          56 +
+                          10,
                       child: Center(
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: SDSColor.snowliveWhite,
                             borderRadius: BorderRadius.circular(20),
-                            border:
-                                Border.all(color: SDSColor.gray200, width: 1),
+                            border: Border.all(
+                              color: SDSColor.gray200,
+                              width: 1,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withOpacity(0.08),
@@ -195,30 +227,33 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                 }),
 
                 // 카메라 FAB — 정방형 커스텀 카메라 진입(셔터 탭=사진 / 꾹=최대 5초 영상)
-                Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: GestureDetector(
-                    onTap: _onCameraTap,
-                    child: Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: SDSColor.snowliveBlue,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.16),
-                            blurRadius: 12,
-                            offset: const Offset(0, 2),
+                // 하단 입력 영역이 있어 그 높이만큼 띄운다.
+                Obx(
+                  () => Positioned(
+                    right: 16,
+                    bottom: _liveTalkViewModel.inputAreaHeight.value + 16,
+                    child: GestureDetector(
+                      onTap: _onCameraTap,
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: SDSColor.snowliveBlue,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.16),
+                              blurRadius: 12,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.photo_camera,
+                            color: SDSColor.snowliveWhite,
+                            size: 26,
                           ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.photo_camera,
-                          color: SDSColor.snowliveWhite,
-                          size: 26,
                         ),
                       ),
                     ),
@@ -230,7 +265,11 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                   if (_liveTalkViewModel.showScrollToTopButton.value) {
                     return Positioned(
                       right: 16,
-                      bottom: 16 + 56 + 10,
+                      bottom:
+                          _liveTalkViewModel.inputAreaHeight.value +
+                          16 +
+                          56 +
+                          10,
                       child: GestureDetector(
                         onTap: _liveTalkViewModel.scrollToTop,
                         child: Container(
@@ -261,6 +300,73 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                   }
                   return const SizedBox.shrink();
                 }),
+
+                // 하단 입력 영역(라이브톡 글 쓰기) — 실시간현황 카메라 FAB와 공존한다.
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LiveTalkInputArea(),
+                ),
+
+                // 첨부 미리보기 — 입력 영역 바로 위에 뜬다.
+                Obx(
+                  () => Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: _liveTalkViewModel.inputAreaHeight.value + 8,
+                    child: const LiveTalkPreviewLayer(),
+                  ),
+                ),
+
+                // 첫 진입 안내 툴팁 — 화면 어디든 한 번 탭하면 닫히고 다시 안 뜬다.
+                // 탭을 삼키는 레이어를 깔아서 "닫기"가 다른 동작과 겹치지 않게 한다.
+                Obx(() {
+                  if (!_liveTalkViewModel.showUploadTooltip.value) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _liveTalkViewModel.dismissUploadTooltip,
+                      child: const SizedBox.expand(),
+                    ),
+                  );
+                }),
+                Obx(() {
+                  if (!_liveTalkViewModel.showUploadTooltip.value) {
+                    return const SizedBox.shrink();
+                  }
+                  // 아이콘으로 연 것은 `슬로프 현황` 바로 아래(꼬리 위),
+                  // 첫 진입 툴팁은 카메라 FAB 위(꼬리 아래).
+                  if (_liveTalkViewModel.uploadTooltipFromInfo.value) {
+                    return Positioned(
+                      right: _kFabRight,
+                      top: _infoTooltipTop,
+                      child: IgnorePointer(
+                        child: _buildUploadTooltip(
+                          tailUp: true,
+                          tailRight: _infoTailRight,
+                        ),
+                      ),
+                    );
+                  }
+                  return Positioned(
+                    right: _kFabRight,
+                    bottom:
+                        _liveTalkViewModel.inputAreaHeight.value +
+                        _kFabBottomGap +
+                        _kFabSize +
+                        8,
+                    child: IgnorePointer(
+                      child: _buildUploadTooltip(
+                        tailUp: false,
+                        // FAB 중심은 화면 우측에서 16+28, 버블 우측도 16이라 28.
+                        tailRight: _kFabSize / 2,
+                      ),
+                    ),
+                  );
+                }),
               ],
             ),
           ),
@@ -269,121 +375,297 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
     );
   }
 
-  /// 상단 헤더: 안내문구(좌) + 스키장 필터(우)
-  Widget _buildTopHeader() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-      decoration: const BoxDecoration(
-        color: SDSColor.snowliveWhite,
-        border: Border(
-          bottom: BorderSide(color: SDSColor.gray50, width: 1),
+  /// 업로드 안내 툴팁 — 라운드 8, 검정 85%.
+  /// 꼬리는 아래를 향하고 카메라 FAB 중심(오른쪽에서 44)에 맞춘다.
+  /// 버블은 텍스트 폭만큼만 차지한다. 여기선 접히지 않게 할 상한만 준다.
+  double _tooltipWidth(BuildContext context) {
+    final w = MediaQuery.of(context).size.width - _kFabRight * 2;
+    return w > _kTooltipW ? _kTooltipW : w;
+  }
+
+  /// [tailUp]이면 꼬리가 위(버블이 아래에 붙음), 아니면 아래.
+  /// [tailRight]는 버블 오른쪽 끝에서 꼬리 중심까지의 거리.
+  Widget _buildUploadTooltip({
+    required bool tailUp,
+    required double tailRight,
+  }) {
+    final color = SDSColor.snowliveBlack.withOpacity(0.85);
+    final tail = Padding(
+      padding: EdgeInsets.only(right: tailRight - _kTailW / 2),
+      child: CustomPaint(
+        size: const Size(_kTailW, _kTailH),
+        painter: _TooltipTailPainter(color: color, pointUp: tailUp),
+      ),
+    );
+    final bubble = Container(
+      // 두 줄 텍스트 폭에 맞춰 줄어들고, 화면을 넘지 않는 선에서만 늘어난다.
+      constraints: BoxConstraints(maxWidth: _tooltipWidth(context)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '스키장 현장의 모습을 사진/영상으로 공유해주세요.\n라이브온 중에만 업로드하실 수 있어요',
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: 13,
+          height: 20 / 13,
+          color: SDSColor.snowliveWhite,
         ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '스키장 현장의 모습을 사진/영상으로 공유해주세요',
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: tailUp ? [tail, bubble] : [bubble, tail],
+    );
+  }
+
+  /// 필터 줄 — 게시판 카테고리 칩과 같은 규격(전체 60 = 상하 12 + 칩 36)과
+  /// 같은 접힘 애니메이션(200ms easeInOut, 위로 말려 들어감).
+  Widget _buildFilterRow() {
+    return Obx(
+      () => TweenAnimationBuilder<double>(
+        tween: Tween(end: _liveTalkViewModel.showFilterRow.value ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInOut,
+        builder: (context, value, child) {
+          return ClipRect(
+            child: Align(
+              alignment: Alignment.topLeft,
+              heightFactor: value,
+              child: Transform.translate(
+                offset: Offset(0, -_kFilterRowH * (1 - value)),
+                child: child,
+              ),
+            ),
+          );
+        },
+        child: SizedBox(
+          height: _kFilterRowH,
+          child: Padding(
+            padding: const EdgeInsets.only(
+              top: 12,
+              bottom: 12,
+              left: 16,
+              right: 16,
+            ),
+            child: Row(
+              children: [
+                _buildResortFilter(),
+                const Spacer(),
+                _buildTooltipOpener(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 안내 버튼 탭 — 버튼 폭을 재서 꼬리를 버튼 가운데에 맞춘 뒤 툴팁을 연다.
+  /// 버튼과 버블 모두 우측 여백이 16이라, 버블 우측 끝에서 버튼 중심까지는 폭의 절반.
+  void _onInfoTap() {
+    final box = _infoKey.currentContext?.findRenderObject() as RenderBox?;
+    final stack =
+        _feedStackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box != null && stack != null) {
+      final tailRight = box.size.width / 2;
+      final bottom = box.localToGlobal(Offset(0, box.size.height));
+      final top = stack.globalToLocal(bottom).dy + _kInfoTooltipGap;
+      if (tailRight != _infoTailRight || top != _infoTooltipTop) {
+        setState(() {
+          _infoTailRight = tailRight;
+          _infoTooltipTop = top;
+        });
+      }
+    }
+    _liveTalkViewModel.toggleUploadTooltip();
+  }
+
+  /// 필터 줄 우측 끝 안내 버튼 — 첫 진입 툴팁을 다시 띄운다.
+  Widget _buildTooltipOpener() {
+    return GestureDetector(
+      key: _infoKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: _onInfoTap,
+      // 회색 라인 알약 — 필터 칩과 짝이 맞게 둥글게.
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: SDSColor.snowliveWhite,
+          borderRadius: BorderRadius.circular(50),
+          border: Border.all(color: SDSColor.gray100, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              'assets/imgs/icons/icon_header_info.png',
+              width: 16,
+              height: 16,
+              color: SDSColor.gray500,
+            ),
+            const SizedBox(width: 2),
+            Text(
+              '슬로프 현황',
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 13,
                 color: SDSColor.gray500,
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          _buildResortFilter(),
-        ],
+          ],
+        ),
       ),
     );
   }
 
+  /// 스키장 필터 — 랭킹·중고거래 목록과 **같은 공통 필터 버튼**.
+  /// 라운드 50 알약, 선택 시 gray900 채움 + 흰 체크, 미선택은 흰 바탕 +
+  /// gray100 테두리 + 검은 체크.
   Widget _buildResortFilter() {
     return Obx(() {
       final options = _liveTalkViewModel.resortFilterOptions;
       final selectedId = _liveTalkViewModel.selectedResortId.value;
-      String label = '전체';
-      if (selectedId != null) {
+      final selected = selectedId != null;
+      String label = '전체 스키장';
+      if (selected) {
         final found = options.firstWhereOrNull((e) => e['id'] == selectedId);
-        if (found != null) label = (found['name'] as String?) ?? '전체';
+        if (found != null) label = (found['name'] as String?) ?? label;
       }
 
-      // ⚠️ PopupMenuButton은 선택값이 null이면 '취소'로 간주해 onSelected를 호출하지 않는다.
-      //    그래서 '전체'(=null)를 null 값으로 두면 눌러도 필터가 안 풀린다.
-      //    '전체'에 sentinel(-1)을 주고 onSelected에서 null로 매핑한다. (resort id는 양수)
-      const int allSentinel = -1;
-      return PopupMenuButton<int>(
-        offset: const Offset(0, 36),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        color: SDSColor.snowliveWhite,
-        onSelected: (value) => _liveTalkViewModel
-            .setResortFilter(value == allSentinel ? null : value),
-        itemBuilder: (context) {
-          return <PopupMenuEntry<int>>[
-            PopupMenuItem<int>(
-              value: allSentinel,
-              child: Text(
-                '전체',
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: 14,
-                  color: selectedId == null
-                      ? SDSColor.snowliveBlue
-                      : SDSColor.gray900,
+      // 게시판 카테고리 칩·랭킹 필터와 같은 36.
+      return SizedBox(
+        height: 36,
+        child: Stack(
+          children: [
+            ElevatedButton(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                _showResortFilterSheet();
+              },
+              style: ElevatedButton.styleFrom(
+                shadowColor: Colors.transparent,
+                overlayColor: Colors.transparent,
+                padding: const EdgeInsets.only(
+                  right: 32,
+                  left: 12,
+                  top: 3,
+                  bottom: 2,
+                ),
+                side: BorderSide(
+                  width: 1,
+                  color: selected ? SDSColor.gray900 : SDSColor.gray100,
+                ),
+                backgroundColor: selected
+                    ? SDSColor.gray900
+                    : SDSColor.snowliveWhite,
+                elevation: 0,
+                // 기본값(padded)은 위젯을 48 높이로 부풀려 그림자까지 뜬다.
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                minimumSize: const Size(64, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(50),
                 ),
               ),
-            ),
-            ...options.map((e) {
-              final id = (e['id'] as int?) ?? allSentinel;
-              final name = (e['name'] as String?) ?? '';
-              return PopupMenuItem<int>(
-                value: id,
-                child: Text(
-                  name,
-                  style: SDSTextStyle.regular.copyWith(
-                    fontSize: 14,
-                    color: selectedId == id
-                        ? SDSColor.snowliveBlue
-                        : SDSColor.gray900,
-                  ),
-                ),
-              );
-            }),
-          ];
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            color: SDSColor.snowliveWhite,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: SDSColor.gray200, width: 1),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 110),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 13,
-                    color: SDSColor.snowliveBlack,
+                    color: selected
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFF111111),
                   ),
                 ),
               ),
-              const SizedBox(width: 2),
-              const Icon(
-                Icons.keyboard_arrow_down,
-                size: 18,
-                color: SDSColor.gray500,
+            ),
+            // 원본은 top: 10 고정이라 높이가 바뀌면 어긋난다. 세로 가운데로 건다.
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 10,
+              child: IgnorePointer(
+                child: Center(
+                  widthFactor: 1,
+                  child: Image.asset(
+                    selected
+                        ? 'assets/imgs/icons/icon_check_round.png'
+                        : 'assets/imgs/icons/icon_check_round_black.png',
+                    fit: BoxFit.cover,
+                    width: 16,
+                    height: 16,
+                  ),
+                ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     });
+  }
+
+  /// 스키장 선택 — 중고거래 목록·라이브톡 더보기와 같은 공통 시트 모양.
+  void _showResortFilterSheet() {
+    final options = _liveTalkViewModel.resortFilterOptions;
+    final selectedId = _liveTalkViewModel.selectedResortId.value;
+
+    Widget row(String name, int? id) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Center(
+        child: Text(
+          name,
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 15,
+            color: selectedId == id ? SDSColor.snowliveBlue : SDSColor.gray900,
+          ),
+        ),
+      ),
+      onTap: () {
+        Navigator.pop(context);
+        _liveTalkViewModel.setResortFilter(id);
+      },
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    );
+
+    showModalBottomSheet(
+      context: context,
+      enableDrag: false,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Container(
+              margin: const EdgeInsets.only(left: 16, right: 16, top: 16),
+              padding: const EdgeInsets.all(16),
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.6,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: SingleChildScrollView(
+                child: Wrap(
+                  children: [
+                    row('전체 스키장', null),
+                    ...options.map(
+                      (e) => row((e['name'] as String?) ?? '', e['id'] as int?),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildEmptyState() {
@@ -422,14 +704,15 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
   }
 
   void _goToCommentScreen(LiveTalk liveTalk) {
-    Get.toNamed(
-      AppRoutes.liveTalkComment,
-      arguments: {'liveTalk': liveTalk},
-    );
+    Get.toNamed(AppRoutes.liveTalkComment, arguments: {'liveTalk': liveTalk});
   }
 
   void _showMoreBottomSheet(LiveTalk liveTalk, int index) {
     final isMyPost = liveTalk.userId == _userViewModel.user.user_id;
+    // 실시간현황(스키장이 붙은 사진·영상)은 **삭제만** 둔다 — 본체가 미디어라
+    // 고칠 게 없고, 촬영 시점·장소가 바뀌면 안 된다. 글만 수정할 수 있다.
+    final isRealtime =
+        liveTalk.resortName != null && liveTalk.resortName!.isNotEmpty;
 
     showModalBottomSheet(
       context: context,
@@ -439,7 +722,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
       builder: (context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Container(
               margin: const EdgeInsets.only(left: 16, right: 16, top: 16),
               padding: const EdgeInsets.all(16),
@@ -449,6 +732,25 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               ),
               child: Wrap(
                 children: [
+                  if (isMyPost && !isRealtime)
+                    GestureDetector(
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Center(
+                          child: Text(
+                            '수정하기',
+                            style: SDSTextStyle.bold.copyWith(
+                              fontSize: 16,
+                              color: SDSColor.gray900,
+                            ),
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _liveTalkViewModel.startEditMode(liveTalk);
+                        },
+                      ),
+                    ),
                   if (isMyPost) ...[
                     GestureDetector(
                       child: ListTile(
@@ -519,16 +821,15 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               onPressed: () => Navigator.pop(context),
               child: Text(
                 '취소',
-                style: SDSTextStyle.regular.copyWith(
-                  color: SDSColor.gray600,
-                ),
+                style: SDSTextStyle.regular.copyWith(color: SDSColor.gray600),
               ),
             ),
             TextButton(
               onPressed: () async {
                 Navigator.pop(context);
-                final success =
-                    await _liveTalkViewModel.deleteLiveTalk(liveTalkId);
+                final success = await _liveTalkViewModel.deleteLiveTalk(
+                  liveTalkId,
+                );
                 if (success) {
                   Get.snackbar(
                     '삭제 완료',
@@ -540,9 +841,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               },
               child: Text(
                 '삭제',
-                style: SDSTextStyle.bold.copyWith(
-                  color: SDSColor.red,
-                ),
+                style: SDSTextStyle.bold.copyWith(color: SDSColor.red),
               ),
             ),
           ],
@@ -573,16 +872,15 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               onPressed: () => Navigator.pop(context),
               child: Text(
                 '취소',
-                style: SDSTextStyle.regular.copyWith(
-                  color: SDSColor.gray600,
-                ),
+                style: SDSTextStyle.regular.copyWith(color: SDSColor.gray600),
               ),
             ),
             TextButton(
               onPressed: () async {
                 Navigator.pop(context);
-                final success =
-                    await _liveTalkViewModel.reportLiveTalk(liveTalkId);
+                final success = await _liveTalkViewModel.reportLiveTalk(
+                  liveTalkId,
+                );
                 if (success) {
                   Get.snackbar(
                     '신고 완료',
@@ -594,9 +892,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
               },
               child: Text(
                 '신고',
-                style: SDSTextStyle.bold.copyWith(
-                  color: SDSColor.red,
-                ),
+                style: SDSTextStyle.bold.copyWith(color: SDSColor.red),
               ),
             ),
           ],
@@ -604,4 +900,34 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
       },
     );
   }
+}
+
+/// 툴팁 꼬리 — 아래를 향하는 삼각형.
+class _TooltipTailPainter extends CustomPainter {
+  const _TooltipTailPainter({required this.color, this.pointUp = false});
+
+  final Color color;
+  final bool pointUp;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path();
+    if (pointUp) {
+      path
+        ..moveTo(size.width / 2, 0)
+        ..lineTo(size.width, size.height)
+        ..lineTo(0, size.height);
+    } else {
+      path
+        ..moveTo(0, 0)
+        ..lineTo(size.width, 0)
+        ..lineTo(size.width / 2, size.height);
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_TooltipTailPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.pointUp != pointUp;
 }

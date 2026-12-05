@@ -1714,7 +1714,7 @@ class _FriendDetailViewState extends State<FriendDetailView> {
                                                                                   builder: (context) {
                                                                                     return SafeArea(
                                                                                       child: Padding(
-                                                                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                                        padding: const EdgeInsets.symmetric(vertical: 20),
                                                                                         child: Container(
                                                                                           margin: EdgeInsets.only(
                                                                                             left: 16,
@@ -2073,7 +2073,7 @@ class _FriendDetailViewState extends State<FriendDetailView> {
                                                                                     return SafeArea(
                                                                                       child: Container(
                                                                                         child: Padding(
-                                                                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                                          padding: const EdgeInsets.symmetric(vertical: 20),
                                                                                           child: Container(
                                                                                             margin: EdgeInsets.only(
                                                                                               left: 16,
@@ -2335,7 +2335,7 @@ class _FriendDetailViewState extends State<FriendDetailView> {
                                                                                     return SafeArea(
                                                                                       child: Container(
                                                                                         child: Padding(
-                                                                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                                          padding: const EdgeInsets.symmetric(vertical: 20),
                                                                                           child: Container(
                                                                                             margin: EdgeInsets.only(
                                                                                               left: 16,

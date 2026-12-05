@@ -228,7 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   builder: (context) {
                                     return SafeArea(
                                       child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                        padding: const EdgeInsets.symmetric(vertical: 20),
                                         child: Container(
                                           margin: EdgeInsets.only(left: 16, right: 16, top: 16),
                                           padding: EdgeInsets.all(16),

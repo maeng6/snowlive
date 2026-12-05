@@ -16,6 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+const double _kTabSidePad = 20; // 탭 줄 좌우 여백
+
 class CommunityMainView extends StatelessWidget {
 
   final CommunityBulletinListViewModel _communityBulletinListViewModel = Get.find<CommunityBulletinListViewModel>();
@@ -27,6 +29,12 @@ class CommunityMainView extends StatelessWidget {
   Widget build(BuildContext context) {
 
     Size _size = MediaQuery.of(context).size;
+    // 탭 밑줄이 좌우 여백을 뺀 폭을 정확히 N등분하게 — 버튼과 밑줄이 같은 폭.
+    // 한 칸이 _kMinTabWidth보다 좁아지면 그때는 지금처럼 가로 스크롤로 넘어간다.
+    const int _tabCount = 2; // 활성 탭 수(이벤트·소식 비활성)
+    const double _kMinTabWidth = 104;
+    final double _tabSpan = (_size.width - _kTabSidePad * 2) / _tabCount;
+    final double _tabWidth = _tabSpan < _kMinTabWidth ? _kMinTabWidth : _tabSpan;
     return Scaffold(
         backgroundColor: Colors.white,
         extendBodyBehindAppBar: true,
@@ -64,6 +72,7 @@ class CommunityMainView extends StatelessWidget {
                 children: [
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: _kTabSidePad),
                     child: Row(
                       children: [
                         // 라이브톡 탭
@@ -72,7 +81,7 @@ class CommunityMainView extends StatelessWidget {
                             Padding(
                               padding: EdgeInsets.only(bottom: 2),
                               child: Container(
-                                width: (_size.width - 48) / 2,
+                                width: _tabWidth,
                                 height: 40,
                                 child: ElevatedButton(
                                   child: Text(
@@ -105,7 +114,7 @@ class CommunityMainView extends StatelessWidget {
                               ),
                             ),
                             Container(
-                              width: 78,
+                              width: _tabWidth,
                               height: 3,
                               color:
                               (_communityBulletinListViewModel.tapName=='라이브톡') ? Color(0xFF111111) : Colors.transparent,
@@ -118,7 +127,7 @@ class CommunityMainView extends StatelessWidget {
                             Padding(
                               padding: EdgeInsets.only(bottom: 2),
                               child: Container(
-                                width: (_size.width - 48) / 2,
+                                width: _tabWidth,
                                 height: 40,
                                 child: ElevatedButton(
                                   child: Row(
@@ -179,7 +188,7 @@ class CommunityMainView extends StatelessWidget {
                               ),
                             ),
                             Container(
-                              width: 78,
+                              width: _tabWidth,
                               height: 3,
                               color:
                               (_communityBulletinListViewModel.tapName=='게시판') ? Color(0xFF111111) : Colors.transparent,
@@ -289,16 +298,16 @@ class CommunityMainView extends StatelessWidget {
                             alignment: Alignment.topLeft,
                             heightFactor: value,
                             child: Transform.translate(
-                              offset: Offset(0, -68 * (1 - value)),
+                              offset: Offset(0, -60 * (1 - value)),
                               child: child,
                             ),
                           ),
                         );
                       },
                       child: SizedBox(
-                        height: 68,
+                        height: 60,
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 16, bottom: 16, left: 0),
+                          padding: const EdgeInsets.only(top: 12, bottom: 12, left: 0),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [

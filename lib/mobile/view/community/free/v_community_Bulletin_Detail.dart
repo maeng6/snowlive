@@ -159,7 +159,7 @@ class CommunityBulletinDetailView extends StatelessWidget {
                         builder: (context) {
                           return SafeArea(
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                              padding: const EdgeInsets.symmetric(vertical: 20),
                               child: Container(
                                 margin: EdgeInsets.only(
                                   left: 16,
@@ -423,7 +423,7 @@ class CommunityBulletinDetailView extends StatelessWidget {
                         context: context,
                         builder: (context) {
                           return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                            padding: const EdgeInsets.symmetric(vertical: 20),
                             child: SafeArea(
                               child: Container(
                                 margin: EdgeInsets.only(
@@ -1250,7 +1250,7 @@ class CommunityBulletinDetailView extends StatelessWidget {
                                                                     builder: (context) {
                                                                       return SafeArea(
                                                                         child: Padding(
-                                                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                          padding: const EdgeInsets.symmetric(vertical: 20),
                                                                           child: Container(
                                                                             margin: EdgeInsets.only(
                                                                               left: 16,
@@ -1518,7 +1518,7 @@ class CommunityBulletinDetailView extends StatelessWidget {
                                                                     builder: (context) {
                                                                       return SafeArea(
                                                                         child: Padding(
-                                                                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                          padding: const EdgeInsets.symmetric(vertical: 20),
                                                                           child: Container(
                                                                             margin: EdgeInsets.only(
                                                                               left: 16,

@@ -30,6 +30,11 @@ class _MainHomeViewState extends State<MainHomeView> {
   final ResortHomeViewModel _resortHomeViewModel = Get.find<ResortHomeViewModel>();
   final CommunityBulletinListViewModel _communityBulletinListViewModel = Get.find<CommunityBulletinListViewModel>();
 
+  /// 커뮤니티 > 라이브톡 탭에서는 하단 입력 영역이 탭바 위에 붙는다.
+  bool get _hideBottomBarTopLine =>
+      _MainHomeViewModel.currentPage == 2 &&
+      _communityBulletinListViewModel.tapName == '라이브톡';
+
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.of(context).padding.bottom;
@@ -41,9 +46,14 @@ class _MainHomeViewState extends State<MainHomeView> {
         Scaffold(
         bottomNavigationBar: Container(
           decoration: BoxDecoration(
+              // 라인을 비울 때 그 1px로 Scaffold 배경(M3 기본 surface)이 비쳐서
+              // 흐린 줄처럼 보인다. 바탕을 흰색으로 깔아 막는다.
+              color: Colors.white,
               border: Border(
                   top: BorderSide(
-                      color: SDSColor.gray50,
+                      // 라이브톡은 입력 영역이 탭바 바로 위에 붙어서 자기 상단에
+                      // 같은 라인을 그린다. 두 줄로 보이지 않게 여기선 비운다.
+                      color: _hideBottomBarTopLine ? Colors.transparent : SDSColor.gray50,
                       width: 1
                   )
               )

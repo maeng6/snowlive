@@ -466,7 +466,7 @@ class FleamarketCommentDetailView extends StatelessWidget {
                                                                 child: Container(
                                                                   child:
                                                                   Padding(
-                                                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                    padding: const EdgeInsets.symmetric(vertical: 20),
                                                                     child: Container(
                                                                       margin: EdgeInsets.only(
                                                                         left: 16,
@@ -732,7 +732,7 @@ class FleamarketCommentDetailView extends StatelessWidget {
                                                               return SafeArea(
                                                                 child:
                                                                 Padding(
-                                                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+                                                                  padding: const EdgeInsets.symmetric(vertical: 20),
                                                                   child: Container(
                                                                     margin: EdgeInsets.only(
                                                                       left: 16,

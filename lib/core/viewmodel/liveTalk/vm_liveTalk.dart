@@ -58,6 +58,9 @@ class LiveTalkViewModel extends GetxController {
   RxBool showMyFab = true.obs;
   RxBool showScrollToTopButton = false.obs;
 
+  /// 스키장 필터 줄 노출 — 게시판 카테고리 칩과 같은 규칙(내리면 숨고 올리면 나옴).
+  RxBool showFilterRow = true.obs;
+
   // 이미지 크기 캐시 (스크롤 점프 방지용)
   // key: imageUrl, value: {width, height}
   final Map<String, Size> _imageSizeCache = {};
@@ -129,6 +132,7 @@ class LiveTalkViewModel extends GetxController {
   Future<void> setResortFilter(int? resortId) async {
     if (selectedResortId.value == resortId) return;
     selectedResortId.value = resortId;
+    showFilterRow.value = true;
     await fetchLiveTalkList(refresh: true);
   }
 
@@ -142,6 +146,60 @@ class LiveTalkViewModel extends GetxController {
   // 익명 댓글/답글 토글(기기 영속 — 한번 체크하면 계속 기억).
   static const String _kCommentAnonPrefKey = 'livetalk_comment_anonymous';
   final RxBool commentAnonymous = false.obs;
+
+  /// 라이브톡 **글** 익명 게시. 댓글과 따로 기억한다(한쪽을 켠다고 다른 쪽이
+  /// 켜지면 안 된다). 실시간현황 업로드는 자체 키를 쓴다.
+  static const String _kPostAnonPrefKey = 'livetalk_post_anonymous';
+  final RxBool postAnonymous = false.obs;
+
+  Future<void> _loadPostAnonPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      postAnonymous.value = prefs.getBool(_kPostAnonPrefKey) ?? false;
+    } catch (_) {}
+  }
+
+  Future<void> togglePostAnonymous() async {
+    final next = !postAnonymous.value;
+    postAnonymous.value = next;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kPostAnonPrefKey, next);
+    } catch (_) {}
+  }
+
+  /// 실시간현황 업로드 안내 툴팁 — 기기에서 **한 번만** 뜬다.
+  /// 화면 아무 곳이나 탭하면 닫히고 다시 뜨지 않는다.
+  static const String _kUploadTipPrefKey = 'livetalk_upload_tooltip_seen';
+  final RxBool showUploadTooltip = false.obs;
+
+  Future<void> _loadUploadTooltipPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      showUploadTooltip.value = !(prefs.getBool(_kUploadTipPrefKey) ?? false);
+    } catch (_) {}
+  }
+
+  /// 안내 아이콘으로 연 툴팁인지. 첫 진입 툴팁은 카메라 FAB 위,
+  /// 아이콘으로 연 것은 `슬로프 현황` 아래에 붙는다.
+  final RxBool uploadTooltipFromInfo = false.obs;
+
+  /// 안내 아이콘으로 다시 열기 — 1회 노출 기록은 건드리지 않는다.
+  void toggleUploadTooltip() {
+    final next = !showUploadTooltip.value;
+    showUploadTooltip.value = next;
+    uploadTooltipFromInfo.value = next;
+  }
+
+  Future<void> dismissUploadTooltip() async {
+    if (!showUploadTooltip.value) return;
+    showUploadTooltip.value = false;
+    uploadTooltipFromInfo.value = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kUploadTipPrefKey, true);
+    } catch (_) {}
+  }
 
   Future<void> _loadCommentAnonPref() async {
     try {
@@ -193,6 +251,8 @@ class LiveTalkViewModel extends GetxController {
     textController.addListener(_updateButtonState);
     commentController.addListener(_updateCommentButtonState);
     _loadCommentAnonPref();
+    _loadPostAnonPref();
+    _loadUploadTooltipPref();
   }
 
   @override
@@ -212,6 +272,17 @@ class LiveTalkViewModel extends GetxController {
       if (showFab.value) showFab.value = false;
     } else if (scrollController.position.userScrollDirection == ScrollDirection.forward) {
       if (!showFab.value) showFab.value = true;
+    }
+
+    // 필터 줄 — 게시판 카테고리 칩(_scrollListener_total)과 같은 규칙.
+    if (scrollController.offset <= 10) {
+      showFilterRow.value = true;
+    } else if (scrollController.position.userScrollDirection ==
+        ScrollDirection.reverse) {
+      showFilterRow.value = false;
+    } else if (scrollController.position.userScrollDirection ==
+        ScrollDirection.forward) {
+      showFilterRow.value = true;
     }
 
     // 맨 위로 버튼 표시 (값이 변경될 때만 업데이트)
@@ -243,6 +314,7 @@ class LiveTalkViewModel extends GetxController {
   }
 
   void scrollToTop() {
+    showFilterRow.value = true;
     scrollController.animateTo(
       0,
       duration: const Duration(milliseconds: 300),
@@ -658,6 +730,7 @@ class LiveTalkViewModel extends GetxController {
       final newPost = await create(
         description: text.isNotEmpty ? text : '',
         imageUrl: imageUrl,
+        isAnonymous: postAnonymous.value,
       );
 
       if (newPost != null) {

@@ -154,7 +154,7 @@ class FleaMarketListView_total extends StatelessWidget {
                                         builder: (context) {
                                           return SafeArea(
                                             child: Padding(
-                                              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 4),
+                                              padding: const EdgeInsets.symmetric(vertical: 20),
                                               child: Container(
                                                 margin: EdgeInsets.only(
                                                   left: 16,

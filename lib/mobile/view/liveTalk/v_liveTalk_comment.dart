@@ -902,7 +902,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
       builder: (context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Container(
               margin: const EdgeInsets.only(left: 16, right: 16, top: 16),
               padding: const EdgeInsets.all(16),
@@ -999,7 +999,7 @@ class _LiveTalkCommentViewState extends State<LiveTalkCommentView> {
       builder: (context) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 20),
+            padding: const EdgeInsets.symmetric(vertical: 20),
             child: Container(
               margin: const EdgeInsets.only(left: 16, right: 16, top: 16),
               padding: const EdgeInsets.all(16),
