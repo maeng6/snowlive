@@ -67,6 +67,56 @@ class MainActivity: FlutterActivity() {
                             result.success(false)
                         }
                     }
+                    "getManufacturer" -> {
+                        // 삼성(One UI) 등 제조사별 백그라운드 kill 대응 안내 분기용.
+                        result.success(Build.MANUFACTURER ?: "")
+                    }
+                    "getExitReasons" -> {
+                        // 🪦 OS가 '직전 프로세스를 왜 종료했는지' — 저메모리/시그널/OEM강제종료/ANR 등.
+                        // Android 11(API 30)+에서만 제공. 백그라운드 kill 원인 진단용.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            try {
+                                val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                                val reasons = am.getHistoricalProcessExitReasons(packageName, 0, 6)
+                                val list = reasons.map { info ->
+                                    mapOf(
+                                        "reason" to info.reason,
+                                        "reasonText" to exitReasonText(info.reason),
+                                        "description" to (info.description ?: ""),
+                                        "importance" to info.importance,
+                                        "importanceText" to importanceText(info.importance),
+                                        "status" to info.status,
+                                        "timestamp" to info.timestamp,
+                                        "pssKb" to info.pss,
+                                        "rssKb" to info.rss
+                                    )
+                                }
+                                result.success(list)
+                            } catch (e: Exception) {
+                                result.success(emptyList<Any>())
+                            }
+                        } else {
+                            result.success(emptyList<Any>())
+                        }
+                    }
+                    "openAppDetailsSettings" -> {
+                        // 앱 상세 설정 화면(→ 배터리 → '제한 없음' 선택 경로).
+                        // 삼성 '제한없음'은 공개 API로 직접 조회·설정이 불가해, 이 화면으로 유도만 가능.
+                        try {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            intent.data = Uri.parse("package:$packageName")
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            try {
+                                val intent = Intent(Settings.ACTION_SETTINGS)
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (e2: Exception) {
+                                result.success(false)
+                            }
+                        }
+                    }
                     "openDeveloperOptions" -> {
                         try {
                             val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -250,5 +300,37 @@ class MainActivity: FlutterActivity() {
             ch.invokeMethod("arrivalTap", mapOf("rid" to rid))
             pendingArrivalRid = -1
         }
+    }
+
+    // ApplicationExitInfo.reason → 사람이 읽는 텍스트(백그라운드 kill 원인 진단).
+    private fun exitReasonText(r: Int): String = when (r) {
+        0 -> "UNKNOWN(불명)"
+        1 -> "EXIT_SELF(앱 스스로 종료)"
+        2 -> "SIGNALED(시그널 강제종료)"          // SIGKILL 등 — OEM/시스템이 죽임
+        3 -> "LOW_MEMORY(메모리 부족)"            // OS가 메모리 회수로 죽임
+        4 -> "CRASH(앱 예외)"
+        5 -> "CRASH_NATIVE(네이티브 크래시)"
+        6 -> "ANR(응답없음)"
+        7 -> "INIT_FAILURE(초기화 실패)"
+        8 -> "PERMISSION_CHANGE(권한변경)"
+        9 -> "EXCESSIVE_RESOURCE(과다자원사용)"   // 백그라운드 리소스 초과로 죽임
+        10 -> "USER_REQUESTED(사용자 종료)"       // 스와이프로 앱 치움 등
+        11 -> "USER_STOPPED(사용자 중지)"
+        12 -> "DEPENDENCY_DIED(의존프로세스 종료)"
+        13 -> "OTHER(기타—보통 OEM 백그라운드 관리)" // 삼성 등 OEM 강제종료가 흔히 여기
+        14 -> "FREEZER(동결)"
+        15 -> "PACKAGE_STATE_CHANGE(패키지상태변경)"
+        16 -> "PACKAGE_UPDATED(앱 업데이트)"
+        else -> "CODE_$r"
+    }
+
+    // ApplicationExitInfo.importance(RunningAppProcessInfo) → 죽을 당시 앱 상태.
+    private fun importanceText(i: Int): String = when {
+        i <= 100 -> "FOREGROUND(화면전면)"
+        i <= 125 -> "FOREGROUND_SERVICE(포그라운드서비스)" // 우리 FG서비스 중인데 죽음=OEM공격적
+        i <= 200 -> "VISIBLE/PERCEPTIBLE(일부보임)"
+        i <= 300 -> "SERVICE(서비스)"
+        i <= 400 -> "CACHED/BACKGROUND(백그라운드캐시)"
+        else -> "GONE/IMP_$i"
     }
 }

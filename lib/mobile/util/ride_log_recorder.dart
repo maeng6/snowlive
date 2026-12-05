@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -49,8 +50,57 @@ class RideLogRecorder {
     try {
       await start();
       log('[RideLog] 기록 시작 (user_id=$uid)');
+      await _logLastExitReasons(); // 🪦 직전 프로세스가 OS에 왜 죽었는지 기록(백그라운드 kill 진단)
     } catch (e) {
       debugPrint('[RideLog] start 실패: $e');
+    }
+  }
+
+  /// 🪦 직전 프로세스 종료 사유(저메모리/시그널/OEM강제종료/ANR 등)를 로그에 남긴다.
+  /// Android 11(API 30)+ `ActivityManager.getHistoricalProcessExitReasons`로 OS가 직접 제공.
+  /// '죽을 당시 상태(importance)'가 FOREGROUND_SERVICE인데 죽었으면 OEM(삼성 등) 공격적 종료,
+  /// LOW_MEMORY면 메모리 회수, OTHER면 OEM 백그라운드 관리일 확률이 높다.
+  Future<void> _logLastExitReasons() async {
+    // iOS: MetricKit이 수집한 직전 종료요약(백그라운드 메모리한도/메모리압박/워치독 등)을 읽는다.
+    if (Platform.isIOS) {
+      try {
+        const ch = MethodChannel('ios_exit_reasons');
+        final s = await ch.invokeMethod('getLastExitSummary');
+        if (s is String && s.isNotEmpty) {
+          log('🪦 [iOS종료] $s');
+        }
+      } catch (e) {
+        debugPrint('[RideLog] iOS 종료사유 조회 실패: $e');
+      }
+      return;
+    }
+    if (!Platform.isAndroid) return;
+    try {
+      const ch = MethodChannel('detect_battery_saver');
+      final res = await ch.invokeMethod('getExitReasons');
+      if (res is! List || res.isEmpty) {
+        log('🪦 [직전종료] 기록 없음(또는 API<30)');
+        return;
+      }
+      // 가장 최근 3건까지(최근순). timestamp는 종료 시각(ms).
+      for (final e in res.take(3)) {
+        final m = Map<dynamic, dynamic>.from(e as Map);
+        final reason = m['reasonText'] ?? m['reason'];
+        final imp = m['importanceText'] ?? m['importance'];
+        final desc = (m['description'] ?? '').toString();
+        final pss = m['pssKb'];
+        final ts = m['timestamp'];
+        String when = '$ts';
+        if (ts is int && ts > 0) {
+          final d = DateTime.fromMillisecondsSinceEpoch(ts);
+          when = '${_2(d.month)}/${_2(d.day)} ${_2(d.hour)}:${_2(d.minute)}:${_2(d.second)}';
+        }
+        final mem = (pss is int && pss > 0) ? ' pss=${(pss / 1024).toStringAsFixed(0)}MB' : '';
+        log('🪦 [직전종료] 사유=$reason · 당시상태=$imp · 시각=$when$mem'
+            '${desc.isNotEmpty ? " · desc=$desc" : ""}');
+      }
+    } catch (e) {
+      debugPrint('[RideLog] 종료사유 조회 실패: $e');
     }
   }
 

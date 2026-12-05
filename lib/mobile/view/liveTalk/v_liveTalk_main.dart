@@ -101,7 +101,13 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: SDSColor.snowliveWhite,
-      body: Column(
+      // ⌨️ 입력폼·키보드 바깥 빈 영역을 탭하면 키보드를 내린다.
+      //    translucent라 피드 아이템 탭/스크롤은 그대로 동작하고, 아무것도 없는
+      //    여백을 탭했을 때만 포커스가 해제된다.
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Column(
         children: [
           _buildFilterRow(),
           Expanded(
@@ -411,6 +417,7 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

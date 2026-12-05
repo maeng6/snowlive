@@ -1186,7 +1186,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (response.success) {
         _sendLiveLog(userId: user_id, requestType: 'liveOn_success', lat: _latitude.value, lon: _longitude.value);
         // 라이브온 성공 시 친구들에게 알림 등록
-        _notifyFriendsLiveOn(user_id);
+        // 🛡️ 단, '복구(restoreLiveOn)' 경로에서는 친구 재알림을 보내지 않는다.
+        //    삼성 등 백그라운드 kill→재시작이 반복되면 매 복구마다 친구 N명에게 라이브온
+        //    알림이 중복 발송돼 스팸이 된다. 최초 수동 라이브온에서만 알린다(친구에게 보이는
+        //    라이브 상태는 서버 liveOn+위치신선도로 유지되므로 재알림 생략해도 무방).
+        if (!_isRestoringLiveOn) {
+          _notifyFriendsLiveOn(user_id);
+          // 🔔 삼성(One UI) 백그라운드 kill 대응: '제한없음' 설정 1회 안내.
+          _maybeGuideSamsungBackgroundLimit();
+        }
 
         // 플랫폼별 위치 설정
         late LocationSettings locationSettings;
@@ -1470,6 +1478,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       stopOnStationary: false,
 
       // 🔥 Android: 포그라운드 서비스 알림 비활성화 (LiveActivityService가 대신 표시)
+      // 주력 추적은 geolocator 스트림 + 네이티브 LiveActivityService(foregroundServiceType=location,
+      // startForeground)이며 bg_geo는 백업용이다. bg_geo FG를 켜면 알림이 2개 뜨고,
+      // 삼성 kill의 진짜 레버는 '제한없음'이지 FG서비스 추가가 아니므로 false 유지.
       foregroundService: false,
       disableStopDetection: true,            // 🆕 정지 감지 비활성화 (삼성 Doze 대응)
 
@@ -2583,6 +2594,56 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       } else {
         openAppSettings();
       }
+    }
+  }
+
+  /// 🔔 삼성(One UI) 백그라운드 kill 대응 — '제한없음' 설정 1회 안내.
+  /// 삼성은 Doze 화이트리스트(배터리 최적화 제외)와 '별개'로, 앱 배터리 상태가
+  /// '최적화됨'이면 라이브 중에도 FG 위치 서비스를 죽인다('제한없음'이라야 유지).
+  /// 이 상태는 공개 API로 조회할 수 없어, 앱 배터리 설정 화면으로 '유도'만 가능하다.
+  /// 기기당 최초 수동 라이브온 1회만 안내한다(스팸 방지).
+  Future<void> _maybeGuideSamsungBackgroundLimit() async {
+    if (!Platform.isAndroid) return;
+    try {
+      const channel = MethodChannel('detect_battery_saver');
+      final manu = ((await channel.invokeMethod('getManufacturer') as String?) ?? '')
+          .toLowerCase();
+      if (!manu.contains('samsung')) return;
+
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'samsung_bg_unrestricted_guided_v1';
+      if (prefs.getBool(key) == true) return;
+      await prefs.setBool(key, true); // 한 번 보여줬으면(결정 무관) 다시 띄우지 않음
+
+      final go = await Get.dialog<bool>(
+        AlertDialog(
+          title: const Text('백그라운드 라이브 유지 설정'),
+          content: const Text(
+            '삼성(갤럭시) 기기는 화면을 끄거나 앱을 내리면\n'
+            '라이브가 자동으로 꺼질 수 있어요.\n\n'
+            '설정 > 배터리에서 이 앱을 "제한 없음"으로\n'
+            '바꿔주시면 백그라운드에서도 라이브가 유지됩니다.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('나중에'),
+            ),
+            TextButton(
+              onPressed: () => Get.back(result: true),
+              child: const Text('설정 열기'),
+            ),
+          ],
+        ),
+        barrierDismissible: true,
+      );
+      if (go == true) {
+        try {
+          await channel.invokeMethod('openAppDetailsSettings');
+        } catch (_) {}
+      }
+    } catch (e) {
+      print('삼성 백그라운드 안내 오류: $e');
     }
   }
 
