@@ -8,6 +8,7 @@ import 'package:com.snowlive/web/view/seasonpass/w_dataLab_charts_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routePopup_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/widget/w_web_sticky_sidebar_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_datePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_multiRoutePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
@@ -27,6 +28,20 @@ import 'package:get/get.dart';
 ///
 /// 데이터·집계·필터 로직은 기존 라이트 화면에서 그대로 가져왔다 — 바뀐 건
 /// 껍데기뿐이다. 차트 5종은 분포·백분위 데이터가 생길 때까지 자리만 비워둔다.
+/// 모바일 대시보드 카드 — 목업(197:71658) 실측. 좌우 16을 뺀 343 폭에
+/// 횟수·시간·거리 174, 속도 206, 점수 225, 카드 사이 12.
+const double _kMobileCardH = 174;
+const double _kMobileSpeedCardH = 206;
+const double _kMobileScoreCardH = 225;
+const double _kMobileCardGap = 12;
+
+/// 모바일 상단 — 타이틀 y75(헤더 55 + 20) · 탭 y117 · 카드 y174.
+const double _kMobileTitleTop = 20;
+const double _kMobileTitleGap = 18;
+const double _kMobileTabH = 43;
+const double _kMobileTabGap = 14;
+const double _kMobileTabTop = _kMobileTitleTop + 24 + _kMobileTitleGap;
+
 class DataLabDashboardView extends StatefulWidget {
   const DataLabDashboardView({super.key});
 
@@ -58,6 +73,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   int? _resortFilter;
   int? _slopeFilter;
 
+  /// 모바일 탭 — 0 대시보드 / 1 전체 라이딩 기록(목업 197:71658).
+  int _mobileTab = 0;
+
+  /// 모바일 탭 줄을 상단에 고정하려면 페이지 스크롤 위치가 필요하다.
+  final ScrollController _scrollCtrl = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +100,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   void dispose() {
     _authWorker?.dispose();
     _messageWorker?.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -265,8 +287,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 타블렛/모바일 레이아웃 — 웹 공통 브레이크포인트(1024)를 그대로 쓴다.
   bool get _tablet => !context.isDesktop;
 
+  /// 모바일(≤768)은 구조가 다르다 — 통계 카드 1열 + 표가 별도 탭.
+  bool get _mobile => context.screenType == WebScreenType.mobile;
+
   /// 페이지 좌우 여백 — PC 40 / 타블렛 24(목업).
-  double get _pagePad => _tablet ? 24 : DataLabStyle.pagePadding;
+  double get _pagePad =>
+      _mobile ? 16 : (_tablet ? 24 : DataLabStyle.pagePadding);
 
   double _blockSideGap(double avail) {
     final blockW = (avail - DataLabStyle.pagePadding * 2).clamp(
@@ -283,6 +309,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       child: Stack(
         children: [
           SingleChildScrollView(
+            controller: _scrollCtrl,
             // 그라데이션은 **페이지 전체 높이** 기준이다(목업도 스크롤을 내릴수록
             // 밝아진다) → 뷰포트가 아니라 스크롤 콘텐츠에 입힌다.
             child: Container(
@@ -293,24 +320,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 padding: EdgeInsets.symmetric(horizontal: _pagePad),
                 child: DataLabStyle.block(
                   width: DataLabStyle.dashboardWidth,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 58),
-                      _header(),
-                      const SizedBox(height: 49),
-                      _statRow1(),
-                      const SizedBox(height: 15),
-                      _statRow2(),
-                      const SizedBox(height: 48),
-                      _ridingCard(),
-                      SizedBox(height: _tablet ? 34 : 40),
-                      _paymentInfoButton(),
-                      // 페이지 끝 여백 — 버튼이 화면 밑단에 붙어 보이지 않게.
-                      // 타블렛은 바닥에 필터 바가 떠 있어 더 넉넉히 둔다.
-                      SizedBox(height: _tablet ? 150 : 100),
-                    ],
-                  ),
+                  child: _mobile ? _mobileBody() : _wideBody(),
                 ),
               ),
             ),
@@ -321,14 +331,95 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
+  /// PC·타블렛 — 한 화면에 통계 2행 + 표.
+  Widget _wideBody() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 58),
+      _header(),
+      const SizedBox(height: 49),
+      _statRow1(),
+      const SizedBox(height: 15),
+      _statRow2(),
+      const SizedBox(height: 48),
+      _ridingCard(),
+      SizedBox(height: _tablet ? 34 : 40),
+      _paymentInfoButton(),
+      // 페이지 끝 여백 — 버튼이 화면 밑단에 붙어 보이지 않게.
+      // 타블렛은 바닥에 필터 바가 떠 있어 더 넉넉히 둔다.
+      SizedBox(height: _tablet ? 150 : 100),
+    ],
+  );
+
+  /// 모바일 — 목업(197:71658) 기준. 타이틀 아래 탭 줄이 상단에 고정되고,
+  /// 대시보드 탭은 통계 카드 1열, 기록 탭은 표만 보여준다.
+  Widget _mobileBody() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // 목업: 타이틀 y75(헤더 55 + 20) → 탭 y117 → 카드 y174.
+      const SizedBox(height: _kMobileTitleTop),
+      _header(),
+      const SizedBox(height: _kMobileTitleGap),
+      WebStickySidebar(
+        controller: _scrollCtrl,
+        naturalTop: _kMobileTabTop,
+        stickyTop: 0,
+        child: _mobileTabs(),
+      ),
+      const SizedBox(height: _kMobileTabGap),
+      if (_mobileTab == 0) _statColumnMobile() else _ridingCard(),
+      const SizedBox(height: 34),
+      _paymentInfoButton(),
+      // 바닥에 필터 칩이 떠 있어 넉넉히 둔다.
+      const SizedBox(height: 150),
+    ],
+  );
+
+  /// 모바일 탭 줄 — `대시보드 ｜ 전체 라이딩 기록`(목업 197:72199).
+  /// 상단에 고정될 때 뒤 카드가 비치지 않게 바탕을 깐다. 페이지 그라데이션이
+  /// gray900 → #1A1A1A로 아주 얕아서 시작색 한 가지로 덮어도 티가 안 난다.
+  Widget _mobileTabs() => Container(
+    color: SDSColor.gray900,
+    height: _kMobileTabH,
+    alignment: Alignment.centerLeft,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _mobileTabText('대시보드', 0),
+        Container(
+          width: 1,
+          height: 15,
+          margin: const EdgeInsets.symmetric(horizontal: 10),
+          color: SDSColor.gray700,
+        ),
+        _mobileTabText('전체 라이딩 기록', 1),
+      ],
+    ),
+  );
+
+  Widget _mobileTabText(String label, int index) {
+    final on = _mobileTab == index;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _mobileTab = index),
+      child: Text(
+        label,
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: 16,
+          color: on ? SDSColor.snowliveWhite : SDSColor.gray600,
+        ),
+      ),
+    );
+  }
+
   /// 타이틀. 필터칩은 화면에 떠 있어서([_floatingControls]) 여기 없다.
   Widget _header() => Align(
     alignment: Alignment.centerLeft,
     child: Text(
       '데이터랩',
       style: SDSTextStyle.bold.copyWith(
-        // 목업 PC 32 / 타블렛 20.
-        fontSize: _tablet ? 20 : 32,
+        // 목업 PC 32 / 타블렛 20 / 모바일 24.
+        fontSize: _mobile ? 24 : (_tablet ? 20 : 32),
         color: SDSColor.snowliveWhite,
       ),
     ),
@@ -421,6 +512,36 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   // ───────────────────────── 통계 카드 ─────────────────────────
 
+  // 카드 하나씩 — PC·타블렛은 가로 2행으로, 모바일은 세로 1열로 같은 걸 쓴다.
+  Widget _countCard(Map<String, dynamic> s) => _statCard(
+    label: '슬로프 횟수',
+    value: '${_comma(s['count'] as int)}회',
+    chart: DataLabBarChart(
+      values: _series((t) => 1),
+      gradient: const [Color(0xFF3D83ED), Color(0xFF234B87)],
+    ),
+  );
+
+  Widget _timeCard(Map<String, dynamic> s) => _statCard(
+    label: '라이딩 시간',
+    value: _fmtDurSec(s['dur'] as double),
+    chart: DataLabBarChart(
+      values: _series((t) => (t['duration_s'] as num?)?.toDouble() ?? 0),
+      gradient: const [Color(0xFF5736B7), Color(0xFF412472)],
+    ),
+  );
+
+  Widget _distCard(Map<String, dynamic> s) => _statCard(
+    label: '라이딩 거리',
+    value: _fmtDistance(s['dist'] as double),
+    valueOnRight: true,
+    chart: DataLabLineChart(
+      values: _cumulative(
+        _series((t) => ((t['distance'] as num?)?.toDouble() ?? 0) / 1000),
+      ),
+    ),
+  );
+
   /// 1행 — 목업은 290×174지만, 축 라벨을 12로 키우면서 아래가 눌려
   /// 카드 높이를 200으로 올렸다.
   Widget _statRow1() {
@@ -429,46 +550,37 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       height: 200,
       child: Row(
         children: [
-          Expanded(
-            child: _statCard(
-              label: '슬로프 횟수',
-              value: '${_comma(s['count'] as int)}회',
-              chart: DataLabBarChart(
-                values: _series((t) => 1),
-                gradient: const [Color(0xFF3D83ED), Color(0xFF234B87)],
-              ),
-            ),
-          ),
+          Expanded(child: _countCard(s)),
           const SizedBox(width: 15),
-          Expanded(
-            child: _statCard(
-              label: '라이딩 시간',
-              value: _fmtDurSec(s['dur'] as double),
-              chart: DataLabBarChart(
-                values: _series(
-                  (t) => (t['duration_s'] as num?)?.toDouble() ?? 0,
-                ),
-                gradient: const [Color(0xFF5736B7), Color(0xFF412472)],
-              ),
-            ),
-          ),
+          Expanded(child: _timeCard(s)),
           const SizedBox(width: 15),
-          Expanded(
-            child: _statCard(
-              label: '라이딩 거리',
-              value: _fmtDistance(s['dist'] as double),
-              valueOnRight: true,
-              chart: DataLabLineChart(
-                values: _cumulative(
-                  _series(
-                    (t) => ((t['distance'] as num?)?.toDouble() ?? 0) / 1000,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: _distCard(s)),
         ],
       ),
+    );
+  }
+
+  /// 모바일 — 같은 카드를 전체폭 1열로. 높이는 목업(197:71658) 실측값이고,
+  /// 가로 2행보다 폭이 넓어져 차트가 눌리지 않는다.
+  Widget _statColumnMobile() {
+    final s = _summary;
+    const gap = SizedBox(height: _kMobileCardGap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: _kMobileCardH, child: _countCard(s)),
+        gap,
+        SizedBox(height: _kMobileCardH, child: _timeCard(s)),
+        gap,
+        SizedBox(height: _kMobileCardH, child: _distCard(s)),
+        gap,
+        SizedBox(
+          height: _kMobileSpeedCardH,
+          child: _speedCard(avg: s['avg'] as double, max: s['max'] as double),
+        ),
+        gap,
+        SizedBox(height: _kMobileScoreCardH, child: _scoreCard(s)),
+      ],
     );
   }
 
@@ -1315,7 +1427,29 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           left: 0,
           right: 0,
           bottom: _kTabletBarBottom,
-          child: Center(child: _filterChips()),
+          // 모바일은 칩 3개가 한 줄에 안 들어간다 — 다 들어가면 가운데,
+          // 넘치면 좌측부터 가로 스크롤. (웹 기본 동작은 마우스 드래그를
+          // 빼므로 표와 같은 ScrollBehavior를 쓴다.)
+          // 높이를 칩 높이로 못 박는다 — 안 그러면 Center가 Stack 높이만큼
+          // 늘어나 바닥에서 넘친다.
+          child: _mobile
+              ? SizedBox(
+                  height: _kChipHeight,
+                  child: ScrollConfiguration(
+                    behavior: _TableScrollBehavior(),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.symmetric(horizontal: _pagePad),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minWidth: (avail - _pagePad * 2).clamp(0.0, 4000.0),
+                        ),
+                        child: Center(child: _filterChips()),
+                      ),
+                    ),
+                  ),
+                )
+              : Center(child: _filterChips()),
         ),
         Positioned(right: _pagePad, top: _pagePad, child: _badge()),
       ];
