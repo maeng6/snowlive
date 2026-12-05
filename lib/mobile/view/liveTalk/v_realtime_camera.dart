@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
@@ -12,7 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 /// 실시간현황 전용 **정방형 커스텀 카메라**.
 /// - 뷰파인더가 1:1(정방형)로 보인다(OS 카메라의 4:3/16:9 확인화면을 거치지 않음).
-/// - 셔터 **탭 = 사진**, **꾹 누르기 = 최대 5초 영상**.
+/// - 셔터 **탭 = 사진**, **꾹 누르기 = 최대 5초 영상**(떼면 바로 종료).
 /// - 촬영물은 미리보기 화면(RealtimeCaptureView)으로 넘겨 캡션/워터마크 얹고 업로드.
 class RealtimeCameraView extends StatefulWidget {
   const RealtimeCameraView({Key? key}) : super(key: key);
@@ -33,6 +34,9 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
   Timer? _tickTimer;
   int _elapsedMs = 0;
   static const int _maxVideoMs = 5000;
+
+  /// 카운트다운 링 갱신 주기.
+  static const int _tickMs = 33;
 
   @override
   void initState() {
@@ -136,8 +140,9 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
       await c.startVideoRecording();
       _elapsedMs = 0;
       setState(() => _recording = true);
-      _tickTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
-        _elapsedMs += 100;
+      // 카운트다운 링이 부드럽게 줄도록 촘촘히 틱.
+      _tickTimer = Timer.periodic(const Duration(milliseconds: _tickMs), (_) {
+        _elapsedMs += _tickMs;
         if (mounted) setState(() {});
       });
       _autoStopTimer = Timer(const Duration(milliseconds: _maxVideoMs), _stopVideo);
@@ -297,7 +302,15 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: _squareViewfinder(),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                _squareViewfinder(),
+                // 남은 시간 안내. **화면에만** 그려지고 녹화본에는 안 들어간다
+                // (카메라가 센서 영상을 직접 인코딩한다).
+                if (_recording) _buildCountdown(),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 20),
@@ -361,8 +374,8 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
     );
   }
 
+  /// 남은 초는 가운데 카운트다운 링이 알려주므로 여기선 표시하지 않는다.
   Widget _buildRecIndicator() {
-    final remain = ((_maxVideoMs - _elapsedMs) / 1000).ceil().clamp(0, 5);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -375,10 +388,34 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
           ),
         ),
         const SizedBox(width: 8),
-        Text('촬영 중… $remain초',
+        Text('촬영 중…',
             style: SDSTextStyle.bold
                 .copyWith(color: SDSColor.snowliveWhite, fontSize: 13)),
       ],
+    );
+  }
+
+  /// 가운데 카운트다운 — 원 게이지가 줄고 안에 남은 초가 바뀐다.
+  Widget _buildCountdown() {
+    final remainMs = (_maxVideoMs - _elapsedMs).clamp(0, _maxVideoMs);
+    return IgnorePointer(
+      child: SizedBox(
+        width: _kCountdownSize,
+        height: _kCountdownSize,
+        child: CustomPaint(
+          painter: _CountdownPainter(progress: remainMs / _maxVideoMs),
+          child: Center(
+            child: Text(
+              '${(remainMs / 1000).ceil()}',
+              style: SDSTextStyle.extraBold.copyWith(
+                fontSize: 40,
+                height: 1,
+                color: SDSColor.snowliveWhite,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -437,4 +474,45 @@ class _RealtimeCameraViewState extends State<RealtimeCameraView>
       ),
     );
   }
+}
+
+/// 카운트다운 링 지름.
+const double _kCountdownSize = 96;
+
+/// 남은 시간 원 게이지. [progress] 1 → 0으로 줄어든다.
+class _CountdownPainter extends CustomPainter {
+  const _CountdownPainter({required this.progress});
+
+  final double progress;
+
+  static const double _stroke = 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.width - _stroke) / 2;
+
+    // 숫자가 밝은 눈밭 위에서도 읽히도록 뒤에 어두운 원을 깐다.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = Colors.black.withOpacity(0.35),
+    );
+    // 트랙(지나간 자리)은 그리지 않는다 — 남은 만큼만 보이게.
+    // 남은 시간 아크 — 12시에서 시작해 시계방향으로 줄어든다.
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      2 * math.pi * progress,
+      false,
+      Paint()
+        ..color = SDSColor.snowliveWhite
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _stroke
+        ..strokeCap = StrokeCap.butt,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CountdownPainter old) => old.progress != progress;
 }

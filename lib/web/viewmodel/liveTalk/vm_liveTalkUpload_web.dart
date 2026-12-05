@@ -109,6 +109,7 @@ class LiveTalkUploadViewModelWeb extends GetxController {
     required String description,
     int? crewId,
     bool? secret,
+    bool isAnonymous = false,
   }) async {
     final file = _pickedImage.value;
     // 이미지가 없으면 텍스트만 올린다(upload=null). 서버도 description만 있으면 허용.
@@ -117,6 +118,7 @@ class LiveTalkUploadViewModelWeb extends GetxController {
       description: description,
       crewId: crewId,
       secret: secret,
+      isAnonymous: isAnonymous,
       upload: file == null
           ? null
           : () async {
@@ -147,6 +149,7 @@ class LiveTalkUploadViewModelWeb extends GetxController {
     Future<String?> Function()? upload, // null이면 이미지 없이 텍스트만 올린다
     int? crewId,
     bool? secret,
+    bool isAnonymous = false,
   }) async {
     assert(crewId == null || secret != null, 'crewId가 있으면 secret을 지정해야 한다');
     // 이미지도 글도 없으면 서버가 막는다 — UI에서 먼저 막지만 방어적으로 한 번 더 본다.
@@ -171,6 +174,8 @@ class LiveTalkUploadViewModelWeb extends GetxController {
         if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
         if (crewId != null) 'crew_id': crewId,
         if (crewId != null) 'secret': secret,
+        // 서버는 값이 올 때만 익명으로 친다(모바일과 같은 규칙).
+        if (isAnonymous) 'is_anonymous': true,
       });
       if (!response.success) {
         debugPrint('[LiveTalkUpload] 글 등록 실패: ${response.error}');

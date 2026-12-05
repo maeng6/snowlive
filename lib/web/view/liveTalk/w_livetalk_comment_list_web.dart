@@ -5,6 +5,7 @@ import 'package:com.snowlive/web/viewmodel/liveTalk/vm_liveTalkDetail_web.dart';
 import 'package:com.snowlive/web/widget/w_network_image_web.dart';
 import 'package:com.snowlive/web/widget/w_web_more_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_profile_tap_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_author_web.dart';
 import 'package:flutter/material.dart';
 
 /// 댓글 빈 상태 아이콘 — 앱 라이브톡 댓글 화면과 같은 빈 말풍선.
@@ -54,9 +55,12 @@ class LiveTalkCommentListWeb extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _CommentRow(
-            avatarUrl: comment.userInfo?.profileImageUrl,
-            userId: comment.userId,
-            name: comment.userInfo?.displayName ?? '익명',
+            avatarUrl: liveTalkAuthorAvatarUrl(
+                comment.isAnonymous, comment.userInfo?.profileImageUrl),
+            userId:
+                liveTalkAuthorUserId(comment.isAnonymous, comment.userId),
+            name: liveTalkAuthorName(
+                comment.isAnonymous, comment.userInfo?.displayName),
             isAuthor: postUserId != null && comment.userId == postUserId,
             time: comment.uploadTime,
             content: comment.content ?? '',
@@ -77,9 +81,12 @@ class LiveTalkCommentListWeb extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: SDSSpacing.lg, top: SDSSpacing.md),
               child: _CommentRow(
-                avatarUrl: reply.userInfo?.profileImageUrl,
-                userId: reply.userId,
-                name: reply.userInfo?.displayName ?? '익명',
+                avatarUrl: liveTalkAuthorAvatarUrl(
+                    reply.isAnonymous, reply.userInfo?.profileImageUrl),
+                userId:
+                    liveTalkAuthorUserId(reply.isAnonymous, reply.userId),
+                name: liveTalkAuthorName(
+                    reply.isAnonymous, reply.userInfo?.displayName),
                 isAuthor: postUserId != null && reply.userId == postUserId,
                 time: reply.uploadTime,
                 content: reply.content ?? '',
@@ -254,10 +261,11 @@ class _CommentRow extends StatelessWidget {
           ),
         ),
         // ⋯ 26(클릭 영역 28) — 피드·상세 헤더와 동일한 웹 공통 규격.
+        // 색도 같은 gray300 — 주 동작이 아니라 눈에 덜 걸리게.
         WebMoreButton(
           iconSize: 26,
           hitPadding: 1,
-          iconColor: SDSColor.gray500,
+          iconColor: SDSColor.gray300,
           actions: moreActions,
           onSelected: onMoreAction,
         ),
@@ -265,10 +273,5 @@ class _CommentRow extends StatelessWidget {
     );
   }
 
-  Widget _defaultAvatar() => Container(
-        width: avatarSize,
-        height: avatarSize,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: SDSColor.gray100),
-        child: Icon(Icons.person, size: avatarSize * 0.6, color: SDSColor.gray400),
-      );
+  Widget _defaultAvatar() => liveTalkDefaultAvatar(avatarSize);
 }

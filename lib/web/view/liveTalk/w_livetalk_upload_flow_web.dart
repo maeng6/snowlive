@@ -65,6 +65,9 @@ class _UploadFlowState extends State<_UploadFlow> {
   /// 크루톡 공개범위. 기본은 전체공개(라이브크루 홈 갤러리에도 노출된다).
   bool _isPublic = true;
 
+  /// 라이브톡 글을 익명으로 올릴지. 크루톡은 공개범위 스위치가 그 자리를 쓴다.
+  bool _isAnonymous = false;
+
   bool get _isCrewTalk => widget.crewId != null;
 
   /// 모바일만 하단 시트 — 중앙 카드와 여백 규칙이 다르다.
@@ -113,6 +116,7 @@ class _UploadFlowState extends State<_UploadFlow> {
       crewId: widget.crewId,
       // 서버는 crew_id가 있으면 secret을 반드시 요구한다.
       secret: _isCrewTalk ? !_isPublic : null,
+      isAnonymous: !_isCrewTalk && _isAnonymous,
     );
     if (!ok) {
       showWebToast(context, '업로드에 실패했어요. 잠시 후 다시 시도해주세요.', title: '오류');
@@ -275,7 +279,8 @@ class _UploadFlowState extends State<_UploadFlow> {
     // 시트·카드 전체 높이를 1단계(사진 고르기)와 같게 유지한다.
     final double composeHeight = (isMobile ? 195 : 181) +
         _composeExtra -
-        (_isCrewTalk ? SDSSpacing.md + _kVisibilityToggleHeight : 0);
+        // 크루톡은 공개범위, 라이브톡은 익명 — 어느 쪽이든 토글이 한 줄 붙는다.
+        (SDSSpacing.md + _kVisibilityToggleHeight);
     final double slot = isMobile ? 120 : 100;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -302,17 +307,26 @@ class _UploadFlowState extends State<_UploadFlow> {
                     ? '크루톡 글을 남겨주세요.'
                     : '라이브톡 글을 남겨주세요.',
               ),
-              if (_isCrewTalk) ...[
-                const SizedBox(height: SDSSpacing.md),
-                SizedBox(
-                  // 높이를 못 박아야 위에서 줄인 값과 정확히 상쇄된다.
-                  height: _kVisibilityToggleHeight,
-                  child: _VisibilityToggle(
-                    isPublic: _isPublic,
-                    onChanged: (value) => setState(() => _isPublic = value),
-                  ),
-                ),
-              ],
+              const SizedBox(height: SDSSpacing.md),
+              SizedBox(
+                // 높이를 못 박아야 위에서 줄인 값과 정확히 상쇄된다.
+                height: _kVisibilityToggleHeight,
+                child: _isCrewTalk
+                    ? _VisibilityToggle(
+                        isPublic: _isPublic,
+                        onChanged: (value) =>
+                            setState(() => _isPublic = value),
+                      )
+                    : _SwitchRow(
+                        title: '익명으로 올리기',
+                        subtitle: _isAnonymous
+                            ? '닉네임과 프로필 사진이 가려져요.'
+                            : '내 닉네임과 프로필 사진이 보여요.',
+                        value: _isAnonymous,
+                        onChanged: (value) =>
+                            setState(() => _isAnonymous = value),
+                      ),
+              ),
             ],
           ),
         ),
@@ -562,6 +576,29 @@ class _VisibilityToggle extends StatelessWidget {
   const _VisibilityToggle({required this.isPublic, required this.onChanged});
 
   @override
+  Widget build(BuildContext context) => _SwitchRow(
+        title: '전체공개',
+        subtitle: isPublic ? '라이브톡에도 글이 노출돼요.' : '크루원만 볼 수 있어요.',
+        value: isPublic,
+        onChanged: onChanged,
+      );
+}
+
+/// 제목 + 설명 한 줄 + 스위치. 공개범위·익명 토글이 같이 쓴다.
+class _SwitchRow extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _SwitchRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
   Widget build(BuildContext context) {
     return Row(
       children: [
@@ -574,13 +611,13 @@ class _VisibilityToggle extends StatelessWidget {
               // ⚠️ 두 줄 모두 line height를 못 박는다 — Pretendard 기본 줄 높이는
               // 더 커서 줄 높이 36(= 글 작성 칸에서 빼둔 값)을 넘겨 오버플로우가 난다.
               Text(
-                '전체공개',
+                title,
                 style: SDSTextStyle.bold.copyWith(
                     fontSize: 14, height: 18 / 14, color: SDSColor.gray900),
               ),
               const SizedBox(height: 2),
               Text(
-                isPublic ? '라이브톡에도 글이 노출돼요.' : '크루원만 볼 수 있어요.',
+                subtitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: SDSTextStyle.regular.copyWith(
@@ -590,7 +627,7 @@ class _VisibilityToggle extends StatelessWidget {
           ),
         ),
         // 크기·색 규칙은 공용 WebSwitch에 있다.
-        WebSwitch(value: isPublic, onChanged: onChanged),
+        WebSwitch(value: value, onChanged: onChanged),
       ],
     );
   }

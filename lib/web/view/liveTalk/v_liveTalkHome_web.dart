@@ -5,7 +5,7 @@ import 'package:com.snowlive/core/model/m_liveTalk.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
-import 'package:com.snowlive/web/view/liveTalk/w_livetalk_card_share_flow_web.dart';
+import 'package:com.snowlive/web/view/fleamarket/w_fleamarket_filter_sheet_web.dart';
 import 'package:com.snowlive/web/view/liveTalk/w_livetalk_detail_overlay_web.dart';
 import 'package:com.snowlive/web/view/liveTalk/w_livetalk_feed_item_web.dart';
 import 'package:com.snowlive/web/view/liveTalk/w_livetalk_upload_flow_web.dart';
@@ -29,6 +29,10 @@ const double kLiveTalkFeedWidth = 480;
 /// 영역 가운데로 온다.
 const double kLiveTalkContentMaxWidth =
     kLiveTalkFeedWidth + kWebSidebarGap + kWebSidebarWidth;
+
+/// 스키장 필터의 '전체' 값. 공용 필터 pill이 null을 "닫힘"으로 쓰기 때문에
+/// 실제 resort_id와 겹치지 않는 음수를 쓴다.
+const int _kAllResortId = -1;
 
 /// 웹 라이브톡 피드 화면.
 class LiveTalkHomeViewWeb extends StatefulWidget {
@@ -71,6 +75,8 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    // 스키장 필터 선택지(활성 스키장) — 목록과 별개로 한 번만 받는다.
+    _vm.fetchResortOptions();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadFirstPage();
       // 라이브톡 진입 = 읽음 처리(사이드바 새 글 빨간 점 끄기).
@@ -160,26 +166,6 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
       return;
     }
     final done = await showLiveTalkUploadFlow(context: context, userId: userId);
-    if (done) await _vm.gotoPage(1);
-  }
-
-  Future<void> _onShareRidingCard() async {
-    final userId = _userVm.user.user_id;
-    if (userId == null) {
-      // 비로그인 → 게시글 올리기와 동일한 로그인 유도 다이얼로그.
-      final goLogin = await showWebConfirmDialog(
-        context: context,
-        title: '로그인이 필요해요',
-        message: '라이딩 카드는 로그인 후 공유할 수 있어요.',
-        confirmLabel: '로그인하기',
-      );
-      if (goLogin) Get.toNamed(WebRoutes.login);
-      return;
-    }
-    final done = await showLiveTalkCardShareFlow(
-      context: context,
-      userId: userId,
-    );
     if (done) await _vm.gotoPage(1);
   }
 
@@ -338,12 +324,19 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
       children: [
         // 홈 타이틀 공통: PC 32 / 태블릿·모바일 24 (중고거래 홈 기준).
         // 홈 타이틀 공통 크기(PC 32 / 태블릿 24 / 모바일 20).
-        Text(
-          '라이브톡',
-          style: SDSTextStyle.extraBold.copyWith(
-            fontSize: webHomeTitleSize(context),
-            color: SDSColor.gray900,
-          ),
+        Row(
+          children: [
+            Text(
+              '라이브톡',
+              style: SDSTextStyle.extraBold.copyWith(
+                fontSize: webHomeTitleSize(context),
+                color: SDSColor.gray900,
+              ),
+            ),
+            const Spacer(),
+            // 스키장 필터 — 랭킹·중고거래와 같은 공용 pill + 드롭다운.
+            _buildResortFilter(),
+          ],
         ),
         // 타이틀 ↔ 첫 글 30 (목업 19에서 넓힘 — 사용자 확정).
         const SizedBox(height: 30),
@@ -416,6 +409,38 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
     );
   }
 
+  /// 스키장 필터 pill. 값은 resort_id — 서버가 그대로 걸러준다.
+  ///
+  /// '전체'를 null로 두면 안 된다. 공용 pill은 **배경 탭으로 닫힌 경우를 null로**
+  /// 구분해서 `onSelected`를 건너뛰기 때문에, null을 값으로 쓰면 전체로 되돌릴 수
+  /// 없다(랭킹도 같은 이유로 enum의 total 값을 쓴다). 그래서 -1을 '전체'로 둔다.
+  Widget _buildResortFilter() {
+    return Obx(() {
+      final options = _vm.resortOptions;
+      final selected = _vm.resortId ?? _kAllResortId;
+      String nameOf(int id) {
+        if (id == _kAllResortId) return '전체 스키장';
+        final found = options.firstWhereOrNull((e) => e['id'] == id);
+        return (found?['name'] as String?) ?? '전체 스키장';
+      }
+
+      return FleamarketFilterPill<int>(
+        label: nameOf(selected),
+        isActive: selected != _kAllResortId,
+        title: '스키장',
+        // 태블릿도 PC식 앵커 드롭다운(랭킹·중고거래와 동일 규칙).
+        dropdownOnTablet: true,
+        values: <int>[
+          _kAllResortId,
+          ...options.map((e) => e['id'] as int),
+        ],
+        labelOf: nameOf,
+        onSelected: (id) =>
+            _vm.setResortFilter(id == _kAllResortId ? null : id),
+      );
+    });
+  }
+
   Widget _buildDesktopSidebar() {
     final buttons = Padding(
       // 피드 첫 글과 버튼 윗선이 맞도록 제목 높이만큼 내린다
@@ -427,10 +452,6 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
           // PC 사이드바 버튼은 bold 14(웹 사이드바 공통) — 하단 플로팅 바는 16 유지.
           _PrimaryActionButton(
               label: '게시글 올리기', onTap: _onUploadLiveTalk, fontSize: 14),
-          // 버튼 사이 10 (피그마 80:217015/217252).
-          const SizedBox(height: 10),
-          _SecondaryActionButton(
-              label: '라이딩 카드 공유', onTap: _onShareRidingCard, fontSize: 14),
         ],
       ),
     );
@@ -446,18 +467,10 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
     );
   }
 
-  /// 태블릿·모바일 하단 바 버튼 줄 — 두 버튼이 폭을 반씩 나눠 갖고 간격 10
-  /// (피그마 80:226593 — 800폭에서 385씩). 버튼 규격은 사이드바와 같은 48/r5/bold16.
+  /// 태블릿·모바일 하단 바 버튼 줄. 버튼 규격은 사이드바와 같은 48/r5/bold16.
   Widget _buildBottomBarButtons() {
     return Row(
       children: [
-        Expanded(
-          child: _SecondaryActionButton(
-            label: '라이딩 카드 공유',
-            onTap: _onShareRidingCard,
-          ),
-        ),
-        const SizedBox(width: 10),
         Expanded(
           child: _PrimaryActionButton(
             label: '게시글 올리기',
@@ -468,10 +481,6 @@ class _LiveTalkHomeViewWebState extends State<LiveTalkHomeViewWeb> {
     );
   }
 }
-
-/// 라이딩 카드 공유 버튼 배경(피그마 comp_button 80:217252). 청회색이라 맞는
-/// 그레이 토큰이 없어 목업 값을 그대로 쓴다(사용자 확정).
-const Color _kLiveTalkSecondaryColor = Color(0xFF7C899D);
 
 /// 파란 채움 버튼(게시글 올리기).
 class _PrimaryActionButton extends StatelessWidget {
@@ -487,23 +496,6 @@ class _PrimaryActionButton extends StatelessWidget {
   Widget build(BuildContext context) => _FilledActionButton(
         label: label,
         background: SDSColor.snowliveBlue,
-        onTap: onTap,
-        fontSize: fontSize,
-      );
-}
-
-/// 청회색 채움 버튼(라이딩 카드 공유) — 목업에서 게시글 올리기보다 약한 위계다.
-class _SecondaryActionButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final double fontSize;
-
-  const _SecondaryActionButton({required this.label, required this.onTap, this.fontSize = 16});
-
-  @override
-  Widget build(BuildContext context) => _FilledActionButton(
-        label: label,
-        background: _kLiveTalkSecondaryColor,
         onTap: onTap,
         fontSize: fontSize,
       );

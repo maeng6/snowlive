@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:com.snowlive/core/util/realtime_overlay.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 
@@ -60,6 +61,10 @@ class LiveTalkViewModel extends GetxController {
 
   /// 스키장 필터 줄 노출 — 게시판 카테고리 칩과 같은 규칙(내리면 숨고 올리면 나옴).
   RxBool showFilterRow = true.obs;
+
+  /// 카메라 FAB에 '슬로프 현황' 라벨을 붙일지. 중고거래 글쓰기 FAB와 같은 규칙 —
+  /// **맨 위에서만** 라벨을 펼치고 한 칸이라도 내리면 아이콘만 남는다.
+  RxBool showCameraLabel = true.obs;
 
   // 이미지 크기 캐시 (스크롤 점프 방지용)
   // key: imageUrl, value: {width, height}
@@ -274,6 +279,10 @@ class LiveTalkViewModel extends GetxController {
       if (!showFab.value) showFab.value = true;
     }
 
+    // FAB 라벨 — 중고거래(_scrollListener_total)와 같이 맨 위에서만 펼친다.
+    final atTop = scrollController.offset <= 0;
+    if (showCameraLabel.value != atTop) showCameraLabel.value = atTop;
+
     // 필터 줄 — 게시판 카테고리 칩(_scrollListener_total)과 같은 규칙.
     if (scrollController.offset <= 10) {
       showFilterRow.value = true;
@@ -315,6 +324,7 @@ class LiveTalkViewModel extends GetxController {
 
   void scrollToTop() {
     showFilterRow.value = true;
+    showCameraLabel.value = true;
     scrollController.animateTo(
       0,
       duration: const Duration(milliseconds: 300),
@@ -806,16 +816,28 @@ class LiveTalkViewModel extends GetxController {
   ///  ① +faststart : moov atom(재생 메타)을 파일 '앞'으로 옮겨, 전체 다운로드 전에 즉시 재생 시작.
   ///  ② 720p·~1.8Mbps H.264 : 5초 클립이 ~1MB 수준으로 작아져 로딩 지연 제거.
   /// 변환 실패 시 원본 업로드로 폴백(절대 업로드를 막지 않는다).
-  Future<File> _transcodeForFeed(File src) async {
+  /// [overlay]를 주면 같은 변환 패스에서 워터마크(로고·캡션)까지 굽는다 —
+  /// 인코딩을 한 번 더 돌지 않아 추가 비용이 사실상 없다.
+  Future<File> _transcodeForFeed(File src, {File? overlay}) async {
     try {
       final tempDir = await getTemporaryDirectory();
       final outPath =
           '${tempDir.path}/ltvid_${DateTime.now().millisecondsSinceEpoch}.mp4';
       // scale: 긴 변 720 상한(원본이 더 작으면 그대로), 짝수 치수 보정(-2).
       // 긴 변 720 상한(원본이 더 작으면 유지), 짝수 치수 보정(-2). 정방형이면 720x720.
+      // 워터마크는 scale2ref로 **결과 영상 크기에 맞춰** 늘린 뒤 덮는다.
+      final String inputArgs;
+      if (overlay != null) {
+        inputArgs = '-i "${src.path}" -i "${overlay.path}" '
+            '-filter_complex "[0:v]scale=\'min(720,iw)\':-2[base];'
+            '[1:v][base]scale2ref=flags=bicubic[wm][vid];'
+            '[vid][wm]overlay=0:0:format=auto[outv]" '
+            '-map "[outv]" -map 0:a? ';
+      } else {
+        inputArgs = '-i "${src.path}" -vf "scale=\'min(720,iw)\':-2" ';
+      }
       final cmd =
-          '-y -i "${src.path}" '
-          '-vf "scale=\'min(720,iw)\':-2" '
+          '-y $inputArgs'
           '-c:v libx264 -preset veryfast -profile:v baseline -level 3.1 -pix_fmt yuv420p '
           '-b:v 1800k -maxrate 2200k -bufsize 4000k '
           '-c:a aac -b:a 96k -movflags +faststart "$outPath"';
@@ -832,12 +854,27 @@ class LiveTalkViewModel extends GetxController {
     return src;
   }
 
-  Future<String?> _uploadVideoFile(File videoFile) async {
+  Future<String?> _uploadVideoFile(
+    File videoFile, {
+    String? resortName,
+    String? slopeName,
+    DateTime? capturedAt,
+  }) async {
     try {
       isUploadingImage.value = true;
 
-      // 피드 즉시재생용 변환(faststart + 저용량). 실패 시 원본.
-      final uploadFile = await _transcodeForFeed(videoFile);
+      // 워터마크 판(투명 PNG). 변환 결과가 720이라 그 크기로 그린다.
+      final overlay = capturedAt == null
+          ? null
+          : await writeRealtimeOverlayFile(
+              size: 720,
+              resortName: resortName,
+              slopeName: slopeName,
+              capturedAt: capturedAt,
+            );
+
+      // 피드 즉시재생용 변환(faststart + 저용량) + 워터마크. 실패 시 원본.
+      final uploadFile = await _transcodeForFeed(videoFile, overlay: overlay);
 
       final fileName =
           'livetalk/${_userViewModel.user.user_id}_${DateTime.now().millisecondsSinceEpoch}.mp4';
@@ -870,7 +907,12 @@ class LiveTalkViewModel extends GetxController {
     if (isPosting.value) return false;
     isPosting.value = true;
     try {
-      final videoUrl = await _uploadVideoFile(videoFile);
+      final videoUrl = await _uploadVideoFile(
+        videoFile,
+        resortName: resortName,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+      );
       if (videoUrl == null) {
         Get.snackbar('오류', '영상 업로드에 실패했습니다.');
         return false;
@@ -913,7 +955,14 @@ class LiveTalkViewModel extends GetxController {
     if (isPosting.value) return false;
     isPosting.value = true;
     try {
-      final imageUrl = await _uploadImageFile(squareFile);
+      // 미리보기에 보이던 로고·캡션을 실제 파일에 굽는다(실패하면 원본 그대로).
+      final baked = await bakeRealtimeOverlayOnPhoto(
+        squareFile: squareFile,
+        resortName: resortName,
+        slopeName: slopeName,
+        capturedAt: capturedAt,
+      );
+      final imageUrl = await _uploadImageFile(baked);
       if (imageUrl == null) {
         Get.snackbar('오류', '사진 업로드에 실패했습니다.');
         return false;

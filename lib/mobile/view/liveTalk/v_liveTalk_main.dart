@@ -7,6 +7,7 @@ import 'package:com.snowlive/mobile/view/liveTalk/v_realtime_camera.dart';
 import 'package:com.snowlive/core/viewmodel/liveTalk/vm_liveTalk.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
@@ -16,6 +17,10 @@ const double _kInfoTooltipGap = 6; // 안내 버튼 ↔ 툴팁 간격
 const double _kFilterRowH = 60; // 게시판 카테고리 칩 줄과 같은 높이(상하 12 + 칩 36)
 const double _kFabRight = 16;
 const double _kFabSize = 56;
+
+/// 라벨을 펼친 카메라 FAB 폭 — extended 기본 패딩(16+20) + 아이콘 26 +
+/// 간격 8 + '슬로프 현황'(Bold 15, letterSpacing 0.5 실측 71.3) ≈ 141 → 144.
+const double _kFabLabelWidth = 144;
 const double _kFabBottomGap = 16; // 입력 영역과 FAB 사이
 const double _kTooltipW = 420; // 두 줄 유지용 상한(실제 폭은 화면에 맞춤)
 const double _kTailW = 12;
@@ -228,37 +233,57 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
 
                 // 카메라 FAB — 정방형 커스텀 카메라 진입(셔터 탭=사진 / 꾹=최대 5초 영상)
                 // 하단 입력 영역이 있어 그 높이만큼 띄운다.
-                Obx(
-                  () => Positioned(
+                // 맨 위에서는 '슬로프 현황' 라벨을 펼치고, 스크롤하면 아이콘만
+                // 남는다(중고거래 글쓰기 FAB와 같은 동작).
+                Obx(() {
+                  final expanded = _liveTalkViewModel.showCameraLabel.value;
+                  return Positioned(
                     right: 16,
                     bottom: _liveTalkViewModel.inputAreaHeight.value + 16,
-                    child: GestureDetector(
-                      onTap: _onCameraTap,
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: SDSColor.snowliveBlue,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.16),
-                              blurRadius: 12,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+                    // 폭만 애니메이션하고 라벨은 즉시 넣고 뺀다(중고거래 글쓰기
+                    // FAB와 같은 구성). FloatingActionButton.extended는 폭이
+                    // 줄어드는 동안에도 내부에서 오버플로를 흡수해서, 직접 만든
+                    // Container로는 펼쳐질 때 RenderFlex 오버플로가 났다.
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeInOut,
+                      width: expanded ? _kFabLabelWidth : _kFabSize,
+                      height: _kFabSize,
+                      child: FloatingActionButton.extended(
+                        elevation: 4,
+                        heroTag: 'liveTalkRealtimeFab',
+                        onPressed: _onCameraTap,
+                        backgroundColor: SDSColor.snowliveBlue,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(_kFabSize / 2),
                         ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.photo_camera,
-                            color: SDSColor.snowliveWhite,
-                            size: 26,
-                          ),
+                        // 접었을 때는 패딩·아이콘 간격을 0으로 — 기본값(16/20,
+                        // 간격 8)이 남아 있으면 아이콘이 정원 가운데서 왼쪽으로
+                        // 밀린다.
+                        extendedPadding: expanded
+                            ? const EdgeInsets.only(left: 16, right: 20)
+                            : EdgeInsets.zero,
+                        extendedIconLabelSpacing: expanded ? 8 : 0,
+                        icon: const Icon(
+                          Icons.photo_camera,
+                          color: SDSColor.snowliveWhite,
+                          size: 26,
                         ),
+                        label: expanded
+                            ? Text(
+                                '슬로프 현황',
+                                maxLines: 1,
+                                style: SDSTextStyle.bold.copyWith(
+                                  fontSize: 15,
+                                  letterSpacing: 0.5,
+                                  color: SDSColor.snowliveWhite,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
 
                 // 맨 위로 버튼 (FAB 위)
                 Obx(() {
@@ -270,29 +295,39 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
                           16 +
                           56 +
                           10,
-                      child: GestureDetector(
-                        onTap: _liveTalkViewModel.scrollToTop,
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: SDSColor.snowliveWhite,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: SDSColor.gray200),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.08),
-                                blurRadius: 8,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: const Center(
-                            child: Icon(
-                              Icons.keyboard_arrow_up,
-                              color: SDSColor.gray500,
-                              size: 24,
+                      // 게시판 '맨 위로' 버튼과 같은 규격
+                      // (52 정원 · 흰 바탕 · gray200 테두리 · icon_top_page 16).
+                      child: Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(50),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.04),
+                              spreadRadius: 2,
+                              blurRadius: 8,
+                              offset: const Offset(0, 6),
                             ),
+                          ],
+                        ),
+                        child: FloatingActionButton(
+                          heroTag: 'liveTalkScrollTop',
+                          mini: true,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(40),
+                            side: const BorderSide(color: SDSColor.gray200),
+                          ),
+                          backgroundColor: SDSColor.snowliveWhite,
+                          foregroundColor: SDSColor.snowliveWhite,
+                          onPressed: _liveTalkViewModel.scrollToTop,
+                          child: SvgPicture.asset(
+                            'assets/imgs/icons/icon_top_page.svg',
+                            fit: BoxFit.cover,
+                            width: 16,
+                            height: 16,
                           ),
                         ),
                       ),
@@ -800,99 +835,123 @@ class _LiveTalkMainViewState extends State<LiveTalkMainView> {
   }
 
   void _showDeleteConfirmDialog(int liveTalkId, int index) {
-    showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: SDSColor.snowliveWhite,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            '게시물 삭제',
-            style: SDSTextStyle.bold.copyWith(fontSize: 18),
-          ),
-          content: Text(
-            '이 게시물을 삭제하시겠습니까?',
-            style: SDSTextStyle.regular.copyWith(fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(
-                '취소',
-                style: SDSTextStyle.regular.copyWith(color: SDSColor.gray600),
-              ),
-            ),
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                final success = await _liveTalkViewModel.deleteLiveTalk(
-                  liveTalkId,
-                );
-                if (success) {
-                  Get.snackbar(
-                    '삭제 완료',
-                    '게시물이 삭제되었습니다.',
-                    snackPosition: SnackPosition.TOP,
-                    backgroundColor: SDSColor.snowliveWhite,
-                  );
-                }
-              },
-              child: Text(
-                '삭제',
-                style: SDSTextStyle.bold.copyWith(color: SDSColor.red),
-              ),
-            ),
-          ],
-        );
+    _showConfirmDialog(
+      message: '이 게시물을 삭제하시겠어요?',
+      confirmLabel: '삭제하기',
+      onConfirm: () async {
+        final success = await _liveTalkViewModel.deleteLiveTalk(liveTalkId);
+        if (success) {
+          Get.snackbar(
+            '삭제 완료',
+            '게시물이 삭제되었습니다.',
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: SDSColor.snowliveWhite,
+          );
+        }
       },
     );
   }
 
   void _showReportConfirmDialog(int liveTalkId) {
+    _showConfirmDialog(
+      message: '이 게시물을 신고하시겠어요?',
+      confirmLabel: '신고하기',
+      onConfirm: () async {
+        final success = await _liveTalkViewModel.reportLiveTalk(liveTalkId);
+        if (success) {
+          Get.snackbar(
+            '신고 완료',
+            '신고가 접수되었습니다.',
+            snackPosition: SnackPosition.TOP,
+            backgroundColor: SDSColor.snowliveWhite,
+          );
+        }
+      },
+    );
+  }
+
+  /// 앱 공통 확인 팝업 — 커뮤니티·중고거래·크루 등 26개 화면이 쓰는 그 모양이다
+  /// (타이틀 없이 가운데 Bold 16 문구 + 폭을 반씩 나눈 취소/실행 버튼).
+  void _showConfirmDialog({
+    required String message,
+    required String confirmLabel,
+    required Future<void> Function() onConfirm,
+  }) {
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
           backgroundColor: SDSColor.snowliveWhite,
+          contentPadding: const EdgeInsets.only(
+            bottom: 0,
+            left: 28,
+            right: 28,
+            top: 36,
+          ),
+          elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          title: Text(
-            '게시물 신고',
-            style: SDSTextStyle.bold.copyWith(fontSize: 18),
-          ),
-          content: Text(
-            '이 게시물을 신고하시겠습니까?',
-            style: SDSTextStyle.regular.copyWith(fontSize: 14),
+          buttonPadding: const EdgeInsets.symmetric(horizontal: 20),
+          content: SizedBox(
+            height: 40,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: SDSTextStyle.bold.copyWith(
+                    fontSize: 16,
+                    color: SDSColor.gray900,
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(
-                '취소',
-                style: SDSTextStyle.regular.copyWith(color: SDSColor.gray600),
-              ),
-            ),
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                final success = await _liveTalkViewModel.reportLiveTalk(
-                  liveTalkId,
-                );
-                if (success) {
-                  Get.snackbar(
-                    '신고 완료',
-                    '신고가 접수되었습니다.',
-                    snackPosition: SnackPosition.TOP,
-                    backgroundColor: SDSColor.snowliveWhite,
-                  );
-                }
-              },
-              child: Text(
-                '신고',
-                style: SDSTextStyle.bold.copyWith(color: SDSColor.red),
+            Padding(
+              padding: const EdgeInsets.only(top: 10, left: 16, right: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: TextButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        splashFactory: NoSplash.splashFactory,
+                      ),
+                      child: Text(
+                        '취소',
+                        style: SDSTextStyle.bold.copyWith(
+                          fontSize: 17,
+                          color: SDSColor.gray500,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextButton(
+                      onPressed: () async {
+                        Navigator.pop(context);
+                        await onConfirm();
+                      },
+                      style: TextButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        splashFactory: NoSplash.splashFactory,
+                      ),
+                      child: Text(
+                        confirmLabel,
+                        style: SDSTextStyle.bold.copyWith(
+                          fontSize: 17,
+                          color: SDSColor.red,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

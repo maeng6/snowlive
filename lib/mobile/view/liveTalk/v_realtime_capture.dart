@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/core/util/realtime_overlay.dart';
 import 'package:com.snowlive/core/viewmodel/liveTalk/vm_liveTalk.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_resortHome.dart';
@@ -19,12 +20,16 @@ import 'package:video_player/video_player.dart';
 /// 캡션·워터마크는 "위젯 오버레이"로만 표시하고 픽셀/영상에 굽지 않는다.
 class RealtimeCaptureView extends StatefulWidget {
   final bool isVideo;
+
   /// 커스텀 카메라(RealtimeCameraView)에서 이미 촬영해 넘긴 파일.
   /// 있으면 image_picker로 다시 카메라를 열지 않고 이 파일로 바로 미리보기한다.
   /// (사진은 여기서 정방형 크롭, 영상은 그대로 사용)
   final File? prefilledFile;
-  const RealtimeCaptureView({Key? key, this.isVideo = false, this.prefilledFile})
-      : super(key: key);
+  const RealtimeCaptureView({
+    Key? key,
+    this.isVideo = false,
+    this.prefilledFile,
+  }) : super(key: key);
 
   @override
   State<RealtimeCaptureView> createState() => _RealtimeCaptureViewState();
@@ -33,15 +38,16 @@ class RealtimeCaptureView extends StatefulWidget {
 class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   final LiveTalkViewModel _liveTalkViewModel = Get.find<LiveTalkViewModel>();
   final UserViewModel _userViewModel = Get.find<UserViewModel>();
-  final ResortHomeViewModel _resortHomeViewModel = Get.find<ResortHomeViewModel>();
+  final ResortHomeViewModel _resortHomeViewModel =
+      Get.find<ResortHomeViewModel>();
   final ImagePicker _picker = ImagePicker();
 
-  File? _squareFile;              // 크롭된 정방형 사진
-  File? _videoFile;              // 녹화된 영상(최대 5초)
+  File? _squareFile; // 크롭된 정방형 사진
+  File? _videoFile; // 녹화된 영상(최대 5초)
   VideoPlayerController? _videoController;
-  bool _processing = true;       // 촬영/크롭 처리 중
+  bool _processing = true; // 촬영/크롭 처리 중
   bool _uploading = false;
-  bool _anonymous = false;       // 익명 게시(닉네임=익명·프로필 기본). 마지막 선택을 기억.
+  bool _anonymous = false; // 익명 게시(닉네임=익명·프로필 기본). 마지막 선택을 기억.
 
   // 익명 체크 상태를 기기에 영속화 — 한번 체크해서 올리면 다음에도 체크 상태.
   static const String _kAnonPrefKey = 'realtime_anonymous';
@@ -53,7 +59,8 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   String? _slopeName;
   int? _slopeId;
 
-  bool get _hasMedia => widget.isVideo ? _videoFile != null : _squareFile != null;
+  bool get _hasMedia =>
+      widget.isVideo ? _videoFile != null : _squareFile != null;
 
   @override
   void initState() {
@@ -132,10 +139,12 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   void _snapshotContext() {
     _capturedAt = DateTime.now();
     // 스키장명·슬로프명은 모두 '닉네임'으로 표기(캡션/피드 공통).
-    _resortName = _resortHomeViewModel.currentResortNickname ??
+    _resortName =
+        _resortHomeViewModel.currentResortNickname ??
         (_resortHomeViewModel.resort_info['nickname'] as String?) ??
         (_resortHomeViewModel.resort_info['fullname'] as String?);
-    _resortId = _resortHomeViewModel.currentResortId ??
+    _resortId =
+        _resortHomeViewModel.currentResortId ??
         _userViewModel.user.instant_resort;
     // 슬로프명 = '현재 좌표가 들어있는 슬로프 폴리곤'의 닉네임(세션 여부와 무관).
     //  - 슬로프 폴리곤 안: 그 슬로프 닉네임 표시
@@ -157,7 +166,10 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
       if (!mounted) return;
       if (!_hasMedia) {
         Get.back();
-        Get.snackbar('오류', widget.isVideo ? '영상 촬영에 실패했습니다.' : '사진 촬영에 실패했습니다.');
+        Get.snackbar(
+          '오류',
+          widget.isVideo ? '영상 촬영에 실패했습니다.' : '사진 촬영에 실패했습니다.',
+        );
       } else {
         setState(() => _processing = false);
       }
@@ -349,20 +361,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
                 children: [
                   _buildMedia(),
 
-                  // 워터마크 로고 (우상단, 캡션과 겹치지 않음)
-                  Positioned(
-                    top: 12,
-                    right: 12,
-                    child: Opacity(
-                      opacity: 0.7,
-                      child: Image.asset(
-                        'assets/imgs/logos/snowlive_logo_stacked.png',
-                        width: 54,
-                      ),
-                    ),
-                  ),
-
-                  // 하단 중앙 캡션 (스키장 / 시각 (+ 슬로프))
+                  // 하단 캡션 줄 — 좌측 스키장·시각 + 우측 로고
                   Positioned(
                     left: 0,
                     right: 0,
@@ -378,9 +377,16 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         // 버튼 영역 — 하단 시스템바/탭바에 가리지 않게 safe-area 인셋만큼 띄운다.
         Padding(
           padding: EdgeInsets.fromLTRB(
-              16, 0, 16, 20 + MediaQuery.of(context).padding.bottom),
+            16,
+            0,
+            16,
+            20 + MediaQuery.of(context).padding.bottom,
+          ),
+          // 익명(좌) → 다시찍기 → 업로드(우) 순.
           child: Row(
             children: [
+              _buildAnonToggle(),
+              const SizedBox(width: 12),
               Expanded(
                 child: GestureDetector(
                   onTap: _uploading ? null : _retake,
@@ -388,7 +394,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
                     height: 52,
                     decoration: BoxDecoration(
                       color: SDSColor.gray800,
-                      borderRadius: BorderRadius.circular(26),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                     child: Center(
                       child: Text(
@@ -403,9 +409,6 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
                 ),
               ),
               const SizedBox(width: 12),
-              // 익명 체크 — 업로드 버튼 옆. 원형 체크(앱 공용 아이콘).
-              _buildAnonToggle(),
-              const SizedBox(width: 12),
               Expanded(
                 child: GestureDetector(
                   onTap: _uploading ? null : _upload,
@@ -413,7 +416,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
                     height: 52,
                     decoration: BoxDecoration(
                       color: SDSColor.snowliveBlue,
-                      borderRadius: BorderRadius.circular(26),
+                      borderRadius: BorderRadius.circular(6),
                     ),
                     child: Center(
                       child: _uploading
@@ -443,7 +446,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
     );
   }
 
-  /// 익명 체크 토글 — 앱 공용 원형 체크 아이콘. 체크 시 닉네임=익명·프로필 기본으로 게시.
+  /// 익명 체크 토글 — 버튼 줄 맨 왼쪽. 체크 시 닉네임=익명·프로필 기본으로 게시.
   Widget _buildAnonToggle() {
     return GestureDetector(
       onTap: _uploading ? null : _toggleAnon,
@@ -453,18 +456,12 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: SDSColor.gray800,
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(6),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(
-              _anonymous
-                  ? 'assets/imgs/icons/icon_check_filled.png'
-                  : 'assets/imgs/icons/icon_check_unfilled.png',
-              width: 22,
-              height: 22,
-            ),
+            _AnonCheck(checked: _anonymous),
             const SizedBox(width: 6),
             Text(
               '익명',
@@ -499,6 +496,8 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
     return Image.file(_squareFile!, fit: BoxFit.cover);
   }
 
+  /// 하단 워터마크 줄 — **좌측 스키장·날짜 + 우측 로고**, 아래 끝을 맞춘다.
+  /// ⚠️ 값은 realtime_overlay.dart(실제로 굽는 쪽)와 같아야 한다.
   Widget _buildCaptionOverlay() {
     final resort = (_resortName != null && _resortName!.isNotEmpty)
         ? _resortName!
@@ -507,50 +506,121 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
         ? '$resort · ${_slopeName!}'
         : resort;
 
+    const shadow = [
+      Shadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 1)),
+    ];
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 14, bottom: 16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            Colors.black.withOpacity(0.45),
-          ],
+          colors: [Colors.transparent, Colors.black.withOpacity(0.45)],
         ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
+        // 아래 끝을 맞추면 글자 디센더 여백과 로고 PNG 여백이 달라 어긋나 보여
+        // 세로 가운데로 맞춘다(굽는 쪽과 같은 규칙).
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          if (firstLine.isNotEmpty)
-            Text(
-              firstLine,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 15,
-                color: SDSColor.snowliveWhite,
-                shadows: const [
-                  Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
-                ],
-              ),
-            ),
-          const SizedBox(height: 2),
-          Text(
-            _formatTime(_capturedAt),
-            textAlign: TextAlign.center,
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: 12,
-              color: SDSColor.snowliveWhite,
-              shadows: const [
-                Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1)),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (firstLine.isNotEmpty)
+                  Text(
+                    firstLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SDSTextStyle.bold.copyWith(
+                      fontSize: 14,
+                      color: SDSColor.snowliveWhite,
+                      shadows: shadow,
+                    ),
+                  ),
+                const SizedBox(height: 1),
+                Text(
+                  _formatTime(_capturedAt),
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 13,
+                    color: SDSColor.snowliveWhite,
+                    shadows: shadow,
+                  ),
+                ),
               ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Opacity(
+            opacity: 0.7,
+            child: Image.asset(
+              'assets/imgs/logos/snowlive_logo_stacked.png',
+              height: kRealtimeLogoH,
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// 익명 체크 아이콘 — **어두운 배경용** 색(데이터랩 다크 체크와 같은 값).
+/// 체크 `snowliveBlue` 원 + 흰 체크 / 미체크 `gray700` 원 + `gray500` 체크.
+/// 기존 `icon_check_unfilled.png`는 밝은 배경용이라 검은 알약 위에서 밝은
+/// 덩어리로 떠 보여서 코드로 그린다.
+class _AnonCheck extends StatelessWidget {
+  const _AnonCheck({required this.checked});
+
+  final bool checked;
+
+  static const double _size = 22;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size(_size, _size),
+      painter: _AnonCheckPainter(
+        fill: checked ? SDSColor.snowliveBlue : SDSColor.gray700,
+        stroke: checked ? SDSColor.snowliveWhite : SDSColor.gray500,
+      ),
+    );
+  }
+}
+
+class _AnonCheckPainter extends CustomPainter {
+  const _AnonCheckPainter({required this.fill, required this.stroke});
+
+  final Color fill;
+  final Color stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 목업 기준 24 박스의 좌표를 실제 크기로 환산한다.
+    final k = size.width / 24;
+    canvas.drawCircle(
+      Offset(size.width / 2, size.height / 2),
+      12 * k,
+      Paint()..color = fill,
+    );
+    final path = Path()
+      ..moveTo(6.5 * k, 11.5 * k)
+      ..lineTo(11 * k, 16 * k)
+      ..lineTo(18.5 * k, 8.5 * k);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = stroke
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 * k
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AnonCheckPainter old) =>
+      old.fill != fill || old.stroke != stroke;
 }

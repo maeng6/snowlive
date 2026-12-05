@@ -13,6 +13,8 @@ import 'package:com.snowlive/web/view/liveTalk/w_livetalk_feed_item_web.dart'
 import 'package:com.snowlive/web/widget/w_network_image_web.dart';
 import 'package:com.snowlive/web/widget/w_web_more_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_profile_tap_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_author_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_video_web.dart';
 import 'package:flutter/material.dart';
 
 /// 라이브톡 글 하나를 보여주는 조각들. **상세 오버레이(PC·태블릿)와 모바일
@@ -42,6 +44,14 @@ class LiveTalkImagePane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = this.url;
+    // 영상은 블러 배경을 깔 수 없다(프레임을 Flutter 쪽으로 못 가져온다).
+    // 검은 바닥에 비율 그대로 담는다.
+    if (isLiveTalkVideoUrl(url)) {
+      return ColoredBox(
+        color: SDSColor.snowliveBlack,
+        child: liveTalkVideoView(url: url!),
+      );
+    }
     // ⚠️ ClipRect 필수 — 블러는 자식 경계 **바깥까지 번져서** 옆 패널을 침범한다
     // (카드 바깥 클립만으로는 형제 위젯을 못 막는다).
     return ClipRect(
@@ -124,56 +134,93 @@ class LiveTalkPostHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              WebProfileTap(
-                userId: detail.userId,
-                name: userInfo?.displayName,
-                avatarUrl: userInfo?.profileImageUrl,
-                child: ClipOval(
-                  child: (userInfo?.profileImageUrl?.isNotEmpty ?? false)
-                      ? WebNetworkImage(
-                          url: userInfo!.profileImageUrl,
-                          width: 32,
-                          height: 32,
-                          fallback: const _DefaultAvatar(),
-                        )
-                      : const _DefaultAvatar(),
-                ),
-              ),
-              // 아바타 ↔ 이름 10 — 피드 카드와 같은 값(사용자 확정).
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  userInfo?.displayName ?? '익명',
-                  style: SDSTextStyle.bold.copyWith(
-                    fontSize: 13,
-                    color: SDSColor.gray900,
+          Builder(builder: (context) {
+            final name =
+                liveTalkAuthorName(detail.isAnonymous, userInfo?.displayName);
+            final avatarUrl = liveTalkAuthorAvatarUrl(
+                detail.isAnonymous, userInfo?.profileImageUrl);
+            final badges =
+                liveTalkPlaceBadges(detail.resortName, detail.slopeName);
+            // 뱃지가 붙어 두 줄이 될 때만 위로 맞춘다(피드 카드와 같은 규칙).
+            final cross = badges != null
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center;
+
+            return Row(
+              crossAxisAlignment: cross,
+              children: [
+                WebProfileTap(
+                  userId:
+                      liveTalkAuthorUserId(detail.isAnonymous, detail.userId),
+                  name: name,
+                  avatarUrl: avatarUrl,
+                  child: ClipOval(
+                    child: (avatarUrl?.isNotEmpty ?? false)
+                        ? WebNetworkImage(
+                            url: avatarUrl,
+                            width: 32,
+                            height: 32,
+                            fallback: const _DefaultAvatar(),
+                          )
+                        : const _DefaultAvatar(),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              Text(
-                time,
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: 13,
-                  color: SDSColor.gray500,
+                // 아바타 ↔ 이름 10 — 피드 카드와 같은 값(사용자 확정).
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 이름 바로 옆에 시간(피드 카드와 동일). 남는 폭은 ⋯ 앞에서 비운다.
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: SDSTextStyle.bold.copyWith(
+                                fontSize: 13,
+                                color: SDSColor.gray900,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (time.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              time,
+                              style: SDSTextStyle.regular.copyWith(
+                                fontSize: 13,
+                                color: SDSColor.gray500,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (badges != null) ...[
+                        const SizedBox(height: 3),
+                        badges,
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-              // 시간 ↔ ⋯ 12, ⋯ 26(클릭 영역 28) — 피드 카드와 동일.
-              const SizedBox(width: 12),
-              WebMoreButton(
-                iconSize: 26,
-                hitPadding: 1,
-                iconColor: SDSColor.gray500,
-                actions: isAuthor
-                    ? const [WebMoreAction.edit, WebMoreAction.delete]
-                    : const [WebMoreAction.reportPost, WebMoreAction.hideUser],
-                onSelected: onMoreAction,
-              ),
-            ],
-          ),
+                // 이름 블록 ↔ ⋯ 12, ⋯ 26(클릭 영역 28) — 피드 카드와 동일.
+                const SizedBox(width: 12),
+                WebMoreButton(
+                  iconSize: 26,
+                  hitPadding: 1,
+                  iconColor: SDSColor.gray300,
+                  actions: isAuthor
+                      ? const [WebMoreAction.edit, WebMoreAction.delete]
+                      : const [
+                          WebMoreAction.reportPost,
+                          WebMoreAction.hideUser
+                        ],
+                  onSelected: onMoreAction,
+                ),
+              ],
+            );
+          }),
           if (hasText) ...[
             const SizedBox(height: 10),
             Text(
@@ -218,15 +265,5 @@ class _DefaultAvatar extends StatelessWidget {
   const _DefaultAvatar();
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 32,
-      height: 32,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: SDSColor.gray100,
-      ),
-      child: Icon(Icons.person, size: 18, color: SDSColor.gray400),
-    );
-  }
+  Widget build(BuildContext context) => liveTalkDefaultAvatar(32);
 }

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:com.snowlive/core/api/api_liveTalk.dart';
 import 'package:com.snowlive/core/model/m_liveTalk.dart';
 import 'package:com.snowlive/web/widget/w_top_loading_bar_web.dart';
 import 'package:get/get.dart';
+import 'package:http/http.dart' as http;
 
 /// 웹 전용 라이브톡 목록 뷰모델. 화면은 **무한 스크롤**([loadMore])로 쓰고,
 /// 내부적으로는 서버의 번호식 페이지네이션(page=N)을 그대로 쓴다 — 다음 페이지를
@@ -29,6 +32,44 @@ class LiveTalkListPaginationViewModelWeb extends GetxController {
 
   // 번호 이동 시 유지되어야 하므로 Rx가 아닌 평범한 필드.
   int? _userId;
+
+  /// 스키장 필터. null이면 전체. 서버 `list/`가 body의 `resort_id`로 걸러준다
+  /// (모바일 라이브톡 필터와 같은 파라미터).
+  final Rxn<int> _resortId = Rxn<int>();
+  final RxList<Map<String, dynamic>> _resortOptions =
+      <Map<String, dynamic>>[].obs;
+
+  int? get resortId => _resortId.value;
+  List<Map<String, dynamic>> get resortOptions => _resortOptions;
+
+  /// 활성 스키장 목록. 한 번만 받아 캐시한다(모바일과 같은 엔드포인트).
+  Future<void> fetchResortOptions() async {
+    if (_resortOptions.isNotEmpty) return;
+    try {
+      final res = await http.get(
+        Uri.parse(
+            'https://snowlive-api-c617725e2b78.herokuapp.com/api/resort/active/'),
+        headers: {'Content-Type': 'application/json'},
+      );
+      if (res.statusCode == 200) {
+        final list = json.decode(utf8.decode(res.bodyBytes)) as List;
+        _resortOptions.value = list
+            .map((e) => {'id': e['resort_id'], 'name': e['fullname'] ?? ''})
+            .where((e) => e['id'] != null)
+            .toList()
+            .cast<Map<String, dynamic>>();
+      }
+    } catch (e) {
+      print('[LiveTalk] 스키장 목록 조회 실패: $e');
+    }
+  }
+
+  /// 스키장 필터 변경 → 1페이지부터 다시 받는다.
+  Future<void> setResortFilter(int? resortId) async {
+    if (_resortId.value == resortId) return;
+    _resortId.value = resortId;
+    await loadFirstPage(userId: _userId);
+  }
 
   List<LiveTalk> get items => _items;
   bool get isLoading => _isLoading.value;
@@ -100,6 +141,7 @@ class LiveTalkListPaginationViewModelWeb extends GetxController {
         {
           // 게스트(userId == null)면 user_id를 아예 빼야 한다.
           if (_userId != null) 'user_id': _userId,
+          if (_resortId.value != null) 'resort_id': _resortId.value,
         },
         // 번호식: page는 쿼리로 전달. POST 엔드포인트여도 DRF PageNumberPagination은
         // query_params에서 page를 읽으므로 URL 뒤에 ?page=N 을 붙인다.

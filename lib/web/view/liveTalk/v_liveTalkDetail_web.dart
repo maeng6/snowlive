@@ -18,6 +18,7 @@ import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/web_share_url.dart';
 import 'package:com.snowlive/web/util/web_share_link.dart';
 import 'package:com.snowlive/web/widget/w_web_bottom_fixed_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_video_web.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
@@ -238,6 +239,8 @@ class _LiveTalkDetailViewWebState extends State<LiveTalkDetailViewWeb> {
   Future<void> _openLightbox(LiveTalk detail) async {
     final url = detail.imageUrl;
     if (url == null || url.isEmpty) return;
+    // 확대 뷰어는 사진 전용이다. 영상은 상세에서 그대로 재생 중이라 열지 않는다.
+    if (isLiveTalkVideoUrl(url)) return;
     await showWebImageViewer(
       context: context,
       title: detail.userInfo?.displayName ?? '라이브톡',

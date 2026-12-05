@@ -5,6 +5,8 @@ import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/widget/w_network_image_web.dart';
 import 'package:com.snowlive/web/widget/w_web_more_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_profile_tap_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_author_web.dart';
+import 'package:com.snowlive/web/view/liveTalk/w_livetalk_video_web.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -37,8 +39,8 @@ double liveTalkFeedItemGap(BuildContext context) =>
 const double kLiveTalkFeedImageMaxRatio = 1.25;
 const double kLiveTalkFeedImageRatio = 1;
 const double kLiveTalkFeedImageRadius = 4;
-// 첨부 이미지 표시 배율 — 열 너비의 2/3만 차지하게 축소(비율 그대로). 좌측 정렬.
-const double kLiveTalkFeedImageScale = 2 / 3;
+// 첨부 이미지는 피드 열 너비를 꽉 채운다(비율 그대로).
+const double kLiveTalkFeedImageScale = 1;
 
 /// 라이브톡 피드 1건. 세 폭 공용 — 폭에 따라 달라지는 건 바깥 열 너비뿐이다.
 ///
@@ -85,12 +87,17 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
     // 구분선 없이도 카드 사이 여백이 더 또렷하게 읽힌다.
     final tighten = context.screenType == WebScreenType.mobile ? 2.0 : 0.0;
 
+    // 장소 뱃지가 붙으면 헤더가 두 줄이 되고 뱃지 밑변이 사진에 바짝 붙는다.
+    // 그 경우에만 헤더↔사진 간격을 한 단계 넓힌다.
+    final hasPlaceBadge = (item.resortName?.isNotEmpty ?? false) ||
+        (item.slopeName?.isNotEmpty ?? false);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHeader(),
         if (hasImage) ...[
-          SizedBox(height: 10 - tighten),
+          SizedBox(height: (hasPlaceBadge ? 14 : 10) - tighten),
           _buildImage(),
         ],
         if (hasText) ...[
@@ -118,50 +125,80 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
   Widget _buildHeader() {
     final userInfo = item.userInfo;
     final time = item.uploadTime != null ? GetDatetime().getAgoString(item.uploadTime!) : '';
+    // 익명 글은 닉네임·프로필 사진·프로필 이동을 모두 막는다(앱과 같은 규칙).
+    final anonymous = item.isAnonymous;
+    final name = liveTalkAuthorName(anonymous, userInfo?.displayName);
+    final avatarUrl = liveTalkAuthorAvatarUrl(anonymous, userInfo?.profileImageUrl);
+    // 실시간현황(스키장이 붙은 글)은 닉네임 아래에 스키장·슬로프 뱃지를 단다.
+    final badges = liveTalkPlaceBadges(item.resortName, item.slopeName);
 
-    // 피그마 80:217026 — [아바타 30 + 12 + 이름 bold13] … 20 … [시간 + 12 + ⋯ 26].
+    // 뱃지가 붙어 두 줄이 될 때만 위로 맞춘다. 뱃지가 없는 일반 글은 예전처럼
+    // 아바타·이름·시간이 한 줄 가운데 정렬이다.
+    final cross = badges != null
+        ? CrossAxisAlignment.start
+        : CrossAxisAlignment.center;
+
+    // [아바타 30 + 10 + 이름 bold13 + 6 + 시간] …… [⋯ 26] (앱 피드와 같은 배치).
     return Row(
+      crossAxisAlignment: cross,
       children: [
+        WebProfileTap(
+          userId: liveTalkAuthorUserId(anonymous, item.userId),
+          name: name,
+          avatarUrl: avatarUrl,
+          child: ClipOval(
+            child: (avatarUrl?.isNotEmpty ?? false)
+                ? WebNetworkImage(
+                    url: avatarUrl,
+                    width: 30,
+                    height: 30,
+                    fallback: _defaultAvatar(),
+                  )
+                : _defaultAvatar(),
+          ),
+        ),
+        // 아바타 ↔ 이름 10 (목업 12에서 줄임 — 사용자 확정, 세 폭 공통).
+        const SizedBox(width: 10),
         Expanded(
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              WebProfileTap(
-                userId: item.userId,
-                name: userInfo?.displayName,
-                avatarUrl: userInfo?.profileImageUrl,
-                child: ClipOval(
-                  child: (userInfo?.profileImageUrl?.isNotEmpty ?? false)
-                      ? WebNetworkImage(
-                          url: userInfo!.profileImageUrl,
-                          width: 30,
-                          height: 30,
-                          fallback: _defaultAvatar(),
-                        )
-                      : _defaultAvatar(),
-                ),
+              // 이름 바로 옆에 시간을 붙이고, 남는 폭은 ⋯ 앞에서 비운다.
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      style: SDSTextStyle.bold
+                          .copyWith(fontSize: 13, color: SDSColor.gray900),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (time.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      time,
+                      style: SDSTextStyle.regular
+                          .copyWith(fontSize: 13, color: SDSColor.gray500),
+                    ),
+                  ],
+                ],
               ),
-              // 아바타 ↔ 이름 10 (목업 12에서 줄임 — 사용자 확정, 세 폭 공통).
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  userInfo?.displayName ?? '익명',
-                  style: SDSTextStyle.bold.copyWith(fontSize: 13, color: SDSColor.gray900),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              if (badges != null) ...[
+                const SizedBox(height: 3),
+                badges,
+              ],
             ],
           ),
         ),
-        const SizedBox(width: 20),
-        Text(time, style: SDSTextStyle.regular.copyWith(fontSize: 13, color: SDSColor.gray500)),
         const SizedBox(width: 12),
         // 아이콘 26 + 히트 여백 1 = 클릭 영역 28 (웹 공통 표준).
-        // 색은 옆의 시간 텍스트와 동일(gray500).
+        // 시간 텍스트보다 한 톤 연하게 — 주 동작이 아니라 눈에 덜 걸리게.
         WebMoreButton(
           iconSize: 26,
           hitPadding: 1,
-          iconColor: SDSColor.gray500,
+          iconColor: SDSColor.gray300,
           actions: moreActions,
           onSelected: onMoreAction,
         ),
@@ -172,8 +209,8 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
   Widget _buildImage() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 열 너비의 2/3로 축소 표시, 좌측 정렬. 폭만 지정하면 원본 비율대로
-        // 높이가 잡혀 위아래가 잘리지 않는다(cover/높이상한 제거).
+        // 열 너비를 꽉 채운다. 폭만 지정하면 원본 비율대로 높이가 잡혀
+        // 위아래가 잘리지 않는다(cover/높이상한 제거).
         final imgW = constraints.maxWidth * kLiveTalkFeedImageScale;
         return Align(
           alignment: Alignment.centerLeft,
@@ -184,14 +221,27 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
                 onTap: onTapImage,
-                child: WebNetworkImage(
-                  url: item.imageUrl,
-                  width: imgW,
-                  // 폭에 맞춰 원본 비율 그대로(세로 안 잘림).
-                  fit: BoxFit.fitWidth,
-                  // 로딩 동안 1:1로 자리를 잡고, 받으면 원본 비율로 바뀐다.
-                  placeholderAspectRatio: kLiveTalkFeedImageRatio,
-                ),
+                // 영상(.mp4/.mov)은 `<video>`로 틀어준다. 실시간현황 촬영이
+                // 정방형이라 1:1 상자에 담는다(원본 비율을 미리 알 수 없다).
+                child: item.isVideo
+                    ? SizedBox(
+                        width: imgW,
+                        child: AspectRatio(
+                          aspectRatio: kLiveTalkFeedImageRatio,
+                          child: liveTalkVideoView(
+                            url: item.imageUrl!,
+                            radius: kLiveTalkFeedImageRadius,
+                          ),
+                        ),
+                      )
+                    : WebNetworkImage(
+                        url: item.imageUrl,
+                        width: imgW,
+                        // 폭에 맞춰 원본 비율 그대로(세로 안 잘림).
+                        fit: BoxFit.fitWidth,
+                        // 로딩 동안 1:1로 자리를 잡고, 받으면 원본 비율로 바뀐다.
+                        placeholderAspectRatio: kLiveTalkFeedImageRatio,
+                      ),
               ),
             ),
           ),
@@ -226,12 +276,7 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
     );
   }
 
-  Widget _defaultAvatar() => Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: SDSColor.gray100),
-        child: Icon(Icons.person, size: 18, color: SDSColor.gray400),
-      );
+  Widget _defaultAvatar() => liveTalkDefaultAvatar(30);
 }
 
 /// 좋아요/댓글 수 버튼. 피드와 상세 패널이 공유한다.
