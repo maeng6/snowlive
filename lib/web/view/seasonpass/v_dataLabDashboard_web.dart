@@ -9,6 +9,7 @@ import 'package:com.snowlive/web/view/seasonpass/w_dataLab_charts_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routePopup_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_datePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_multiRoutePopup_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
@@ -2119,6 +2120,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 궤적 팝업 — 목업의 탭 구성(3D·추적·맵·2D·그래프).
   Future<void> _openRideDialog(int trackId, String slopeName) async {
+    // 모바일은 팝업에 담기엔 좁아 **화면으로 넘어간다**(목업 198:81026).
+    // 궤적은 그 화면이 다시 불러오므로 여기서는 주소만 넘긴다.
+    if (_mobile) {
+      await Get.toNamed(
+        '${WebRoutes.rideRoute}?id=$trackId'
+        '&slope=${Uri.encodeComponent(slopeName)}',
+      );
+      return;
+    }
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;

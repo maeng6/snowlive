@@ -1,12 +1,9 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
-import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'dart:math' as math;
 
-import 'package:com.snowlive/core/widget/ride/w_ride_charts_painter.dart';
-import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
-import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routeCanvas_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
@@ -59,23 +56,6 @@ const Color _kTabOffText = Color(0xFF949494);
 /// 하단바 좌측 제목 구분선 — 토큰 사이 값이라 따로 둔다.
 const Color _kTitleDivider = Color(0xFFD9D9D9);
 
-/// 이미지/영상 토글 테두리.
-const Color _kToggleBorder = Color(0xFFECECEC);
-
-enum _RouteTab { route3d, tracking, map, route2d, chart }
-
-const Map<_RouteTab, String> _kTabLabels = {
-  _RouteTab.route3d: '3D 루트',
-  _RouteTab.tracking: '루트 트래킹',
-  _RouteTab.map: '맵 스타일',
-  _RouteTab.route2d: '2D 루트',
-  _RouteTab.chart: '그래프',
-};
-
-/// 3D 뷰가 쓰는 배속 목록과 기본값(코어 위젯과 같은 값).
-const List<double> _kSpeeds = [1, 2, 4, 8, 16];
-const double _kDefaultSpeed = 4;
-
 Future<void> showDataLabRoutePopup(
   BuildContext context, {
   required RideDetail detail,
@@ -103,10 +83,9 @@ class _RoutePopup extends StatefulWidget {
   State<_RoutePopup> createState() => _RoutePopupState();
 }
 
-class _RoutePopupState extends State<_RoutePopup>
-    with SingleTickerProviderStateMixin {
-  _RouteTab _tab = _RouteTab.route3d;
-  double _speed = _kDefaultSpeed;
+class _RoutePopupState extends State<_RoutePopup> {
+  DataLabRouteTab _tab = DataLabRouteTab.route3d;
+  double _speed = kDataLabRouteDefaultSpeed;
 
   /// 배속 메뉴 열림 여부.
   bool _speedMenuOpen = false;
@@ -115,23 +94,8 @@ class _RoutePopupState extends State<_RoutePopup>
   /// 고르면 저장 버튼을 숨긴다(앱에서만 가능).
   bool _videoMode = false;
 
-  /// 2D 루트 재생용.
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 6),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  bool get _hasSamples => widget.detail.samples?.hasData ?? false;
-
   /// 배속이 의미 있는 탭(재생이 있는 것).
-  bool get _speedVisible =>
-      _tab == _RouteTab.route3d || _tab == _RouteTab.tracking;
+  bool get _speedVisible => dataLabRouteSpeedVisible(_tab);
 
   /// 타블렛/모바일 — 웹 공통 브레이크포인트(1024).
   bool get _tablet => !context.isDesktop;
@@ -212,227 +176,14 @@ class _RoutePopupState extends State<_RoutePopup>
         )
       : _canvasInner();
 
-  Widget _canvasInner() => LayoutBuilder(
-    builder: (context, c) => SizedBox.expand(child: _canvasBody(c.maxHeight)),
-  );
-
-  Widget _canvasBody(double h) {
-    final d = widget.detail;
-    final s = d.samples;
-    final body = switch (_tab) {
-      _RouteTab.route3d =>
-        _hasSamples
-            ? RideRoute3DView(
-                samples: s!,
-                slope: d.slope,
-                height: h,
-                score: d.record?.score,
-                distance: d.record?.distance,
-                showControls: false,
-                speed: _speed,
-                // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
-                showSlopeChip: !_tablet,
-              )
-            : _empty('궤적 샘플이 없는 라이딩이에요.'),
-      _RouteTab.tracking =>
-        _hasSamples
-            ? RideRoute3DView(
-                samples: s!,
-                slope: d.slope,
-                height: h,
-                follow: true,
-                score: d.record?.score,
-                distance: d.record?.distance,
-                showControls: false,
-                speed: _speed,
-                // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
-                showSlopeChip: !_tablet,
-              )
-            : _empty('궤적 샘플이 없는 라이딩이에요.'),
-      _RouteTab.map =>
-        d.track.length >= 2
-            ? KakaoRideMapView(
-                track: d.track,
-                axis: d.slope?.axis ?? const [],
-                animate: false,
-              )
-            : _empty('지도에 그릴 좌표가 없어요.'),
-      _RouteTab.route2d => _route2d(),
-      _RouteTab.chart => _hasSamples ? _charts(s!) : _empty('그래프를 그릴 샘플이 없어요.'),
-    };
-    return body;
-  }
-
-  /// 2D 루트 — 궤적 재생 + 캔버스 하단 중앙의 이미지/영상 토글.
-  Widget _route2d() => Stack(
-    children: [
-      Positioned.fill(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          // 토글은 저장 포맷이자 **미리보기 상태**다 —
-          // 이미지는 완성된 궤적 한 장, 영상은 재생 애니메이션.
-          child: AnimatedBuilder(
-            animation: _ctrl,
-            builder: (_, __) => CustomPaint(
-              painter: RideTrackPainter(
-                detail: widget.detail,
-                progress: _videoMode
-                    ? (_ctrl.value == 0 ? 0.001 : _ctrl.value)
-                    : 1.0,
-                showMovingMarker: _videoMode,
-                showGpsPoints: false,
-                smooth: true,
-              ),
-              size: Size.infinite,
-            ),
-          ),
-        ),
-      ),
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: 20,
-        child: Center(child: _saveModeToggle()),
-      ),
-    ],
-  );
-
-  /// 이미지/영상 토글 — 목업 116×42 흰 알약, 항목 42×32(아이콘 20 + 라벨 12).
-  /// 전용 아이콘 에셋이 없어 구글 Material 아이콘을 쓴다.
-  Widget _saveModeToggle() => Container(
-    height: 48,
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    decoration: BoxDecoration(
-      color: SDSColor.snowliveWhite,
-      border: Border.all(color: _kToggleBorder),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _saveModeItem(
-          '이미지',
-          Icons.image_outlined,
-          !_videoMode,
-          () => setState(() => _videoMode = false),
-        ),
-        const SizedBox(width: 10),
-        _saveModeItem(
-          '영상',
-          Icons.videocam_outlined,
-          _videoMode,
-          () => setState(() => _videoMode = true),
-        ),
-      ],
-    ),
-  );
-
-  Widget _saveModeItem(
-    String label,
-    IconData icon,
-    bool on,
-    VoidCallback onTap,
-  ) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(6),
-    child: SizedBox(
-      width: 54,
-      height: 36,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 20, color: on ? SDSColor.gray900 : SDSColor.gray400),
-          const SizedBox(height: 2),
-          SizedBox(
-            height: 14,
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 12,
-                height: 14 / 12,
-                color: on ? SDSColor.gray900 : SDSColor.gray400,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  /// 그래프 탭 — 누적 거리 기준 속도·고도 미니 차트(기존 공용 painter 사용).
-  Widget _charts(RideSamples s) {
-    final cum = _cumulativeDistance(s);
-    final alt = [for (final a in s.alt) a ?? double.nan];
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        children: [
-          Expanded(
-            child: _chartBox('속도 (km/h)', cum, s.spd, SDSColor.snowliveBlue),
-          ),
-          const SizedBox(height: 24),
-          Expanded(
-            child: _chartBox('고도 (m)', cum, alt, const Color(0xFF46A2B9)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _chartBox(String label, List<double> xs, List<double> ys, Color c) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: 12,
-              color: SDSColor.snowliveWhite.withOpacity(0.5),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: CustomPaint(
-              painter: MiniChartPainter(xs: xs, ys: ys, color: c),
-              size: Size.infinite,
-            ),
-          ),
-        ],
-      );
-
-  /// 샘플 좌표로 누적 거리(m)를 만든다 — 기존 상세 화면과 같은 방식.
-  List<double> _cumulativeDistance(RideSamples s) {
-    final out = List<double>.filled(s.length, 0);
-    for (var i = 1; i < s.length; i++) {
-      out[i] =
-          out[i - 1] +
-          _haversine(s.lat[i - 1], s.lng[i - 1], s.lat[i], s.lng[i]);
-    }
-    return out;
-  }
-
-  double _haversine(double la1, double lo1, double la2, double lo2) {
-    const r = 6371000.0;
-    final dLa = (la2 - la1) * math.pi / 180;
-    final dLo = (lo2 - lo1) * math.pi / 180;
-    final a =
-        math.sin(dLa / 2) * math.sin(dLa / 2) +
-        math.cos(la1 * math.pi / 180) *
-            math.cos(la2 * math.pi / 180) *
-            math.sin(dLo / 2) *
-            math.sin(dLo / 2);
-    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-  }
-
-  Widget _empty(String msg) => Center(
-    child: Text(
-      msg,
-      style: SDSTextStyle.regular.copyWith(
-        fontSize: 14,
-        color: SDSColor.snowliveWhite.withOpacity(0.5),
-      ),
-    ),
+  Widget _canvasInner() => DataLabRouteCanvas(
+    detail: widget.detail,
+    tab: _tab,
+    speed: _speed,
+    videoMode: _videoMode,
+    onVideoModeChanged: (v) => setState(() => _videoMode = v),
+    // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
+    showSlopeChip: !_tablet,
   );
 
   // ───────────────────────── 하단바 ─────────────────────────
@@ -482,7 +233,7 @@ class _RoutePopupState extends State<_RoutePopup>
   List<Widget> _barActions() => [
     // 2D 루트에서 '영상'을 고르면 저장 버튼을 숨긴다 —
     // 웹에서는 영상을 만들 수 없다(앱 전용).
-    if (_tab == _RouteTab.route2d && !_videoMode) ...[
+    if (_tab == DataLabRouteTab.route2d && !_videoMode) ...[
       _pill('이미지 저장', _kPillSoft, _saveImage),
       const SizedBox(width: 8),
     ],
@@ -527,8 +278,8 @@ class _RoutePopupState extends State<_RoutePopup>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final t in _RouteTab.values) ...[
-            if (t != _RouteTab.values.first) const SizedBox(width: 1),
+          for (final t in DataLabRouteTab.values) ...[
+            if (t != DataLabRouteTab.values.first) const SizedBox(width: 1),
             _tabItem(t),
           ],
         ],
@@ -536,7 +287,7 @@ class _RoutePopupState extends State<_RoutePopup>
     ),
   );
 
-  Widget _tabItem(_RouteTab t) {
+  Widget _tabItem(DataLabRouteTab t) {
     final on = t == _tab;
     return DataLabHover(
       builder: (hovered) => InkWell(
@@ -551,7 +302,7 @@ class _RoutePopupState extends State<_RoutePopup>
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
-            _kTabLabels[t]!,
+            kDataLabRouteTabLabels[t]!,
             style: (on ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
               fontSize: _kBarFont,
               height: 18 / _kBarFont,
@@ -629,7 +380,7 @@ class _RoutePopupState extends State<_RoutePopup>
     bottom: _barH + 8,
     child: WebFilterDropdownPanel<double>(
       title: '재생 속도',
-      values: _kSpeeds,
+      values: kDataLabRouteSpeeds,
       labelOf: (v) => '${_speedLabel(v)} 배속',
       minWidth: 120,
       onPick: (v) => setState(() {

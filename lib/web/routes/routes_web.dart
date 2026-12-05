@@ -50,6 +50,7 @@ import 'package:com.snowlive/web/view/ranking/v_snowballmarket_brand_web.dart';
 import 'package:com.snowlive/web/view/ranking/v_snowballmarket_buyRecord_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_seasonPassHome_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_seasonPassResult_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/v_dataLabRouteFull_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideDetail_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideListWeb.dart';
 import 'package:com.snowlive/web/view/location/v_liveMap_web.dart';
@@ -98,8 +99,10 @@ class WebRoutes {
   // 슬로프크래프트(슬로프 점령도). 랭킹 하위 경로로 두면 GetX가 부모로 매칭하므로
   // 형제 최상위 경로로 둔다.
   static const slopeCraft = '/slopecraft';
+
   /// 라이딩 기록 카드(시즌 카드 + 데일리 카드 목록).
   static const ridingCards = '/riding-cards';
+
   /// 추천 상품(쿠팡 파트너스 제휴 링크 모음). 상세 없이 목록만.
   static const shop = '/shop';
 
@@ -159,6 +162,9 @@ class WebRoutes {
   static const rideList = '/ride-list';
   // 유료 궤적 상세. id는 쿼리로: '/ride-detail?id=123'.
   static const rideDetail = '/ride-detail';
+  // 데이터랩 라이딩 궤적 전체화면(모바일). '/ride-route?id=123&slope=핑크'.
+  // PC·타블렛은 같은 내용을 팝업으로 띄운다.
+  static const rideRoute = '/ride-route';
   // 친구 실시간 위치 지도(유료).
   static const liveMap = '/live-map';
 
@@ -290,14 +296,9 @@ class WebRoutes {
       page: () => const SeasonPassFailViewWeb(),
       binding: WebSeasonPassBinding(),
     ),
-    GetPage(
-      name: rideList,
-      page: () => const RideListViewWeb(),
-    ),
-    GetPage(
-      name: rideDetail,
-      page: () => const RideDetailViewWeb(),
-    ),
+    GetPage(name: rideList, page: () => const RideListViewWeb()),
+    GetPage(name: rideDetail, page: () => const RideDetailViewWeb()),
+    GetPage(name: rideRoute, page: () => const DataLabRouteFullViewWeb()),
     GetPage(
       name: liveMap,
       page: () => const LiveMapViewWeb(),

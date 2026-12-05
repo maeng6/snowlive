@@ -47,6 +47,11 @@ class RideRoute3DView extends StatelessWidget {
   /// 캔버스 우상단 슬로프명 칩. 바깥에 슬로프명을 따로 쓰는 화면은 끈다.
   final bool showSlopeChip;
 
+  /// 캔버스 **바닥**에 다른 UI가 떠 있을 때 비워 둘 높이.
+  /// 캔버스 안 아래쪽 요소(점수·거리 토글, 속도계 HUD)가 그만큼 위로 올라간다.
+  /// 웹 모바일 궤적 화면처럼 탭 줄이 캔버스 위에 뜨는 경우에 쓴다.
+  final double bottomInset;
+
   const RideRoute3DView({
     super.key,
     required this.samples,
@@ -58,6 +63,7 @@ class RideRoute3DView extends StatelessWidget {
     this.showControls = true,
     this.speed,
     this.showSlopeChip = true,
+    this.bottomInset = 0,
   });
 
   List<RoutePoint> _routePoints() {
@@ -93,6 +99,7 @@ class RideRoute3DView extends StatelessWidget {
       showSlopeChip: showSlopeChip,
       score: score,
       distance: distance,
+      bottomInset: bottomInset,
     );
   }
 
@@ -670,6 +677,12 @@ class RideRoute25DView extends StatefulWidget {
   final double? speed; // 바깥에서 지정한 배속
   /// 우상단 슬로프명 칩. 바깥에서 슬로프명을 따로 보여주면 중복이라 끈다.
   final bool showSlopeChip;
+
+  /// 캔버스 **바닥**에 다른 UI가 떠 있을 때 비워 둘 높이.
+  /// 캔버스 안 아래쪽 요소(점수·거리 토글, 속도계 HUD)가 그만큼 위로 올라간다.
+  /// 웹 모바일 궤적 화면처럼 탭 줄이 캔버스 위에 뜨는 경우에 쓴다.
+  final double bottomInset;
+
   const RideRoute25DView({
     super.key,
     required this.samples,
@@ -681,6 +694,7 @@ class RideRoute25DView extends StatefulWidget {
     this.showControls = true,
     this.speed,
     this.showSlopeChip = true,
+    this.bottomInset = 0,
   });
 
   @override
@@ -1181,6 +1195,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                       finalDistance: widget.distance ?? 0,
                       showScore: _showScore,
                       showDist: _showDist,
+                      bottomInset: widget.bottomInset,
                     ),
                   ),
                 ),
@@ -1228,7 +1243,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
               ),
             // 실시간 누적 점수/거리 표시 토글(좌하단).
             Positioned(
-              bottom: 8,
+              bottom: 8 + widget.bottomInset,
               left: 8,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1768,6 +1783,9 @@ class _HudPainter extends CustomPainter {
   final double finalDistance; // m
   final bool showScore;
   final bool showDist;
+
+  /// 캔버스 바닥에 떠 있는 다른 UI의 높이 — 아래에 붙는 요소를 그만큼 올린다.
+  final double bottomInset;
   _HudPainter({
     required this.spd,
     required this.maxSpd,
@@ -1776,6 +1794,7 @@ class _HudPainter extends CustomPainter {
     required this.finalDistance,
     required this.showScore,
     required this.showDist,
+    this.bottomInset = 0,
   });
 
   @override
@@ -1788,9 +1807,12 @@ class _HudPainter extends CustomPainter {
     final curSpd = spd[i0] + (spd[i1] - spd[i0]) * f;
     double peak = 0;
     for (final v in spd) if (v > peak) peak = v;
+    // 바닥 여백만큼 캔버스를 줄여서 넘긴다 — 아래에 붙는 요소만 올라가고
+    // 위에 붙는 요소는 제자리에 남는다.
+    final hudSize = Size(size.width, size.height - bottomInset);
     _drawSpeedometer(
       canvas,
-      size,
+      hudSize,
       curSpd,
       maxSpd,
       finalScore * progress,
@@ -1807,7 +1829,8 @@ class _HudPainter extends CustomPainter {
       old.progress != progress ||
       old.spd != spd ||
       old.showScore != showScore ||
-      old.showDist != showDist;
+      old.showDist != showDist ||
+      old.bottomInset != bottomInset;
 }
 
 /// 폴리곤 경계를 '부드럽게' 그린다 — 각 변의 중점을 잇고 꼭짓점을 제어점으로 하는
