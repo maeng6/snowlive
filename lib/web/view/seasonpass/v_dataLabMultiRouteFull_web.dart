@@ -40,9 +40,12 @@ const Color _kCtaOffBg = SDSColor.gray50;
 const double _kBadgeSize = 140;
 
 /// 캔버스 위 `이미지 저장` 알약 — 경로 보기 화면과 같은 규격.
+/// 전용 다운로드 에셋이 없어 아이콘은 구글 Material을 쓴다.
 const double _kPillTop = 16;
-const double _kPillH = 36;
+const double _kPillH = 32;
 const double _kPillPadH = 12;
+const double _kPillIcon = 16;
+const double _kPillIconGap = 2;
 const double _kPillFont = 13;
 const double _kPillLineH = 16;
 
@@ -291,13 +294,24 @@ class _DataLabMultiRouteFullViewWebState
         height: _kPillH,
         padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: SDSTextStyle.regular.copyWith(
-            fontSize: _kPillFont,
-            height: _kPillLineH / _kPillFont,
-            color: SDSColor.gray900,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.file_download_outlined,
+              size: _kPillIcon,
+              color: SDSColor.gray900,
+            ),
+            const SizedBox(width: _kPillIconGap),
+            Text(
+              label,
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: _kPillFont,
+                height: _kPillLineH / _kPillFont,
+                color: SDSColor.gray900,
+              ),
+            ),
+          ],
         ),
       ),
     ),

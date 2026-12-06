@@ -28,10 +28,10 @@ import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28인데, 화면에서
-/// 작아 보여 상단 16·높이 36으로 키웠다 — 사용자 확정).
+/// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28).
+/// 상단 16 · 높이 32로 맞췄다 — 사용자 확정.
 const double _kPillTop = 16;
-const double _kPillH = 36;
+const double _kPillH = 32;
 const double _kPillGap = 8;
 
 /// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).
@@ -61,6 +61,8 @@ const double _kPillChevronGap = 6;
 const double _kPillChevron = 16;
 
 /// 알약 앞 아이콘 — `가이드`는 라이브톡 `슬로프 현황`과 같은 에셋·크기·색이다.
+/// `이미지 저장`은 전용 에셋이 없어 구글 Material 아이콘을 쓴다
+/// (2D 루트의 이미지/영상 토글도 같은 이유로 Material 아이콘이다).
 const String _kInfoIcon = 'assets/imgs/icons/icon_header_info.png';
 const double _kPillIcon = 16;
 const double _kPillIconGap = 2;
@@ -260,20 +262,20 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showSave) ...[
-          _pill('이미지 저장', _saveImage),
+          _pill('이미지 저장', _saveImage, leading: _saveIcon()),
           const SizedBox(width: _kPillGap),
         ],
         if (dataLabRouteSpeedVisible(_tab)) ...[
           _speedPill(),
           const SizedBox(width: _kPillGap),
         ],
-        _pill('가이드', _openGuide, icon: _kInfoIcon),
+        _pill('가이드', _openGuide, leading: _infoIcon()),
       ],
     );
   }
 
-  /// [icon]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
-  Widget _pill(String label, VoidCallback onTap, {String? icon}) => Material(
+  /// [leading]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
+  Widget _pill(String label, VoidCallback onTap, {Widget? leading}) => Material(
     color: SDSColor.snowliveWhite,
     borderRadius: BorderRadius.circular(_kPillH / 2),
     child: InkWell(
@@ -286,13 +288,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (icon != null) ...[
-              Image.asset(
-                icon,
-                width: _kPillIcon,
-                height: _kPillIcon,
-                color: SDSColor.gray900,
-              ),
+            if (leading != null) ...[
+              leading,
               const SizedBox(width: _kPillIconGap),
             ],
             Text(
@@ -307,6 +304,19 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
       ),
     ),
+  );
+
+  Widget _infoIcon() => Image.asset(
+    _kInfoIcon,
+    width: _kPillIcon,
+    height: _kPillIcon,
+    color: SDSColor.gray900,
+  );
+
+  Widget _saveIcon() => const Icon(
+    Icons.file_download_outlined,
+    size: _kPillIcon,
+    color: SDSColor.gray900,
   );
 
   Widget _speedPill() => Material(
