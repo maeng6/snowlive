@@ -33,12 +33,14 @@ const double _kPillTop = 20;
 const double _kPillH = 28;
 const double _kPillGap = 8;
 
-/// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48, 안쪽 패딩 8/4에 탭 40(목업 198:88040).
+/// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).
 const double _kBarSide = 12;
 const double _kBarBottom = 12;
 const double _kBarH = 48;
-const double _kBarPadH = 8;
 const double _kTabH = 40;
+
+/// 안쪽 여백 — 상하(바 48에 탭 40이 들어가 4)와 좌우를 같은 값으로 맞춘다.
+const double _kBarPad = (_kBarH - _kTabH) / 2;
 const double _kTabGap = 1;
 
 /// 탭 줄 라운드 — 목업은 **6**이다(알약이 아니다). 안쪽 선택 칩은 4.
@@ -346,10 +348,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       color: SDSColor.snowliveWhite,
       borderRadius: BorderRadius.circular(_kBarRadius),
     ),
-    padding: const EdgeInsets.symmetric(
-      horizontal: _kBarPadH,
-      vertical: (_kBarH - _kTabH) / 2,
-    ),
+    padding: const EdgeInsets.all(_kBarPad),
     child: Row(
       children: [
         for (final t in DataLabRouteTab.values) ...[
