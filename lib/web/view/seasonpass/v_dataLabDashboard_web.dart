@@ -40,13 +40,16 @@ const double _kMobileSpeedCardH = 250;
 const double _kMobileScoreCardH = 250;
 const double _kMobileCardGap = 12;
 
-/// 모바일 상단 — 타이틀 y75(헤더 55 + 20) · 탭 y117 · 카드 y174.
+/// 모바일 상단 — 헤더 아래 타이틀 20, 그 아래 간격 18에 고정 바가 붙는다.
 const double _kMobileTitleTop = 20;
 const double _kMobileTitleGap = 18;
 const double _kMobileTabH = 43;
 const double _kMobileFilterGap = 10;
 const double _kMobileTabGap = 14;
-const double _kMobileTitleH = 24;
+
+/// 타이틀 글상자 높이 — `height: 1.0`을 걸어 글자 크기와 같게 묶는다.
+/// 아래 고정 바의 기준 y가 여기서 나오므로, 타이틀 크기를 바꾸면 같이 바꾼다.
+const double _kMobileTitleH = 20;
 
 /// 상단에 고정됐을 때 헤더와 띄울 간격. 바가 자기 안에 품는다.
 const double _kMobileBarPadTop = 12;
@@ -839,12 +842,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     alignment: Alignment.centerLeft,
     child: Text(
       '데이터랩',
-      style: SDSTextStyle.bold.copyWith(
-        // 목업 PC 32 / 타블렛 20 / 모바일 24.
-        fontSize: _mobile ? 24 : (_tablet ? 20 : 32),
-        // 모바일만 줄 높이를 100%로 — 목업 텍스트 박스가 글자 크기와 같은 24라
-        // 그래야 아래 상단 바의 기준 y(62)가 맞는다. 기본 행간이면 29로 늘어
-        // 자리(24)를 넘겨 글자가 잘린다.
+      // 웹 공통 목록 홈 타이틀 — extraBold + `webHomeTitleSize`(PC 32 / 24 / 20).
+      // 랭킹·라이브톡·라이브크루·중고거래와 같은 조합이다. 목업은 타블렛 20 /
+      // 모바일 24로 둘이 뒤집혀 있는데, 공통 가이드를 따른다(사용자 확정).
+      style: SDSTextStyle.extraBold.copyWith(
+        fontSize: webHomeTitleSize(context),
+        // 모바일만 줄 높이를 100%로 — 글상자를 글자 크기(_kMobileTitleH)와 같게
+        // 묶어야 아래 고정 바의 기준 y가 맞는다. 기본 행간이면 29로 늘어난다.
         height: _mobile ? 1.0 : null,
         color: SDSColor.snowliveWhite,
       ),
