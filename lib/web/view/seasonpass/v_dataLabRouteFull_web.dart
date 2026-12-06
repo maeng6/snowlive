@@ -28,9 +28,10 @@ import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// 캔버스 위에 뜬 알약 줄 — 캔버스 상단에서 20, 높이 28(목업 200:88053).
-const double _kPillTop = 20;
-const double _kPillH = 28;
+/// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28인데, 화면에서
+/// 작아 보여 상단 16·높이 36으로 키웠다 — 사용자 확정).
+const double _kPillTop = 16;
+const double _kPillH = 36;
 const double _kPillGap = 8;
 
 /// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).
@@ -51,8 +52,14 @@ const double _kTabRadius = 4;
 /// 14는 63.7이라 좌우 여백이 1px씩밖에 안 남아 붙어 보인다.
 const double _kTabFont = 13;
 
-/// 알약 글자. 목업 글줄 16.
-const double _kPillFont = 13;
+/// 알약 글자 — 알약을 36으로 키우면서 같이 올렸다(목업 13).
+const double _kPillFont = 14;
+const double _kPillLineH = 18;
+
+/// 알약 안쪽 좌우 여백과, 배속 알약의 글자↔화살표 간격(목업 200:88055).
+const double _kPillPadH = 12;
+const double _kPillChevronGap = 6;
+const double _kPillChevron = 16;
 
 /// 2D 루트 토글이 캔버스 바닥에서 떨어지는 거리 — 목업은 바닥에서 84라
 /// 탭 줄(12+48=60) 위로 24가 뜬다.
@@ -269,13 +276,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       borderRadius: BorderRadius.circular(_kPillH / 2),
       child: Container(
         height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
         alignment: Alignment.center,
         child: Text(
           label,
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kPillFont,
-            height: 16 / _kPillFont,
+            height: _kPillLineH / _kPillFont,
             color: SDSColor.gray900,
           ),
         ),
@@ -291,7 +298,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       borderRadius: BorderRadius.circular(_kPillH / 2),
       child: Container(
         height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -299,15 +306,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
               _speedLabel(_speed),
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _kPillFont,
-                height: 16 / _kPillFont,
+                height: _kPillLineH / _kPillFont,
                 color: SDSColor.gray900,
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: _kPillChevronGap),
             // 화살표는 검정 원 안의 흰 ∨(팝업과 같은 모양, 목업 16×16).
             Container(
-              width: 16,
-              height: 16,
+              width: _kPillChevron,
+              height: _kPillChevron,
               decoration: const BoxDecoration(
                 color: SDSColor.gray900,
                 shape: BoxShape.circle,
