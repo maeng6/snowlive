@@ -60,6 +60,11 @@ const double _kPillPadH = 12;
 const double _kPillChevronGap = 6;
 const double _kPillChevron = 16;
 
+/// 알약 앞 아이콘 — `가이드`는 라이브톡 `슬로프 현황`과 같은 에셋·크기·색이다.
+const String _kInfoIcon = 'assets/imgs/icons/icon_header_info.png';
+const double _kPillIcon = 16;
+const double _kPillIconGap = 2;
+
 /// 2D 루트 토글이 캔버스 바닥에서 떨어지는 거리 — 목업은 바닥에서 84라
 /// 탭 줄(12+48=60) 위로 24가 뜬다.
 const double _kToggleBottom = 84;
@@ -262,12 +267,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           _speedPill(),
           const SizedBox(width: _kPillGap),
         ],
-        _pill('가이드', _openGuide),
+        _pill('가이드', _openGuide, icon: _kInfoIcon),
       ],
     );
   }
 
-  Widget _pill(String label, VoidCallback onTap) => Material(
+  /// [icon]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
+  Widget _pill(String label, VoidCallback onTap, {String? icon}) => Material(
     color: SDSColor.snowliveWhite,
     borderRadius: BorderRadius.circular(_kPillH / 2),
     child: InkWell(
@@ -277,13 +283,27 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         height: _kPillH,
         padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: SDSTextStyle.regular.copyWith(
-            fontSize: _kPillFont,
-            height: _kPillLineH / _kPillFont,
-            color: SDSColor.gray900,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Image.asset(
+                icon,
+                width: _kPillIcon,
+                height: _kPillIcon,
+                color: SDSColor.gray900,
+              ),
+              const SizedBox(width: _kPillIconGap),
+            ],
+            Text(
+              label,
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: _kPillFont,
+                height: _kPillLineH / _kPillFont,
+                color: SDSColor.gray900,
+              ),
+            ),
+          ],
         ),
       ),
     ),
