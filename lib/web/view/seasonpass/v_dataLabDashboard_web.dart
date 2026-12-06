@@ -40,9 +40,11 @@ const double _kMobileSpeedCardH = 250;
 const double _kMobileScoreCardH = 250;
 const double _kMobileCardGap = 12;
 
-/// 모바일 상단 — 헤더 아래 타이틀 20, 그 아래 간격 18에 고정 바가 붙는다.
-const double _kMobileTitleTop = 20;
-const double _kMobileTitleGap = 18;
+/// 웹 공통 목록 홈 모바일 상단 여백(`webHomePagePadding`)과 같은 16.
+const double _kMobileTitleTop = 16;
+
+/// 타이틀 ↔ 탭/필터 줄 — 웹 공통 `webTitleToFilterGap` 모바일 20.
+const double _kMobileTitleGap = 20;
 const double _kMobileTabH = 43;
 const double _kMobileFilterGap = 10;
 const double _kMobileTabGap = 14;
@@ -348,8 +350,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   bool get _mobile => context.screenType == WebScreenType.mobile;
 
   /// 페이지 좌우 여백 — PC 40 / 타블렛 24(목업).
-  double get _pagePad =>
-      _mobile ? 16 : (_tablet ? 24 : DataLabStyle.pagePadding);
+  /// 좌우 여백 — 웹 공통 목록 홈 값(PC 40 / 타블렛 20 / 모바일 16).
+  double get _pagePad => webHomePagePadding(context).left;
 
   double _blockSideGap(double avail) {
     final blockW = (avail - DataLabStyle.pagePadding * 2).clamp(
@@ -392,7 +394,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Widget _wideBody() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const SizedBox(height: 58),
+      // 웹 공통 목록 홈 상단 여백(PC 58 / 타블렛 20).
+      SizedBox(height: webHomePagePadding(context).top),
       _header(),
       const SizedBox(height: 49),
       _statRow1(),
@@ -413,8 +416,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Widget _mobileBody() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      // 목업: 타이틀 y75(헤더 55 + 20) → 탭 y117 → 카드 y174.
-      // 타이틀 높이를 목업값으로 못 박아야 상단 바의 natural y가 정확해진다.
+      // 타이틀 글상자 높이를 못 박아야 상단 고정 바의 natural y가 정확해진다.
       const SizedBox(height: _kMobileTitleTop),
       SizedBox(height: _kMobileTitleH, child: _header()),
       // 바가 자기 위쪽 여백(_kMobileBarPadTop)을 품고 있어 그만큼 뺀다 —
