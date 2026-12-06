@@ -67,9 +67,14 @@ const String _kInfoIcon = 'assets/imgs/icons/icon_header_info.png';
 const double _kPillIcon = 16;
 const double _kPillIconGap = 2;
 
-/// 2D 루트 토글이 캔버스 바닥에서 떨어지는 거리 — 목업은 바닥에서 84라
-/// 탭 줄(12+48=60) 위로 24가 뜬다.
-const double _kToggleBottom = 84;
+/// 2D 루트 토글 — 오른쪽 셸 오픈채팅 버튼과 **상하 중앙을 맞춘다**(사용자 확정).
+/// 오픈채팅은 하단 고정 UI(탭 줄 12+48=60) 위 16에 서므로 중심이 76 + 53/2.
+/// 토글 높이는 공유 캔버스(`DataLabRouteCanvas`)의 48이다.
+const double _kOpenChatSize = 53;
+const double _kOpenChatGap = 16;
+const double _kToggleH = 48;
+const double _kToggleBottom =
+    _kBarBottom + _kBarH + _kOpenChatGap + _kOpenChatSize / 2 - _kToggleH / 2;
 
 /// 비활성 탭 글자색(팝업과 같은 값).
 const Color _kTabOffText = Color(0xFF949494);
