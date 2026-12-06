@@ -21,7 +21,7 @@ enum DataLabRouteTab { route3d, tracking, map, route2d, chart }
 
 const Map<DataLabRouteTab, String> kDataLabRouteTabLabels = {
   DataLabRouteTab.route3d: '3D 루트',
-  DataLabRouteTab.tracking: '루트 트래킹',
+  DataLabRouteTab.tracking: '루트추적',
   DataLabRouteTab.map: '맵 스타일',
   DataLabRouteTab.route2d: '2D 루트',
   DataLabRouteTab.chart: '그래프',

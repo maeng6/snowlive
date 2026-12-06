@@ -48,8 +48,7 @@ const double _kTabGap = 1;
 const double _kBarRadius = 6;
 const double _kTabRadius = 4;
 
-/// 탭 글자 — 13이면 제일 긴 `루트 트래킹`(59.2)이 한 칸(약 66)에 들어간다.
-/// 14는 63.7이라 좌우 여백이 1px씩밖에 안 남아 붙어 보인다.
+/// 탭 글자 — 한 칸은 68이고 제일 긴 `맵 스타일`이 13에서 47.9다(좌우 10씩 남는다).
 const double _kTabFont = 13;
 
 /// 알약 글자 — 알약을 36으로 키우면서 같이 올렸다(목업 13).
