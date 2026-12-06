@@ -2156,6 +2156,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 여러 경로 한 번에 보기 — 지금 화면의 **필터가 걸린 목록**을 그대로 넘긴다.
   Future<void> _openMultiRoute() async {
+    // 모바일은 화면으로 넘어간다(목업 201:91044). 목록을 통째로 넘기면
+    // 새로고침에서 빈 화면이 되므로 **필터 조건만** 주소에 싣는다.
+    if (_mobile) {
+      String d(DateTime? v) =>
+          v == null ? '' : v.toIso8601String().substring(0, 10);
+      await Get.toNamed(
+        '${WebRoutes.rideMulti}?from=${d(_sumStart)}&to=${d(_sumEnd)}'
+        '&resort=${_resortFilter ?? ''}&slope=${_slopeFilter ?? ''}',
+      );
+      return;
+    }
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;

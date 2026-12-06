@@ -4,6 +4,7 @@ import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'dart:math' as math;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_rideSelectList_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
 import 'package:flutter/material.dart';
@@ -101,22 +102,10 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
 
   // ───────────────────────── 목록 ─────────────────────────
 
-  /// 궤적이 없거나 못 보는 기록은 **목록에서 뺀다**(체크할 수 없으니 자리만 차지한다).
-  List<Map<String, dynamic>> get _rows => widget.tracks
-      .where((r) => r['has_track'] == true && r['viewable'] == true)
-      .toList();
+  List<MapEntry<String, List<Map<String, dynamic>>>> get _byDate =>
+      dataLabRidesByDate(dataLabSelectableRides(widget.tracks));
 
-  /// 날짜(yyyy-MM-dd)별 묶음, 최신 날짜부터.
-  List<MapEntry<String, List<Map<String, dynamic>>>> get _byDate {
-    final map = <String, List<Map<String, dynamic>>>{};
-    for (final t in _rows) {
-      map.putIfAbsent(_datePart(_when(t)), () => []).add(t);
-    }
-    final keys = map.keys.toList()..sort((a, b) => b.compareTo(a));
-    return [for (final k in keys) MapEntry(k, map[k]!)];
-  }
-
-  int _idOf(Map<String, dynamic> t) => (t['riding_track_id'] as num).toInt();
+  int _idOf(Map<String, dynamic> t) => dataLabRideId(t);
 
   // ───────────────────────── 선택 ─────────────────────────
 
@@ -352,115 +341,26 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     ),
   );
 
-  Widget _group(MapEntry<String, List<Map<String, dynamic>>> g) {
-    final rows = g.value;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          dataLabDotDate(g.key),
-          style: SDSTextStyle.bold.copyWith(
-            fontSize: _kDateFont,
-            color: SDSColor.snowliveBlack,
-          ),
-        ),
-        const SizedBox(height: 16),
-        _header(rows),
-        for (var i = 0; i < rows.length; i++)
-          _row(rows[i], last: i == rows.length - 1),
-      ],
-    );
-  }
-
-  Widget _header(List<Map<String, dynamic>> group) {
-    final ids = group.map(_idOf);
-    final allOn = ids.isNotEmpty && ids.every(_selected.contains);
-    return InkWell(
-      onTap: () => _toggleGroup(group),
-      splashFactory: NoSplash.splashFactory,
-      child: Container(
-        height: _kHeaderH,
-        color: SDSColor.gray50,
-        child: _cells(
-          check: _check(allOn, () => _toggleGroup(group)),
-          time: _headText('시간'),
-          slope: _headText('슬로프'),
-          dur: _headText('소요시간'),
-        ),
-      ),
-    );
-  }
-
-  Widget _row(Map<String, dynamic> t, {required bool last}) {
-    final id = _idOf(t);
-    final on = _selected.contains(id);
-    return InkWell(
-      onTap: () => _toggleSelect(id),
-      splashFactory: NoSplash.splashFactory,
-      child: Container(
-        height: _kRowH,
-        decoration: BoxDecoration(
-          border: last
-              ? null
-              : const Border(bottom: BorderSide(color: SDSColor.gray100)),
-        ),
-        child: _cells(
-          check: _check(on, () => _toggleSelect(id)),
-          time: _bodyText(_hm(_when(t))),
-          slope: _bodyText('${t['slope'] ?? '-'}'),
-          dur: _bodyText(_fmtDur((t['duration_s'] as num?)?.toDouble() ?? 0)),
-        ),
-      ),
-    );
-  }
-
-  /// 헤더·행 공통 열 배치 — 12 / 체크 20 / 18 / 60 / 20 / 148 / 18 / 72 / 20.
-  Widget _cells({
-    required Widget check,
-    required Widget time,
-    required Widget slope,
-    required Widget dur,
-  }) => Row(
-    children: [
-      const SizedBox(width: _kInsetL),
-      check,
-      const SizedBox(width: _kGapCheckTime),
-      SizedBox(width: _kColTimeW, child: time),
-      const SizedBox(width: _kGapTimeSlope),
-      // 슬로프는 남는 폭을 먹는다 — 목록 폭이 PC 388 / 타블렛은 창 크기에 따라
-      // 달라서, 고정폭이면 '소요시간'이 오른쪽 끝에 안 붙는다.
-      Expanded(child: slope),
-      const SizedBox(width: _kGapSlopeDur),
-      SizedBox(width: _kColDurW, child: dur),
-      const SizedBox(width: _kInsetR),
-    ],
-  );
-
-  Widget _headText(String s) => Text(
-    s,
-    style: SDSTextStyle.bold.copyWith(
-      fontSize: _kListFont,
-      color: SDSColor.snowliveBlack.withOpacity(0.6),
-    ),
-  );
-
-  Widget _bodyText(String s) => Text(
-    s,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-    style: SDSTextStyle.regular.copyWith(
-      fontSize: _kListFont,
-      color: SDSColor.snowliveBlack,
-    ),
-  );
-
-  /// 체크 — 온보딩 약관과 같은 에셋(파란 원/회색 원 + 흰 체크).
-  /// 행 전체가 같은 동작이라 여기서는 탭을 가로채기만 한다(동작은 동일).
-  Widget _check(bool on, VoidCallback onTap) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: onTap,
-    child: DataLabCheck(checked: on, size: _kCheckSize, onDark: false),
-  );
+  Widget _group(MapEntry<String, List<Map<String, dynamic>>> g) =>
+      DataLabRideSelectGroup(
+        group: g,
+        selected: _selected,
+        onToggle: _toggleSelect,
+        onToggleGroup: _toggleGroup,
+        // 열 치수는 기본값(PC 값)을 그대로 쓴다.
+        insetL: _kInsetL,
+        insetR: _kInsetR,
+        checkSize: _kCheckSize,
+        gapCheckTime: _kGapCheckTime,
+        colTimeW: _kColTimeW,
+        gapTimeSlope: _kGapTimeSlope,
+        gapSlopeDur: _kGapSlopeDur,
+        colDurW: _kColDurW,
+        headerH: _kHeaderH,
+        rowH: _kRowH,
+        listFont: _kListFont,
+        dateFont: _kDateFont,
+      );
 
   Widget _closeButton() => Material(
     color: SDSColor.snowliveWhite,
@@ -475,27 +375,4 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
       ),
     ),
   );
-
-  // ───────────────────────── 포맷 ─────────────────────────
-
-  String _when(Map<String, dynamic> t) =>
-      (t['pass_time'] ?? t['created_at'] ?? '').toString();
-
-  String _datePart(String when) {
-    final s = when.replaceAll('T', ' ');
-    return s.length >= 10 ? s.substring(0, 10) : s;
-  }
-
-  String _hm(String when) {
-    final s = when.replaceAll('T', ' ');
-    return s.length >= 16 ? s.substring(11, 16) : '-';
-  }
-
-  String _fmtDur(double sec) {
-    final s = sec.round();
-    final h = s ~/ 3600, m = (s % 3600) ~/ 60, ss = s % 60;
-    if (h > 0) return '$h시간 $m분';
-    if (m > 0) return '$m분 $ss초';
-    return '$ss초';
-  }
 }

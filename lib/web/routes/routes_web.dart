@@ -50,6 +50,7 @@ import 'package:com.snowlive/web/view/ranking/v_snowballmarket_brand_web.dart';
 import 'package:com.snowlive/web/view/ranking/v_snowballmarket_buyRecord_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_seasonPassHome_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_seasonPassResult_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/v_dataLabMultiRouteFull_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabRouteFull_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideDetail_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideListWeb.dart';
@@ -165,6 +166,9 @@ class WebRoutes {
   // 데이터랩 라이딩 궤적 전체화면(모바일). '/ride-route?id=123&slope=핑크'.
   // PC·타블렛은 같은 내용을 팝업으로 띄운다.
   static const rideRoute = '/ride-route';
+  // 데이터랩 여러 경로 한 번에 보기 전체화면(모바일).
+  // 대시보드가 보고 있던 **필터 조건만** 싣는다: '/ride-multi?from=…&to=…&resort=…&slope=…'.
+  static const rideMulti = '/ride-multi';
   // 친구 실시간 위치 지도(유료).
   static const liveMap = '/live-map';
 
@@ -299,6 +303,7 @@ class WebRoutes {
     GetPage(name: rideList, page: () => const RideListViewWeb()),
     GetPage(name: rideDetail, page: () => const RideDetailViewWeb()),
     GetPage(name: rideRoute, page: () => const DataLabRouteFullViewWeb()),
+    GetPage(name: rideMulti, page: () => const DataLabMultiRouteFullViewWeb()),
     GetPage(
       name: liveMap,
       page: () => const LiveMapViewWeb(),
