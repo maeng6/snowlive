@@ -68,9 +68,12 @@ const double _kPillIcon = 16;
 const double _kPillIconGap = 2;
 
 /// 2D 루트 토글 — 오른쪽 셸 오픈채팅 버튼과 **상하 중앙을 맞춘다**(사용자 확정).
-/// 오픈채팅은 하단 고정 UI(탭 줄 12+48=60) 위 16에 서므로 중심이 76 + 53/2.
+/// 오픈채팅은 하단 고정 UI(탭 줄 12+48=60) 위 16에 서므로 중심이 76 + 55/2.
 /// 토글 높이는 공유 캔버스(`DataLabRouteCanvas`)의 48이다.
-const double _kOpenChatSize = 53;
+///
+/// 오픈채팅 위젯이 선언한 높이는 53인데 그림자가 위아래 1씩 번져 **화면에서는 55**다
+/// (화면 실측). 53으로 잡으면 중심이 1.5 어긋난다.
+const double _kOpenChatSize = 55;
 const double _kOpenChatGap = 16;
 const double _kToggleH = 48;
 const double _kToggleBottom =
