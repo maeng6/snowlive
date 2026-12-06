@@ -41,6 +41,10 @@ const double _kBarPadH = 8;
 const double _kTabH = 40;
 const double _kTabGap = 1;
 
+/// 탭 줄 라운드 — 목업은 **6**이다(알약이 아니다). 안쪽 선택 칩은 4.
+const double _kBarRadius = 6;
+const double _kTabRadius = 4;
+
 /// 탭 글자 — 13이면 제일 긴 `루트 트래킹`(59.2)이 한 칸(약 66)에 들어간다.
 /// 14는 63.7이라 좌우 여백이 1px씩밖에 안 남아 붙어 보인다.
 const double _kTabFont = 13;
@@ -340,7 +344,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     height: _kBarH,
     decoration: BoxDecoration(
       color: SDSColor.snowliveWhite,
-      borderRadius: BorderRadius.circular(_kBarH / 2),
+      borderRadius: BorderRadius.circular(_kBarRadius),
     ),
     padding: const EdgeInsets.symmetric(
       horizontal: _kBarPadH,
@@ -361,13 +365,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     final on = t == _tab;
     return InkWell(
       onTap: () => setState(() => _tab = t),
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(_kTabRadius),
       child: Container(
         height: _kTabH,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: on ? SDSColor.gray900 : Colors.transparent,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(_kTabRadius),
         ),
         child: Text(
           kDataLabRouteTabLabels[t]!,
