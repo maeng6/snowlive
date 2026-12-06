@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'slope_geometry.dart';
 
 /// 커밋(라이딩 인정) 이벤트 — commit-ride API 입력을 모두 담는다.
@@ -159,7 +160,7 @@ class PolygonSessionMachine {
       final double pr = ins ? s.progress(p) : -1.0;
       inside[s.slopeId] = ins;
       progress[s.slopeId] = pr;
-      if (ins) insNames.add('${s.name}:${pr.toStringAsFixed(2)}');
+      if (kDebugMode && ins) insNames.add('${s.name}:${pr.toStringAsFixed(2)}');
 
       final c = _active[s.slopeId];
       if (c == null) {
@@ -271,9 +272,12 @@ class PolygonSessionMachine {
     }
     // 직전 고도 갱신(기기 단일 스트림) — 다음 점의 진입 고도판별용.
     if (alt != null) _prevAlt = alt;
-    // [임시/디버그] 포인트별 상세 로그: 좌표 + 이 점에서 안에 든 슬로프(진행률) + 활성세션 상태
-    _log('· (${p.lat.toStringAsFixed(6)},${p.lng.toStringAsFixed(6)}) '
-        'in=[${insNames.join(', ')}] act=[$activeSummary]');
+    // [임시/디버그] 포인트별 상세 로그: 좌표 + 이 점에서 안에 든 슬로프(진행률) + 활성세션 상태.
+    // 🔋 매 GPS fix(≈1Hz)마다 문자열 조합+print가 돌던 걸 디버그 빌드에서만 하도록 가둔다.
+    if (kDebugMode) {
+      _log('· (${p.lat.toStringAsFixed(6)},${p.lng.toStringAsFixed(6)}) '
+          'in=[${insNames.join(', ')}] act=[$activeSummary]');
+    }
     // 그룹이 모두 종료되면 확정 판정
     if (_active.isEmpty && _cluster.isNotEmpty && _cluster.every((c) => !c.active)) {
       _finalizeGroup();

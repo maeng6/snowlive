@@ -28,7 +28,10 @@ class GyroTurnDetector {
   static const double _sumDeg = 25.0;     // 한 턴 최소 누적 방향변화(deg) — 노이즈/드리프트 배제
   static const double _gravityLpAlpha = 0.1;  // 중력 추정 저역통과 계수
   static const double _yawLpAlpha = 0.3;      // yawRate 저역통과(채터 제거)
-  static const Duration _samplePeriod = Duration(milliseconds: 20); // 50Hz
+  // 자이로는 고속 숏턴 분해에 50Hz 필요. 가속도계는 중력벡터(저역통과) 추정용이라 느려도
+  // 충분 → 10Hz로 낮춰 배터리 절감(콜백 1/5). 센서 구독 자체는 '활강 중에만' 연다.
+  static const Duration _gyroPeriod = Duration(milliseconds: 20);  // 50Hz
+  static const Duration _accPeriod = Duration(milliseconds: 100);  // 10Hz
   // 턴 반경 분류(서버 GPS 기준 동일): 숏<5, 미디엄 5~10, 롱≥10 (m)
   static const double _shortMaxM = 5.0;
   static const double _longMinM = 10.0;
@@ -36,7 +39,8 @@ class GyroTurnDetector {
   // ── 상태 ──
   StreamSubscription? _accSub;
   StreamSubscription? _gyroSub;
-  bool _running = false;
+  bool _running = false;     // 라이브 세션 활성(라이브온~오프)
+  bool _sensorsOn = false;   // 센서 스트림이 실제로 열려있는지(=활강 중일 때만)
 
   // 중력 단위벡터 추정(가속도 저역통과)
   double _gx = 0, _gy = 0, _gz = 9.8;
@@ -62,30 +66,50 @@ class GyroTurnDetector {
   bool get isRunning => _running;
 
   /// GPS 측에서 매 위치 업데이트마다 호출 — 활강 여부 + 현재 속도(km/h) 전달.
-  /// skiing=false면 그 구간 턴은 집계하지 않는다(리프트/정지/폴링 배제).
+  /// 🔋 활강 중일 때만 센서 스트림을 연다(리프트·정지·대기 땐 accel·gyro 모두 off).
+  /// 라이브 내내 50Hz×2를 돌리던 배터리 드레인을 '실제 활강 구간'으로 한정한다.
   void setRideState({required bool skiing, double speedKmh = 0}) {
     _skiing = skiing;
     _curSpeedMps = (speedKmh.isFinite && speedKmh > 0) ? speedKmh / 3.6 : 0;
-    if (!skiing) _flushRun(); // 활강 종료 시 진행 중 런 마감
+    if (skiing) {
+      _enableSensors();   // 활강 시작 → 센서 켬(이미 켜져 있으면 무시)
+    } else {
+      _flushRun();        // 활강 종료 시 진행 중 런 마감
+      _disableSensors();  // 센서 끔 → 리프트/대기 동안 모션센서 완전 정지
+    }
   }
 
   void start() {
     if (_running) return;
     _running = true;
     _resetRun();
-    _gravInit = false;
-    _lastGyroAt = null;
-    _accSub = accelerometerEventStream(samplingPeriod: _samplePeriod).listen(_onAcc);
-    _gyroSub = gyroscopeEventStream(samplingPeriod: _samplePeriod).listen(_onGyro);
+    // 센서는 여기서 바로 열지 않는다 — 첫 활강(setRideState skiing=true) 때 _enableSensors.
   }
 
   Future<void> stop() async {
     _running = false;
+    await _disableSensors();
+    _flushRun();   // 진행 중이던 마지막 런 마무리
+  }
+
+  /// 센서 스트림 구독(활강 진입 시). 가속도계 10Hz·자이로 50Hz로 분리해 연다.
+  void _enableSensors() {
+    if (!_running || _sensorsOn) return;
+    _sensorsOn = true;
+    _gravInit = false;     // 재진입마다 중력벡터 재추정
+    _lastGyroAt = null;
+    _accSub = accelerometerEventStream(samplingPeriod: _accPeriod).listen(_onAcc);
+    _gyroSub = gyroscopeEventStream(samplingPeriod: _gyroPeriod).listen(_onGyro);
+  }
+
+  /// 센서 스트림 해제(활강 종료/라이브오프 시).
+  Future<void> _disableSensors() async {
+    if (!_sensorsOn && _accSub == null && _gyroSub == null) return;
+    _sensorsOn = false;
     await _accSub?.cancel();
     await _gyroSub?.cancel();
     _accSub = null;
     _gyroSub = null;
-    _flushRun();   // 진행 중이던 마지막 런 마무리
   }
 
   /// 세션/전체 이벤트 비우기(새 라이딩 시작 시).

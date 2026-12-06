@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/service/live_publish_service.dart';
 import 'package:com.snowlive/core/api/ApiResponse.dart';
@@ -51,6 +52,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:com.snowlive/main.dart' show backgroundGeolocationHeadlessTask;
 
 final ref = FirebaseFirestore.instance;
+
+/// 🔋 디버그 전용 로그. 릴리스 빌드에선 완전히 no-op이라 매 GPS fix(≈1Hz)마다 돌던
+/// print 문자열 조합·logcat I/O가 사라진다(라이브 중 배터리/CPU 절감). 기존 print를 일괄 치환.
+void _dlog(Object? m) { if (kDebugMode) print(m); }
 
 class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   var _resortHomeModel = ResortHomeModel().obs;
@@ -262,7 +267,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     // user_id가 없으면 초기화 중단 (로그인 전 상태)
     if (userId == null) {
-      print('⚠️ user_id가 null - 초기화 스킵');
+      _dlog('⚠️ user_id가 null - 초기화 스킵');
       isLoading_weather(false);
       return;
     }
@@ -303,10 +308,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> _safeCall(String name, Future<void> Function() fn) async {
     try {
       await fn();
-      print('✅ [onInit] $name 완료');
+      _dlog('✅ [onInit] $name 완료');
     } catch (e, stackTrace) {
-      print('❌ [onInit] $name 실패: $e');
-      print('📍 스택트레이스: $stackTrace');
+      _dlog('❌ [onInit] $name 실패: $e');
+      _dlog('📍 스택트레이스: $stackTrace');
     }
   }
 
@@ -316,7 +321,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 앱 상태 추적 (위치 스트림 충돌 방지)
     if (state == AppLifecycleState.resumed) {
       _isAppInForeground = true;
-      print('📱 앱 상태: 포그라운드');
+      _dlog('📱 앱 상태: 포그라운드');
 
       // 🔥 백그라운드에서 지연된 Live Activity 시작
       _startPendingLiveActivity();
@@ -335,7 +340,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       } catch (_) {}
     } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       _isAppInForeground = false;
-      print('📱 앱 상태: 백그라운드');
+      _dlog('📱 앱 상태: 백그라운드');
     }
 
     if (state == AppLifecycleState.resumed && _isWaitingForBatteryOptimization) {
@@ -371,12 +376,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       //    UI 루프 밖에서 시작됨) 포그라운드 루프를 조용히 이어받는다.
       //    (iOS 전용: Android의 bg 헤드리스 기록기는 AutoLiveOnService가 owner='bg'로 인계)
       if (Platform.isIOS && !isPositionStreamActive && !_isLiveOffInProgress) {
-        print('🔄 [resume 재조정] 서버 live & 스트림 비활성 → UI 라이브 루프 인계');
+        _dlog('🔄 [resume 재조정] 서버 live & 스트림 비활성 → UI 라이브 루프 인계');
         await startLiveLocationService(user_id: userId, isRestart: true);
         await _userViewModel.updateUserModel_api(userId);
       }
     } catch (e) {
-      print('❌ [resume 재조정] 오류: $e');
+      _dlog('❌ [resume 재조정] 오류: $e');
     } finally {
       _reconcilingLive = false;
     }
@@ -393,7 +398,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     }
 
     try {
-      print('📱 [LA] iOS 지연된 Live Activity 시작');
+      _dlog('📱 [LA] iOS 지연된 Live Activity 시작');
       final data = _pendingLiveActivityData!;
       _pendingLiveActivityData = null;
 
@@ -408,9 +413,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         goldSnowballCount: _goldSnowballCountForLA(),
       );
       await AutoRideOwnership.setLiveActivityId(_liveActivityId);
-      print('📱 [LA] 지연된 Live Activity 시작 완료: $_liveActivityId');
+      _dlog('📱 [LA] 지연된 Live Activity 시작 완료: $_liveActivityId');
     } catch (e) {
-      print('❌ [LA] 지연된 Live Activity 시작 실패: $e');
+      _dlog('❌ [LA] 지연된 Live Activity 시작 실패: $e');
       _pendingLiveActivityData = null;
     }
   }
@@ -441,7 +446,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       // 🛡️ 이미 복구가 돌고 있으면 또 시작하지 않는다(중복 복구 레이스 방지).
       if (_isRestoringLiveOn) {
-        print('⏭️ [복구 체크] 복구 진행 중 → 건너뜀');
+        _dlog('⏭️ [복구 체크] 복구 진행 중 → 건너뜀');
         return;
       }
 
@@ -451,7 +456,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 앱 상태: 위치 스트림이 활성화되어 있는지
       final isAppTracking = isPositionStreamActive || _liveActivityId != null;
 
-      print('🔍 [복구 체크] 서버 liveOn: $isServerLiveOn, 앱 추적 중: $isAppTracking');
+      _dlog('🔍 [복구 체크] 서버 liveOn: $isServerLiveOn, 앱 추적 중: $isAppTracking');
 
       // 서버는 liveOn인데 앱은 추적 안 하는 경우 → 비정상 종료됨.
       // 확인 다이얼로그/라이딩 요약카드 없이 '조용히' 라이브온만 재시작한다.
@@ -459,11 +464,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       //  못 닫고 무한회전하던 문제 제거. restoreLiveOn은 liveOff showSummary:false라
       //  카드가 안 뜨고, 로딩 스피너만 깔끔히 열고 닫는다.)
       if (isServerLiveOn && !isAppTracking) {
-        print('⚠️ [복구 체크] 비정상 종료 감지! 라이브온 자동 재시작(조용히)');
+        _dlog('⚠️ [복구 체크] 비정상 종료 감지! 라이브온 자동 재시작(조용히)');
         await restoreLiveOn(userId);
       }
     } catch (e) {
-      print('❌ [복구 체크] 오류: $e');
+      _dlog('❌ [복구 체크] 오류: $e');
     }
   }
 
@@ -481,12 +486,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (snapshot.exists) {
         final data = snapshot.data();
         _isLoggingOn = data?['logging_on'] ?? false;
-        print('🔍 로깅 활성화 상태: $_isLoggingOn');
+        _dlog('🔍 로깅 활성화 상태: $_isLoggingOn');
       } else {
         _isLoggingOn = false;
       }
     }, onError: (e) {
-      print('❌ 에러 로그 스트림 구독 오류: $e');
+      _dlog('❌ 에러 로그 스트림 구독 오류: $e');
       _isLoggingOn = false;
     });
   }
@@ -561,7 +566,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     //    적재도, 기기 로그 업로드(RideDebugLog)도 하지 않아 어드민 로그를 깨끗하게 유지한다.
     if ((requestType.contains('error') || requestType.contains('fail')) &&
         _isNoiseError(error)) {
-      print('🔇 노이즈 로그 생략(권한/일시 네트워크·GPS): $requestType / $error');
+      _dlog('🔇 노이즈 로그 생략(권한/일시 네트워크·GPS): $requestType / $error');
       return;
     }
 
@@ -588,7 +593,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     };
 
     _logBuffer.add(logEntry);
-    print('📝 로그 버퍼에 추가: $requestType (버퍼 크기: ${_logBuffer.length})');
+    _dlog('📝 로그 버퍼에 추가: $requestType (버퍼 크기: ${_logBuffer.length})');
 
     // 🛡️ GPS 조작/에러성 로그가 발생하면 기기 라이딩 로그도 서버로 올린다
     //    (로그 수집 대상 등록 여부와 무관 — 문제 세션을 바로 확보). 스로틀은 레코더가 처리.
@@ -640,9 +645,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     try {
       await _rankingAPI.createErrorLog(logEntry);
-      print('💓 Heartbeat: $locationType (속도: ${speed?.toStringAsFixed(1)}m/s, 고도: ${altitude?.toStringAsFixed(0)}m, 거리: ${distance?.toStringAsFixed(1)}m)');
+      _dlog('💓 Heartbeat: $locationType (속도: ${speed?.toStringAsFixed(1)}m/s, 고도: ${altitude?.toStringAsFixed(0)}m, 거리: ${distance?.toStringAsFixed(1)}m)');
     } catch (e) {
-      print('❌ Heartbeat 로그 전송 실패: $e');
+      _dlog('❌ Heartbeat 로그 전송 실패: $e');
     }
   }
 
@@ -653,7 +658,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       const Duration(seconds: _logFlushIntervalSeconds),
       (_) => _flushLogBuffer(),
     );
-    print('📤 로그 플러시 타이머 시작 (${_logFlushIntervalSeconds}초 주기)');
+    _dlog('📤 로그 플러시 타이머 시작 (${_logFlushIntervalSeconds}초 주기)');
   }
 
   /// 로그 버퍼 일괄 전송 타이머 정지
@@ -679,10 +684,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }).timeout(_apiTimeout);
       if (resp.success && resp.data is Map) {
         _polygonRiding?.hotswapFromCheckWb(Map<String, dynamic>.from(resp.data));
-        print('🟦 [HotSwap] 폴리곤 v$serverVersion 반영 완료');
+        _dlog('🟦 [HotSwap] 폴리곤 v$serverVersion 반영 완료');
       }
     } catch (e) {
-      print('🟦 [HotSwap] 실패: $e');
+      _dlog('🟦 [HotSwap] 실패: $e');
     } finally {
       _hotswapInFlight = false;
     }
@@ -699,7 +704,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     try {
       final response = await _rankingAPI.createErrorLogBulk(logsToSend);
       if (response.success) {
-        print('📤 로그 일괄 전송 완료: ${logsToSend.length}건');
+        _dlog('📤 로그 일괄 전송 완료: ${logsToSend.length}건');
         // 🟦 폴리곤 버전 상승 감지 → 라이브 세션 유지한 채 슬로프 핫스왑
         // (어드민 폴리곤 수정이 하루종일 라이브온 기기에도 다음 활주부터 반영)
         try {
@@ -713,11 +718,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           }
         } catch (_) {}
       } else {
-        print('❌ 로그 일괄 전송 실패, 버퍼에 다시 추가');
+        _dlog('❌ 로그 일괄 전송 실패, 버퍼에 다시 추가');
         _logBuffer.insertAll(0, logsToSend); // 실패 시 다시 버퍼에 추가
       }
     } catch (e) {
-      print('❌ 로그 일괄 전송 오류: $e');
+      _dlog('❌ 로그 일괄 전송 오류: $e');
       _logBuffer.insertAll(0, logsToSend); // 오류 시 다시 버퍼에 추가
     }
   }
@@ -776,7 +781,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _lastHeartbeatAltitude = currentAltitude;
       }
     });
-    print('💓 Heartbeat 타이머 시작 (60초 주기)');
+    _dlog('💓 Heartbeat 타이머 시작 (60초 주기)');
   }
 
   /// 🎿 리프트/슬로프 판별 (고도 변화 + 속도 조합)
@@ -826,7 +831,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   void _stopHeartbeatTimer() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
-    print('💔 Heartbeat 타이머 정지');
+    _dlog('💔 Heartbeat 타이머 정지');
   }
 
   /// 라이브온 성공 시 친구들에게 알림 등록
@@ -838,7 +843,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           .toList();
 
       if (friendUserIds.isEmpty) {
-        print('📢 알림 대상 친구 없음');
+        _dlog('📢 알림 대상 친구 없음');
         return;
       }
 
@@ -849,7 +854,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         friendUserIds: friendUserIds,
       );
     } catch (e) {
-      print('❌ 친구 라이브온 알림 등록 실패: $e');
+      _dlog('❌ 친구 라이브온 알림 등록 실패: $e');
     }
   }
 
@@ -859,7 +864,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final liveOnAlarmViewModel = Get.find<LiveOnAlarmViewModel>();
       await liveOnAlarmViewModel.removeLiveOnNotification();
     } catch (e) {
-      print('❌ 친구 라이브온 알림 제거 실패: $e');
+      _dlog('❌ 친구 라이브온 알림 제거 실패: $e');
     }
   }
 
@@ -867,7 +872,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   int _getLiveFriendCount() {
     final liveOnAlarmViewModel = Get.find<LiveOnAlarmViewModel>();
     final count = liveOnAlarmViewModel.liveOnFriendIds.length;
-    print('👥 [LA] 라이브 친구 수 조회: $count명 (ids: ${liveOnAlarmViewModel.liveOnFriendIds})');
+    _dlog('👥 [LA] 라이브 친구 수 조회: $count명 (ids: ${liveOnAlarmViewModel.liveOnFriendIds})');
     return count;
   }
 
@@ -879,14 +884,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 변경 감지 워커 (Firestore 스트림에서 liveOnFriendIds 변경 시 호출)
     _liveFriendsWorker = ever(liveOnAlarmViewModel.liveOnFriendIds, (_) {
       if (_liveActivityId != null) {
-        print('🔄 [LA] 친구 수 변경 감지: ${liveOnAlarmViewModel.liveOnFriendIds.length}명');
+        _dlog('🔄 [LA] 친구 수 변경 감지: ${liveOnAlarmViewModel.liveOnFriendIds.length}명');
         _updateLiveActivity();
       }
     });
 
     // 현재 값이 있으면 즉시 업데이트
     if (liveOnAlarmViewModel.liveOnFriendIds.isNotEmpty && _liveActivityId != null) {
-      print('🔄 [LA] 초기 친구 수 반영: ${liveOnAlarmViewModel.liveOnFriendIds.length}명');
+      _dlog('🔄 [LA] 초기 친구 수 반영: ${liveOnAlarmViewModel.liveOnFriendIds.length}명');
       _updateLiveActivity();
     }
   }
@@ -940,7 +945,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> _endLiveActivity(String reason) async {
     try {
       // 종료 호출 위치/사유를 남긴다
-      print('🛑 [LA] end requested ($reason), id=$_liveActivityId');
+      _dlog('🛑 [LA] end requested ($reason), id=$_liveActivityId');
 
       // iOS: activityId가 있어야 종료 가능
       // Android: activityId 없어도 서비스 종료 시도 (항상 종료)
@@ -956,9 +961,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       _liveActivityId = null;
       _liveOnStartedAt = null;
       await AutoRideOwnership.setLiveActivityId(null); // bg 공유 id 비움
-      print('✅ [LA] end completed ($reason)');
+      _dlog('✅ [LA] end completed ($reason)');
     } catch (e) {
-      print('❌ [LA] end error ($reason): $e');
+      _dlog('❌ [LA] end error ($reason): $e');
     }
   }
 
@@ -999,7 +1004,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       bool foregroundSuccess = await startForegroundLocationService(user_id: user_id);
 
       if (foregroundSuccess) {
-        print('포그라운드 서비스 실행 성공, 백그라운드 서비스 시작');
+        _dlog('포그라운드 서비스 실행 성공, 백그라운드 서비스 시작');
 
         // 🟣 기록 소유권을 UI로 선점(핸드오프 상태머신). bg 헤드리스 기록기가
         //    돌고 있었다면 정지하고(이중기록 방지), 이후 지오펜스가 깨워도 owner=='ui'면 포기한다.
@@ -1028,7 +1033,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           }
         } catch (_) {}
       } else {
-        print('포그라운드 서비스 실패로 백그라운드 실행 중단');
+        _dlog('포그라운드 서비스 실패로 백그라운드 실행 중단');
         // 🔥 liveOn 실패 시 모든 서비스 정리
         _stopHeartbeatTimer();
         _stopLogFlushTimer();
@@ -1041,7 +1046,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       _stopHeartbeatTimer();
       _stopLogFlushTimer();
       await liveOff({"user_id": user_id}, user_id, showSummary: false);
-      print('라이브 위치 서비스 실행 실패: $error');
+      _dlog('라이브 위치 서비스 실행 실패: $error');
     }
   }
 
@@ -1152,7 +1157,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 🛡️ 실제 GPS 조작(위치가 mock)일 때만 라이브 시작을 차단한다.
       //    개발자 옵션이 켜져 있어도 실제 조작이 없으면 허용한다(완화).
       if (Platform.isAndroid && currentPosition.isMocked) {
-        print('🚨 [Mock] 시작 위치가 조작됨(isMocked) - 라이브 시작 차단');
+        _dlog('🚨 [Mock] 시작 위치가 조작됨(isMocked) - 라이브 시작 차단');
         try {
           await _rankingAPI.createErrorLog({
             'user_id': user_id,
@@ -1161,7 +1166,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             'created_at': DateTime.now().toUtc().toIso8601String(),
           });
         } catch (e) {
-          print('❌ [Mock] 로그 전송 실패: $e');
+          _dlog('❌ [Mock] 로그 전송 실패: $e');
         }
         // 기기 라이딩 로그도 서버로 올린다(대상 등록 무관).
         RideLogRecorder.instance.uploadOnEvent('dev_options_mock_detected_at_start');
@@ -1235,14 +1240,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               (Position position) async {
             // 🛡️ liveOff 진행 중이면 새 위치 이벤트 무시 (경계 외부 확정 후 race condition 방지)
             if (_isLiveOffInProgress) {
-              print('⚠️ liveOff 진행 중 - 위치 이벤트 무시');
+              _dlog('⚠️ liveOff 진행 중 - 위치 이벤트 무시');
               return;
             }
 
             // 🛡️ 캐시된 오래된 위치 필터링 (iOS GPS 점프 방지)
             final positionAge = DateTime.now().difference(position.timestamp);
             if (positionAge.inSeconds > 10) {
-              print('⚠️ 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
+              _dlog('⚠️ 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
               _sendLiveLog(
                 userId: user_id,
                 requestType: 'fg_cached_position_ignored',
@@ -1255,7 +1260,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
             // 🛡️ GPS 조작 감지 (Android isMocked)
             if (Platform.isAndroid && position.isMocked) {
-              print('🚨 [Mock] 포그라운드 GPS 조작 감지!');
+              _dlog('🚨 [Mock] 포그라운드 GPS 조작 감지!');
               _handleMockLocationDetected('fg_mock_detected');
               return;
             }
@@ -1317,7 +1322,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 // 경계 내부 진입 시 카운터 리셋
                 _outOfBoundaryCount = 0;
                 _locationErrorCount = 0;
-                print('포그라운드 판별중');
+                _dlog('포그라운드 판별중');
 
                 // 🛡️ 영역 데이터 보호: 비어있으면 재로드 (메모리 압박 대응)
                 await _reloadAreaDataIfNeeded(user_id, position.latitude, position.longitude);
@@ -1364,14 +1369,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                               if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                             });
                             if (response.success) {
-                              print('포그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
+                              _dlog('포그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
                               _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                             } else {
-                              print('포그라운드 눈송이 기록 실패: ${response.error}');
+                              _dlog('포그라운드 눈송이 기록 실패: ${response.error}');
                               _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId); // 실패 시 재시도 허용
                             }
                           } catch (e) {
-                            print('포그라운드 눈송이 오류: $e');
+                            _dlog('포그라운드 눈송이 오류: $e');
                             _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                           }
                         }());
@@ -1387,7 +1392,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                     await Future.wait(futures).timeout(
                       _futureWaitTimeout,
                       onTimeout: () {
-                        print('⚠️ [FG] API 호출 타임아웃 (${_futureWaitTimeout.inSeconds}초)');
+                        _dlog('⚠️ [FG] API 호출 타임아웃 (${_futureWaitTimeout.inSeconds}초)');
                         _sendLiveLog(
                           userId: user_id,
                           requestType: 'fg_api_timeout',
@@ -1399,7 +1404,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                       },
                     );
                   } catch (e) {
-                    print('⚠️ [FG] Future.wait 오류: $e');
+                    _dlog('⚠️ [FG] Future.wait 오류: $e');
                     _sendLiveLog(
                       userId: user_id,
                       requestType: 'fg_future_wait_error',
@@ -1413,7 +1418,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 // 경계 외부 debounce 로직: GPS 오차로 인한 오탐 방지
                 _outOfBoundaryCount++;
                 _lastOutOfBoundaryTime = DateTime.now();
-                print('포그라운드 경계 외부 감지 ($_outOfBoundaryCount/$_outOfBoundaryThreshold)');
+                _dlog('포그라운드 경계 외부 감지 ($_outOfBoundaryCount/$_outOfBoundaryThreshold)');
 
                 // 🔍 디버그: 경계 외부 감지 로그 (3회 미만일 때도 기록)
                 final resortLat = _resort_info['coordinates']?['latitude'];
@@ -1433,7 +1438,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
                 // 연속 3회 이상 경계 외부일 때만 종료
                 if (_outOfBoundaryCount >= _outOfBoundaryThreshold) {
-                  print('경계 외부 확정 - 위치 서비스 종료');
+                  _dlog('경계 외부 확정 - 위치 서비스 종료');
                   _sendLiveLog(userId: user_id, requestType: 'fg_out_of_boundary', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
                   _outOfBoundaryCount = 0; // 카운터 리셋
                   // 🔥 스트림 콜백 내에서 자기 subscription cancel 시 이후 코드 실행 안될 수 있음
@@ -1441,26 +1446,26 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                   Future.microtask(() async {
                     await liveOff({"user_id": user_id}, user_id);
                     await _userViewModel.updateUserModel_api(user_id);
-                    print('✅ [FG] 경계 외부 확정 - 라이브 종료 완료');
+                    _dlog('✅ [FG] 경계 외부 확정 - 라이브 종료 완료');
                   });
                 }
               }
             });
           },
           onError: (error) {
-            print('위치 스트림 에러: $error');
+            _dlog('위치 스트림 에러: $error');
             _sendLiveLog(userId: user_id, requestType: 'fg_stream_error', error: error.toString());
           },
         );
-        print('포그라운드 서비스 실행 성공');
+        _dlog('포그라운드 서비스 실행 성공');
         return true; // 성공 반환
       } else {
-        print('라이브 서비스 불가 지역');
+        _dlog('라이브 서비스 불가 지역');
         _sendLiveLog(userId: user_id, requestType: 'liveOn_fail_not_in_resort', lat: _latitude.value, lon: _longitude.value);
         return false; // 실패 반환
       }
     } catch (error) {
-      print('포그라운드 서비스 실행 실패: $error');
+      _dlog('포그라운드 서비스 실행 실패: $error');
       _sendLiveLog(userId: user_id, requestType: 'foreground_error', error: error.toString());
       return false; // 실패 반환
     }
@@ -1528,9 +1533,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 연속으로 위치를 쏘게 한다. liveOff에서 bg_geo.stop() 시 자동 해제된다.
     try {
       await bg.BackgroundGeolocation.changePace(true);
-      print('📍 [BG] changePace(true) — 백그라운드 연속추적 강제 ON');
+      _dlog('📍 [BG] changePace(true) — 백그라운드 연속추적 강제 ON');
     } catch (e) {
-      print('📍 [BG] changePace 실패: $e');
+      _dlog('📍 [BG] changePace 실패: $e');
     }
 
     // 🔔 라이브 중 → 네이티브 지오펜스가 '도착 푸시'를 억제하도록 라이브 플래그 ON.
@@ -1542,7 +1547,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     // 위치 서비스(GPS) on/off 감지
     bg.BackgroundGeolocation.onProviderChange((bg.ProviderChangeEvent event) {
-      print('📍 위치 제공자 상태 변경: enabled=${event.enabled}, status=${event.status}');
+      _dlog('📍 위치 제공자 상태 변경: enabled=${event.enabled}, status=${event.status}');
       if (!event.enabled) {
         _sendLiveLog(
           userId: user_id,
@@ -1567,7 +1572,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           maximumAge: 0,
           desiredAccuracy: 10,
         );
-        print('💓 백그라운드 Heartbeat: ${freshLocation.coords.latitude}, ${freshLocation.coords.longitude}');
+        _dlog('💓 백그라운드 Heartbeat: ${freshLocation.coords.latitude}, ${freshLocation.coords.longitude}');
         // Heartbeat는 버퍼 없이 즉시 전송
         _sendHeartbeatLogDirect(
           userId: user_id,
@@ -1576,7 +1581,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           lon: freshLocation.coords.longitude,
         );
       } catch (e) {
-        print('💓 백그라운드 Heartbeat: 새 위치 획득 실패, 이벤트 무시 ($e)');
+        _dlog('💓 백그라운드 Heartbeat: 새 위치 획득 실패, 이벤트 무시 ($e)');
         // 새 위치 획득 실패 시 로그 전송하지 않음
       }
     });
@@ -1589,7 +1594,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       // 🛡️ liveOff 진행 중이면 새 위치 이벤트 무시 (경계 외부 확정 후 race condition 방지)
       if (_isLiveOffInProgress) {
-        print('⚠️ [백그라운드] liveOff 진행 중 - 위치 이벤트 무시');
+        _dlog('⚠️ [백그라운드] liveOff 진행 중 - 위치 이벤트 무시');
         return;
       }
 
@@ -1621,7 +1626,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             desiredAccuracy: 10,
           );
         } catch (e) {
-          print('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
+          _dlog('📍 onLocation: 새 위치 획득 실패, 이벤트 무시 ($e)');
           _isGettingBackgroundPosition = false;
           return;
         }
@@ -1630,7 +1635,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       // 🛡️ GPS 조작 감지 (Android mock)
       if (Platform.isAndroid && (location.mock == true || freshLocation.mock == true)) {
-        print('🚨 [Mock] 백그라운드 GPS 조작 감지!');
+        _dlog('🚨 [Mock] 백그라운드 GPS 조작 감지!');
         _handleMockLocationDetected('bg_mock_detected');
         return;
       }
@@ -1643,7 +1648,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           ? Duration.zero
           : DateTime.now().difference(locationTimestamp);
       if (positionAge.inSeconds > 10) {
-        print('⚠️ [백그라운드] 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
+        _dlog('⚠️ [백그라운드] 캐시된 위치 무시: ${positionAge.inSeconds}초 전 위치');
         _sendLiveLog(
           userId: user_id,
           requestType: 'bg_cached_position_ignored',
@@ -1718,7 +1723,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           // 경계 내부 진입 시 카운터 리셋
           _outOfBoundaryCount = 0;
           _locationErrorCount = 0;
-          print('백그라운드 판별중');
+          _dlog('백그라운드 판별중');
 
           // 🛡️ 영역 데이터 보호: 비어있으면 재로드 (메모리 압박 대응)
           await _reloadAreaDataIfNeeded(user_id, position.latitude, position.longitude);
@@ -1757,14 +1762,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                         if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                       });
                       if (response.success) {
-                        print('백그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
+                        _dlog('백그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
                         _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                       } else {
-                        print('백그라운드 눈송이 기록 실패: ${response.error}');
+                        _dlog('백그라운드 눈송이 기록 실패: ${response.error}');
                         _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                       }
                     } catch (e) {
-                      print('백그라운드 눈송이 오류: $e');
+                      _dlog('백그라운드 눈송이 오류: $e');
                       _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
                     }
                   }());
@@ -1780,7 +1785,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               await Future.wait(futures).timeout(
                 _futureWaitTimeout,
                 onTimeout: () {
-                  print('⚠️ [BG] API 호출 타임아웃 (${_futureWaitTimeout.inSeconds}초)');
+                  _dlog('⚠️ [BG] API 호출 타임아웃 (${_futureWaitTimeout.inSeconds}초)');
                   _sendLiveLog(
                     userId: user_id,
                     requestType: 'bg_api_timeout',
@@ -1792,7 +1797,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 },
               );
             } catch (e) {
-              print('⚠️ [BG] Future.wait 오류: $e');
+              _dlog('⚠️ [BG] Future.wait 오류: $e');
               _sendLiveLog(
                 userId: user_id,
                 requestType: 'bg_future_wait_error',
@@ -1807,11 +1812,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           // 경계 외부 debounce 로직: GPS 오차로 인한 오탐 방지
           _outOfBoundaryCount++;
           _lastOutOfBoundaryTime = DateTime.now();
-          print('백그라운드 경계 외부 감지 ($_outOfBoundaryCount/$_outOfBoundaryThreshold)');
+          _dlog('백그라운드 경계 외부 감지 ($_outOfBoundaryCount/$_outOfBoundaryThreshold)');
 
           // 연속 3회 이상 경계 외부일 때만 종료
           if (_outOfBoundaryCount >= _outOfBoundaryThreshold) {
-            print('경계 외부 확정 - 위치 서비스 종료');
+            _dlog('경계 외부 확정 - 위치 서비스 종료');
             _sendLiveLog(userId: user_id, requestType: 'bg_out_of_boundary', lat: position.latitude, lon: position.longitude, speed: position.speed, distance: distanceFromLast);
             _outOfBoundaryCount = 0; // 카운터 리셋
             // 🔥 스트림 콜백 내에서 자기 리스너 제거 시 이후 코드 실행 안될 수 있음
@@ -1819,7 +1824,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             Future.microtask(() async {
               await liveOff({"user_id": user_id}, user_id);
               await _userViewModel.updateUserModel_api(user_id);
-              print('✅ [BG] 경계 외부 확정 - 라이브 종료 완료');
+              _dlog('✅ [BG] 경계 외부 확정 - 라이브 종료 완료');
             });
           }
         }
@@ -1828,30 +1833,30 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     }, (bg.LocationError error) async {
       // 위치 에러 발생 시 복구 로직
       _locationErrorCount++;
-      print('[onLocation] ERROR ($_locationErrorCount/$_maxLocationErrorRetry): $error');
+      _dlog('[onLocation] ERROR ($_locationErrorCount/$_maxLocationErrorRetry): $error');
       _sendLiveLog(userId: user_id, requestType: 'bg_location_error', error: error.toString());
 
       // 최대 재시도 횟수 초과 시 서비스 재시작 시도
       if (_locationErrorCount >= _maxLocationErrorRetry && !_isRestartingService) {
         _isRestartingService = true;
-        print('위치 에러 최대 횟수 도달 - 서비스 재시작 시도');
+        _dlog('위치 에러 최대 횟수 도달 - 서비스 재시작 시도');
 
         try {
           await bg.BackgroundGeolocation.stop();
           await Future.delayed(const Duration(seconds: 2));
           await bg.BackgroundGeolocation.start();
           _locationErrorCount = 0;
-          print('백그라운드 위치 서비스 재시작 성공');
+          _dlog('백그라운드 위치 서비스 재시작 성공');
         } catch (e) {
-          print('백그라운드 위치 서비스 재시작 실패: $e');
+          _dlog('백그라운드 위치 서비스 재시작 실패: $e');
           // 재시작 실패 시 서비스 완전 정리 (메모리 누수 및 비정상 상태 방지)
           try {
             await stopBackgroundLocationService();
             await stopForegroundLocationService();
             _locationErrorCount = 0;
-            print('위치 서비스 정리 완료 - 앱 재시작 필요');
+            _dlog('위치 서비스 정리 완료 - 앱 재시작 필요');
           } catch (cleanupError) {
-            print('위치 서비스 정리 실패: $cleanupError');
+            _dlog('위치 서비스 정리 실패: $cleanupError');
           }
         } finally {
           _isRestartingService = false;
@@ -1864,7 +1869,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     await _positionStreamSubscription?.cancel();
     _positionStreamSubscription = null;
     _lastStreamAltitude = null;
-    print('stopForegroundLocationService 완료');
+    _dlog('stopForegroundLocationService 완료');
   }
 
   Future<void> stopBackgroundLocationService() async {
@@ -1896,7 +1901,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         ));
       } catch (_) {}
     }
-    print('stopBackgroundLocationService 완료');
+    _dlog('stopBackgroundLocationService 완료');
   }
 
   bool _checkPositionWithinBoundary(lat, lon, lat_resort_info, lon_resort_info, radius) {
@@ -1913,18 +1918,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           final inside = pointInPolygonRing(
               (lat as num).toDouble(), (lon as num).toDouble(), ring);
           if (!inside) {
-            print('📍 [경계체크-폴리곤] 폴리곤 밖! count=$_outOfBoundaryCount');
+            _dlog('📍 [경계체크-폴리곤] 폴리곤 밖! count=$_outOfBoundaryCount');
           }
           return inside;
         }
       }
     } catch (e) {
-      print('⚠️ [경계체크-폴리곤] 판정 실패, 반경으로 폴백: $e');
+      _dlog('⚠️ [경계체크-폴리곤] 판정 실패, 반경으로 폴백: $e');
     }
 
     // ② 폴리곤이 없으면 기존 리조트 반경(원)으로 판정(하위호환).
     if (lat_resort_info == null || lon_resort_info == null || radius == null) {
-      print('⚠️ [경계체크] 리조트 정보 누락! lat_resort=$lat_resort_info, lon_resort=$lon_resort_info, radius=$radius');
+      _dlog('⚠️ [경계체크] 리조트 정보 누락! lat_resort=$lat_resort_info, lon_resort=$lon_resort_info, radius=$radius');
       return true; // 데이터 없으면 일단 경계 내부로 처리
     }
 
@@ -1933,7 +1938,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     // 🔍 디버그: 경계 밖일 때만 로그 (경계 내부는 정상이므로 로그 안 찍음)
     if (!isWithin) {
-      print('📍 [경계체크] 경계 밖! distance=${distanceInMeters.toStringAsFixed(0)}m, radius=${radius}m, count=$_outOfBoundaryCount');
+      _dlog('📍 [경계체크] 경계 밖! distance=${distanceInMeters.toStringAsFixed(0)}m, radius=${radius}m, count=$_outOfBoundaryCount');
     }
 
     return isWithin;
@@ -1988,18 +1993,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
     // 이미 재로드 중이면 스킵
     if (_isReloadingAreaData) {
-      print('⏳ [AreaData] 이미 재로드 중, 스킵');
+      _dlog('⏳ [AreaData] 이미 재로드 중, 스킵');
       return false;
     }
 
     // 30초 내 재로드 시도한 적 있으면 스킵 (과도한 API 호출 방지)
     if (_lastAreaDataReload != null &&
         DateTime.now().difference(_lastAreaDataReload!).inSeconds < 30) {
-      print('⏳ [AreaData] 30초 내 재로드 시도함, 스킵');
+      _dlog('⏳ [AreaData] 30초 내 재로드 시도함, 스킵');
       return false;
     }
 
-    print('⚠️ [AreaData] 영역 데이터 비어있음, 재로드 시도');
+    _dlog('⚠️ [AreaData] 영역 데이터 비어있음, 재로드 시도');
     _isReloadingAreaData = true;
     _lastAreaDataReload = DateTime.now();
 
@@ -2020,7 +2025,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _configurePolygonRiding(userId, response.data);
 
         final slopeCount = _polygonRiding?.slopeCount ?? 0;
-        print('✅ [AreaData] 재로드 성공: slope=$slopeCount');
+        _dlog('✅ [AreaData] 재로드 성공: slope=$slopeCount');
         _sendLiveLog(
           userId: userId,
           requestType: 'area_data_reloaded',
@@ -2030,7 +2035,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         );
         return true;
       } else {
-        print('❌ [AreaData] 재로드 실패: ${response.error}');
+        _dlog('❌ [AreaData] 재로드 실패: ${response.error}');
         _sendLiveLog(
           userId: userId,
           requestType: 'area_data_reload_failed',
@@ -2041,7 +2046,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         return false;
       }
     } catch (e) {
-      print('❌ [AreaData] 재로드 오류: $e');
+      _dlog('❌ [AreaData] 재로드 오류: $e');
       _sendLiveLog(
         userId: userId,
         requestType: 'area_data_reload_error',
@@ -2058,7 +2063,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   /// 🛡️ GPS 조작(Mock Location) 감지 시 처리 (로그 전송 + liveOff)
   Future<void> _handleMockLocationDetected(String requestType) async {
     if (_isMockDetectedLiveOffTriggered) {
-      print('⚠️ [Mock] 이미 처리 중, 중복 호출 무시');
+      _dlog('⚠️ [Mock] 이미 처리 중, 중복 호출 무시');
       return;
     }
     _isMockDetectedLiveOffTriggered = true;
@@ -2066,7 +2071,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     final userId = _currentLiveUserId;
     if (userId == null) return;
 
-    print('🚨 [Mock] GPS 조작 감지! type=$requestType, userId=$userId');
+    _dlog('🚨 [Mock] GPS 조작 감지! type=$requestType, userId=$userId');
 
     // 즉시 로그 전송 (버퍼 없이 직접 호출)
     try {
@@ -2078,7 +2083,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         'created_at': DateTime.now().toUtc().toIso8601String(),
       });
     } catch (e) {
-      print('❌ [Mock] 즉시 로그 전송 실패: $e');
+      _dlog('❌ [Mock] 즉시 로그 전송 실패: $e');
     }
 
     // 버퍼 로그도 추가 + 플러시
@@ -2113,7 +2118,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       const channel = MethodChannel('detect_battery_saver');
       await channel.invokeMethod('openDeveloperOptions');
     } catch (e) {
-      print('⚠️ [Mock] 개발자옵션 열기 오류: $e');
+      _dlog('⚠️ [Mock] 개발자옵션 열기 오류: $e');
     }
   }
 
@@ -2122,7 +2127,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   bool _validatePosition(Position newPosition, int userId) {
     // 1️⃣ 정확도 필터링 (GPS 신호 약하면 무시)
     if (newPosition.accuracy > 50) {
-      print('⚠️ [GPS] 정확도 낮음 무시: ${newPosition.accuracy.toStringAsFixed(0)}m');
+      _dlog('⚠️ [GPS] 정확도 낮음 무시: ${newPosition.accuracy.toStringAsFixed(0)}m');
       _sendLiveLog(
         userId: userId,
         requestType: 'gps_low_accuracy_ignored',
@@ -2136,7 +2141,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 2️⃣ position.speed 필터링 (GPS가 보고한 순간 속도가 비현실적이면 무시)
     final reportedSpeedKmh = newPosition.speed * 3.6;
     if (newPosition.speed > 0 && reportedSpeedKmh > 120) {
-      print('🚨 [GPS] position.speed 비정상 무시: ${reportedSpeedKmh.toStringAsFixed(1)}km/h');
+      _dlog('🚨 [GPS] position.speed 비정상 무시: ${reportedSpeedKmh.toStringAsFixed(1)}km/h');
       _sendLiveLog(
         userId: userId,
         requestType: 'gps_reported_speed_ignored',
@@ -2161,7 +2166,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🚨 비현실적 속도: 120km/h 초과 시 무시 (스키 최고속도 ~120km/h)
         if (speedKmh > 120) {
-          print('🚨 [GPS] 비현실적 속도 무시: ${speedKmh.toStringAsFixed(1)}km/h, dist=${distance.toStringAsFixed(0)}m');
+          _dlog('🚨 [GPS] 비현실적 속도 무시: ${speedKmh.toStringAsFixed(1)}km/h, dist=${distance.toStringAsFixed(0)}m');
           _sendLiveLog(
             userId: userId,
             requestType: 'gps_high_speed_ignored',
@@ -2180,7 +2185,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
           // 🚨 비현실적 가속도: 20km/h/s 초과 시 속도를 0으로 (스키 최대 가속 ~15-18km/h/s)
           if (accelerationKmhPerSec > 20) {
-            print('🚨 [GPS] 비현실적 가속도 감지: ${accelerationKmhPerSec.toStringAsFixed(1)}km/h/s, speed=${currentSpeedKmh.toStringAsFixed(1)}km/h → 0');
+            _dlog('🚨 [GPS] 비현실적 가속도 감지: ${accelerationKmhPerSec.toStringAsFixed(1)}km/h/s, speed=${currentSpeedKmh.toStringAsFixed(1)}km/h → 0');
             _sendLiveLog(
               userId: userId,
               requestType: 'gps_high_acceleration_reset',
@@ -2211,7 +2216,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final uid = userId is int ? userId : int.tryParse('$userId');
       if (uid == null) return;
       _polygonRiding ??= PolygonRidingController(uid)
-        ..onLog = ((m) => print('[POLY] $m'))
+        ..onLog = ((m) => _dlog('[POLY] $m'))
         // 폴리곤(신 방식) 에러 → 서버 에러로그 + 기기 로그 업로드(어드민 에러 리스트에 적재).
         ..onError = ((rt, msg) => _sendLiveLog(
               userId: uid,
@@ -2231,22 +2236,22 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             }
             final name = resp?['latest_slope_fullname'] as String?;
             if (name != null && name.isNotEmpty) _lastSlopeName = name;
-            print('[POLY] 커밋 ${ev.name} → inserted=$inserted, session=$_sessionRideCount');
+            _dlog('[POLY] 커밋 ${ev.name} → inserted=$inserted, session=$_sessionRideCount');
             // 서버가 세션을 올렸는데 하나도 저장 안 됐으면(=거부/중복/글리치) 사유를 로그에 명시.
             // (라이브 중 커밋거부가 기기 로그에 반드시 남도록 — 좌표 없이 사유만 기록)
             if (inserted == 0) {
               final reason = resp?['rejected_reason'] ?? resp?['message'] ?? '알수없음';
-              print('[POLY] ⚠️ 커밋됐으나 저장 0건(거부/중복/글리치) — 사유: $reason / resp=$resp');
+              _dlog('[POLY] ⚠️ 커밋됐으나 저장 0건(거부/중복/글리치) — 사유: $reason / resp=$resp');
             }
             // 서버 dailyTotalCount 갱신 후 라이브 액티비티 반영(백그라운드 가드는 _updateLiveActivity 내부)
             fetchResortHome(uid).then((_) => _updateLiveActivity());
           } catch (e) {
-            print('[POLY] onCommitted 처리 실패: $e');
+            _dlog('[POLY] onCommitted 처리 실패: $e');
           }
         });
       _polygonRiding!.configureFromCheckWb(data);
     } catch (e) {
-      print('[POLY] configure 실패: $e');
+      _dlog('[POLY] configure 실패: $e');
       // 폴리곤 초기화 실패도 서버 로그 + 기기 로그 업로드로 남긴다(신 방식 디버깅).
       final uid = userId is int ? userId : int.tryParse('$userId');
       if (uid != null) {
@@ -2264,7 +2269,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> liveOff(Map<String, dynamic> body, user_id, {bool showSummary = true, bool manualByUser = false}) async {
     // 🔥 중복 실행 방지
     if (_isLiveOffInProgress) {
-      print('⚠️ liveOff 이미 진행 중, 중복 호출 무시');
+      _dlog('⚠️ liveOff 이미 진행 중, 중복 호출 무시');
       return;
     }
     _isLiveOffInProgress = true;
@@ -2294,7 +2299,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         stopBackgroundLocationService(),
         stopForegroundLocationService(),
       ]);
-      print('🛑 위치 추적 서비스 종료 완료');
+      _dlog('🛑 위치 추적 서비스 종료 완료');
 
       // 🟣 기록 소유권 해제(핸드오프 상태머신). 위치 추적이 멈췄으므로 API 성공/실패와 무관하게 내려놓는다.
       await AutoRideOwnership.release();
@@ -2331,7 +2336,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🔥 여기서 로딩 다이얼로그 먼저 닫기 (빠른 응답)
         isLoading(false);
-        print('liveOff 완료');
+        _dlog('liveOff 완료');
 
         // 🔥 비필수 작업들은 백그라운드에서 처리 (다이얼로그와 병렬 실행)
         _performPostLiveOffTasks(user_id);
@@ -2344,7 +2349,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               await showLiveOffSummaryDialog(summary);
             }
           } catch (e) {
-            print('❌ 라이브오프 요약 다이얼로그 오류: $e');
+            _dlog('❌ 라이브오프 요약 다이얼로그 오류: $e');
           }
 
           // ⭐ 인앱 평점/피드백(2단계) — 유저가 직접 라이브오프한 경우에만, 요약 닫은 뒤.
@@ -2356,7 +2361,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               await maybeShowReviewAfterSession(userId: uid, appVersion: ver);
             }
           } catch (e) {
-            print('리뷰 요청 처리 생략: $e');
+            _dlog('리뷰 요청 처리 생략: $e');
           }
         }
 
@@ -2370,8 +2375,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _isMockDetectedLiveOffTriggered = false; // 🛡️ GPS 조작 감지 플래그 초기화
         await _endLiveActivity('liveOff() - API failed');
         CustomFullScreenDialog.cancelDialog();
-        print('⚠️ liveOff API 실패, 위치 서비스는 종료됨');
-        print('⚠️ liveOff API 실패 상세: success=${response_off.success}, error=${response_off.error}, statusCode=${response_off.statusCode}, data=${response_off.data}');
+        _dlog('⚠️ liveOff API 실패, 위치 서비스는 종료됨');
+        _dlog('⚠️ liveOff API 실패 상세: success=${response_off.success}, error=${response_off.error}, statusCode=${response_off.statusCode}, data=${response_off.data}');
       }
       isLoading(false);
     } finally {
@@ -2405,7 +2410,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       }
       _userViewModel.updateUserModel_api(_userViewModel.user.user_id);
     } catch (e) {
-      print('⚠️ postLiveOffTasks 오류: $e');
+      _dlog('⚠️ postLiveOffTasks 오류: $e');
     }
   }
 
@@ -2422,7 +2427,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         if (rawResort is! Map) {
           await stopForegroundLocationService();
           CustomFullScreenDialog.cancelDialog();
-          print('ℹ️ [liveOn] resort_info 없음 → 경계 밖(서비스 불가 지역)으로 처리');
+          _dlog('ℹ️ [liveOn] resort_info 없음 → 경계 밖(서비스 불가 지역)으로 처리');
           return ApiResponse.error('not_in_resort');
         }
         final resortInfo = Map<String, dynamic>.from(rawResort);
@@ -2438,8 +2443,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🔍 디버그: resort_info 확인
         final resortFullname = resortInfo['fullname'] ?? '';
-        print('🔍 [liveOn] resort_info: $resortInfo');
-        print('🔍 [liveOn] resortFullname: $resortFullname');
+        _dlog('🔍 [liveOn] resort_info: $resortInfo');
+        _dlog('🔍 [liveOn] resortFullname: $resortFullname');
 
         // ✅ 라이브 액티비티 시작 (iOS, Android 모두 지원)
         _liveOnStartedAt = DateTime.now();
@@ -2460,7 +2465,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           if (bgSb.$1.isNotEmpty) {
             _collectedSnowballIds.addAll(bgSb.$1);
             _collectedGoldSnowballIds.addAll(bgSb.$2);
-            print('🟦 [liveOn] bg 수집 눈송이 인계: ${bgSb.$1.length}개(황금 ${bgSb.$2.length})');
+            _dlog('🟦 [liveOn] bg 수집 눈송이 인계: ${bgSb.$1.length}개(황금 ${bgSb.$2.length})');
           }
         } catch (_) {}
 
@@ -2483,10 +2488,10 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           _pendingLiveActivityData = null;
           // 🟦 bg isolate(자동라이브온)가 iOS에서 이 LA를 갱신할 수 있게 id 공유.
           await AutoRideOwnership.setLiveActivityId(_liveActivityId);
-          print('📱 [liveOn] Live Activity 시작 시도 (${Platform.isAndroid ? "Android" : "iOS"})');
+          _dlog('📱 [liveOn] Live Activity 시작 시도 (${Platform.isAndroid ? "Android" : "iOS"})');
         } else {
           // iOS 백그라운드 상태: Live Activity 데이터 저장 (포그라운드 복귀 시 시작)
-          print('📱 [liveOn] iOS 백그라운드 상태 - Live Activity 시작 지연');
+          _dlog('📱 [liveOn] iOS 백그라운드 상태 - Live Activity 시작 지연');
           _pendingLiveActivityData = {
             'liveOnStartAt': _liveOnStartedAt!,
             'todayRideCount': resortHomeModel?.dailyTotalCount ?? 0,
@@ -2509,7 +2514,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     } catch (e) {
       await stopForegroundLocationService();
       CustomFullScreenDialog.cancelDialog();
-      print('Error in liveOn: $e');
+      _dlog('Error in liveOn: $e');
       return ApiResponse.error('An error occurred: $e');
     } finally {
       isLoading(false);
@@ -2524,13 +2529,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // 두 번째 liveOn은 서버 순간오류(HTML 응답 등)로 실패해 결국 라이브오프로 끝난다.
     // 하나만 끝까지 돌도록 가드한다.
     if (_isRestoringLiveOn) {
-      print('⏭️ [restoreLiveOn] 이미 복구 진행 중 → 중복 호출 무시');
+      _dlog('⏭️ [restoreLiveOn] 이미 복구 진행 중 → 중복 호출 무시');
       return;
     }
     _isRestoringLiveOn = true;
     CustomFullScreenDialog.showDialog();
     try {
-      print('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
+      _dlog('🔄 [restoreLiveOn] 복구 시작 - userId: $userId');
 
       // 0. 직전(크래시) 세션 로그 업로드 — 자동복구는 liveOff(showSummary:false)라
       //    recorder.stop()을 안 타서 크래시 직전 로그가 안 올라간다. 끊김 원인 진단용으로
@@ -2544,11 +2549,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 어떤 경우에도 finally(스피너 닫기)가 실행되게 한다. (복구 중 스피너 안 내려감 방지)
       await (() async {
         // 1. 이전 세션 정리 (liveOff): 서버 liveOff + 위치추적 정리 + 쿨다운 초기화
-        print('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
+        _dlog('🔄 [restoreLiveOn] 이전 세션 정리 (liveOff)');
         await liveOff({"user_id": userId}, userId, showSummary: false);
 
         // 2. 현재 위치에서 liveOn 시도(GPS → check_wb 경계판정 → 스트림 시작/중단)
-        print('🔄 [restoreLiveOn] liveOn 시도');
+        _dlog('🔄 [restoreLiveOn] liveOn 시도');
         await startLiveLocationService(user_id: userId);
 
         // 3. UI 상태 업데이트 (버튼 색상 등)
@@ -2556,9 +2561,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       })().timeout(const Duration(seconds: 25));
 
       _sendLiveLog(userId: userId, requestType: 'liveOn_restored', lat: _latitude.value, lon: _longitude.value);
-      print('✅ [restoreLiveOn] 복구 완료');
+      _dlog('✅ [restoreLiveOn] 복구 완료');
     } catch (e) {
-      print('❌ [restoreLiveOn] 복구 중 오류: $e');
+      _dlog('❌ [restoreLiveOn] 복구 중 오류: $e');
       _sendLiveLog(userId: userId, requestType: 'liveOn_restore_error', error: e.toString());
     } finally {
       _isRestoringLiveOn = false;
@@ -2574,7 +2579,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         final result = await channel.invokeMethod('isBatterySaverOn');
         return result == true;
       } catch (e) {
-        print('배터리 절약 모드 확인 중 오류 발생: $e');
+        _dlog('배터리 절약 모드 확인 중 오류 발생: $e');
         return false; // 기본값은 꺼져 있다고 가정
       }
     }
@@ -2643,7 +2648,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         } catch (_) {}
       }
     } catch (e) {
-      print('삼성 백그라운드 안내 오류: $e');
+      _dlog('삼성 백그라운드 안내 오류: $e');
     }
   }
 
@@ -2656,7 +2661,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         final result = await channel.invokeMethod('isIgnoringBatteryOptimizations');
         return result == true;
       } catch (e) {
-        print('배터리 최적화 상태 확인 오류: $e');
+        _dlog('배터리 최적화 상태 확인 오류: $e');
         return false;
       }
     }
@@ -2732,7 +2737,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         final result = await channel.invokeMethod('requestIgnoreBatteryOptimizations');
         return result == true;
       } catch (e) {
-        print('배터리 최적화 제외 요청 오류: $e');
+        _dlog('배터리 최적화 제외 요청 오류: $e');
         return false;
       }
     }
@@ -2798,7 +2803,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     if(response.success) {
       _resortHomeModel.value = ResortHomeModel.fromJson(response.data);
     }
-    print('리조트홈 패치 완료');
+    _dlog('리조트홈 패치 완료');
     if(!response.success)
       Get.snackbar('Error', '데이터 로딩 실패');
     isLoading(false);
@@ -2815,12 +2820,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     try {
       _weatherInfo.value = await WeatherModel().parseWeatherData(
           _resortHomeModel.value.nx, _resortHomeModel.value.ny);
-      print('날씨정보 패치 완료');
+      _dlog('날씨정보 패치 완료');
       weatherColors = WeatherModel().getWeatherColor(_weatherInfo['pty'], _weatherInfo['sky']);
       weatherIcons = WeatherModel().getWeatherIcon(_weatherInfo['pty'], _weatherInfo['sky']);
       weatherTextColors = WeatherModel().getWeatherTextColor(_weatherInfo['pty'], _weatherInfo['sky']);
     }catch(e) {
-      print(e);
+      _dlog(e);
       isLoading_weather(false);
     }
     isLoading_weather(false);
@@ -2857,7 +2862,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         }
 
       } catch (e) {
-        print('Error parsing friend list: $e');
+        _dlog('Error parsing friend list: $e');
       }
     }
 
@@ -2898,7 +2903,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     _rankingGuideUrl_ios.value = snapshot.docs[0]['url_iOS'];
     _rankingComingSoonUrl.value = snapshot.docs[0]['url_rankingComingSoon'];
     _rankingGuideUrl_main.value = snapshot.docs[0]['url_rankingGuide'];
-    print('랭킹 url 불러오기 완료');
+    _dlog('랭킹 url 불러오기 완료');
   }
 
   Color? getWeatherColor(String pty, String sky) {
@@ -3092,9 +3097,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         );
       }
       bottomPopUp();
-      print('바텀팝업');
+      _dlog('바텀팝업');
     } catch (e) {
-      print('업데이트 확인 중 오류 발생: $e');
+      _dlog('업데이트 확인 중 오류 발생: $e');
     }
   }
 
@@ -3103,7 +3108,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final PackageInfo packageInfo = await PackageInfo.fromPlatform();
       return packageInfo.version;
     } catch (e) {
-      print('앱 버전을 가져오는 동안 오류 발생: $e');
+      _dlog('앱 버전을 가져오는 동안 오류 발생: $e');
       return ''; // 오류 발생 시 기본값 또는 빈 문자열 반환
     }
   }
@@ -3126,7 +3131,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 : (cfg['playForce'] ?? 'off'))
             .toString();
         if (store != 'old' && store != 'new') {
-          print('강제업데이트: $store (해당 스토어 OFF) · 현재 $currentVersion');
+          _dlog('강제업데이트: $store (해당 스토어 OFF) · 현재 $currentVersion');
           return false;
         }
         final String target = (store == 'new'
@@ -3135,17 +3140,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             .toString();
         if (target.trim().isEmpty) return false;
         final bool below = _cmpVersion(currentVersion, target) < 0;
-        print('강제업데이트: store=$store target=$target 현재=$currentVersion → $below');
+        _dlog('강제업데이트: store=$store target=$target 현재=$currentVersion → $below');
         return below;
       }
 
       // 하위호환: 구 문서(단일 version + useUpdatePopup)
       final String latest = (cfg['version'] ?? '').toString();
       final bool use = cfg['useUpdatePopup'] == true;
-      print('강제업데이트(구): 현재=$currentVersion 서버=$latest use=$use');
+      _dlog('강제업데이트(구): 현재=$currentVersion 서버=$latest use=$use');
       return use && latest.isNotEmpty && currentVersion != latest;
     } catch (e) {
-      print('강제업데이트 설정 조회 실패: $e');
+      _dlog('강제업데이트 설정 조회 실패: $e');
       return false; // 설정을 못 읽으면 막지 않는다(안전측).
     }
   }
@@ -3212,7 +3217,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         });
         break;
       default:
-        print('알 수 없는 accountName: $accountName');
+        _dlog('알 수 없는 accountName: $accountName');
     }
   }
 
@@ -3232,11 +3237,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         ridingRecordCard.value = RidingRecordCard.fromJson(response.data);
       } else {
         ridingRecordCard.value = null;
-        print('❌ 라이딩 기록 카드 조회 실패: ${response.error}');
+        _dlog('❌ 라이딩 기록 카드 조회 실패: ${response.error}');
       }
     } catch (e) {
       ridingRecordCard.value = null;
-      print('❌ 라이딩 기록 카드 조회 에러: $e');
+      _dlog('❌ 라이딩 기록 카드 조회 에러: $e');
     } finally {
       isLoadingRidingRecordCard.value = false;
     }
