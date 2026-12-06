@@ -1,6 +1,6 @@
 import 'package:com.snowlive/web/routes/routes_web.dart';
 
-/// 브라우저 탭 제목의 브랜드 부분. 홈과 모르는 경로는 이것만 쓴다.
+/// 브라우저 탭 제목의 브랜드 부분. 홈과 모르는 경로는 이것만 쓴다!
 const String kWebBrandTitle = '스노우라이브';
 
 /// 화면 이름(브라우저 탭 제목 앞부분). 이름은 각 화면의 제목 줄과 같게 둔다 —
