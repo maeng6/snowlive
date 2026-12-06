@@ -29,9 +29,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28).
-/// 상단 16 · 높이 32로 맞췄다 — 사용자 확정.
+/// 상단 16 · 높이 34로 맞췄다 — 사용자 확정.
 const double _kPillTop = 16;
-const double _kPillH = 32;
+const double _kPillH = 34;
 const double _kPillGap = 8;
 
 /// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).

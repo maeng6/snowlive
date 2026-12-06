@@ -42,7 +42,7 @@ const double _kBadgeSize = 140;
 /// 캔버스 위 `이미지 저장` 알약 — 경로 보기 화면과 같은 규격.
 /// 전용 다운로드 에셋이 없어 아이콘은 구글 Material을 쓴다.
 const double _kPillTop = 16;
-const double _kPillH = 32;
+const double _kPillH = 34;
 const double _kPillPadH = 12;
 const double _kPillIcon = 16;
 const double _kPillIconGap = 2;
