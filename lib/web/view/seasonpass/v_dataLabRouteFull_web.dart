@@ -51,9 +51,9 @@ const double _kTabRadius = 4;
 /// 탭 글자 — 한 칸은 68이고 제일 긴 `맵 스타일`이 13에서 47.9다(좌우 10씩 남는다).
 const double _kTabFont = 13;
 
-/// 알약 글자 — 알약을 36으로 키우면서 같이 올렸다(목업 13).
-const double _kPillFont = 14;
-const double _kPillLineH = 18;
+/// 알약 글자 — 아래 탭 줄과 같은 단계로 맞춘다(목업도 13).
+const double _kPillFont = 13;
+const double _kPillLineH = 16;
 
 /// 알약 안쪽 좌우 여백과, 배속 알약의 글자↔화살표 간격(목업 200:88055).
 const double _kPillPadH = 12;
