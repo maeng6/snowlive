@@ -1,27 +1,21 @@
 import 'dart:async';
 import 'package:com.snowlive/core/util/snowball_images.dart';
-import 'dart:convert';
 import 'dart:math';
-import 'package:carousel_slider/carousel_slider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:com.snowlive/core/data/imgaUrls/Data_url_image.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
-import 'package:com.snowlive/core/model/m_snowball.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/core/viewmodel/friend/vm_friendDetail.dart';
+import 'package:com.snowlive/mobile/view/ranking/w_snowball_shop_item_grid.dart';
 import 'package:com.snowlive/mobile/viewmodel/ranking/vm_snowball.dart';
-import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_resortHome.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shimmer/shimmer.dart';
-import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class SnowballMarketHomeView extends StatefulWidget {
@@ -47,296 +41,164 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
     return List.generate(length, (_) => chars[rand.nextInt(chars.length)]).join();
   }
 
-  //TODO: Select Store**************************************************
-  int _currentShopIndex = 0;
-  final CarouselSliderController _carouselController = CarouselSliderController();
 
-  void _openSnowShopBottomSheet(BuildContext context) {
-    setState(() => _currentShopIndex = 0);
-
+  /// '눈송이 상점 참여 방법' 탭 → 눈송이 모으기 / 상점 이용하기 안내 바텀시트
+  void _openGuideBottomSheet(BuildContext context) {
+    final Size _size = MediaQuery.of(context).size;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (BuildContext context) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return GestureDetector(
-              onTap: () => Navigator.of(context).pop(),
-              child: GestureDetector(
-                onTap: () {}, // 내부 터치시 닫히지 않게
-                child: Container(
-                  height: MediaQuery.of(context).size.height * 0.72, // ✅ 높이 지정
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(24),
-                      topRight: Radius.circular(24),
+      builder: (context) {
+        return Container(
+          width: double.infinity, // 바텀싯은 화면 양옆 꽉 차게
+          constraints: BoxConstraints(maxHeight: _size.height * 0.85),
+          decoration: const BoxDecoration(
+            color: Color(0xFF0F1A2B),
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(24),
+              topRight: Radius.circular(24),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 12, bottom: 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 4,
+                    width: 36,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.3),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  padding: const EdgeInsets.only(top: 16, bottom: 32),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween, // ✅ 공간 균등 분배
-                    children: [
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.start,
+                  const SizedBox(height: 20),
+                  Text('눈송이 상점 참여 방법',
+                    style: SDSTextStyle.bold.copyWith(
+                      color: const Color(0xFFFFFFFF),
+                      fontSize: 18,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Container(
+                      width: _size.width - 48, // 박스는 좌우 24씩 여백
+                      decoration: BoxDecoration(
+                        color: Color(0xFF18273E),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 30, horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          // 드래그 핸들
-                          Container(
-                            height: 4,
-                            width: 36,
-                            decoration: BoxDecoration(
-                              color: Colors.grey[300],
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_whiteball.png',
+                                  height: 60,
+                                ),
+                                SizedBox(width: 6,),
+                                snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_goldball.png',
+                                  height: 60,
+                                ),
+                              ],
                           ),
-                          const SizedBox(height: 24),
-
-                          // ✅ 캐러셀
-                          SizedBox(
-                            height: 360,
-                            child: PageView.builder(
-                              controller: PageController(viewportFraction: 0.65),
-                              itemCount: 2,
-                              onPageChanged: (index) {
-                                setModalState(() {
-                                  _currentShopIndex = index;
-                                });
-                              },
-                              itemBuilder: (context, index) {
-                                final item = [
-                                  {
-                                    'title': '프리미엄 눈송이 상점',
-                                    'subtitle': '랭킹 등급 골드 이상 이용 가능',
-                                    'image':
-                                    'assets/imgs/imgs/snowballShop/img_snowballshop_store_premium.png',
-                                  },
-                                  {
-                                    'title': '일반 눈송이 상점',
-                                    'subtitle': '누구나 이용 가능',
-                                    'image':
-                                    'assets/imgs/imgs/snowballShop/img_snowballshop_store_public.png',
-                                  },
-                                ][index];
-
-                                return Padding(
-                                  padding:
-                                  const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Transform.scale(
-                                    scale:
-                                    _currentShopIndex == index ? 1.0 : 0.9,
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        Navigator.of(context).pop();
-                                        if (index == 0) {
-                                          Get.toNamed(
-                                              AppRoutes.snowballMarketPremiumShop);
-                                        } else {
-                                          Get.toNamed(
-                                              AppRoutes.snowballMarketPublicShop);
-                                        }
-                                      },
-                                      child: _buildShopCard(
-                                        title: item['title']!,
-                                        subtitle: item['subtitle']!,
-                                        image: item['image']!,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-
-                          const SizedBox(height: 16),
-
-                          // ✅ 버튼 1개: 선택된 카드에 따라 진입 라우트/라벨이 바뀜
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 60),
-                            child: SizedBox(
-                              width: double.infinity,
-                              height: 48,
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  Navigator.of(context).pop();
-
-                                  if (_currentShopIndex == 0) {
-                                    Get.toNamed(
-                                        AppRoutes.snowballMarketPremiumShop);
-                                  } else {
-                                    Get.toNamed(
-                                        AppRoutes.snowballMarketPublicShop);
-                                  }
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFECECEC),
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(5),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 10),
-                                ),
-                                child: Text(
-                                  _currentShopIndex == 0
-                                      ? '프리미엄 상점 들어가기'
-                                      : '일반 상점 들어가기',
-                                  style: const TextStyle(
-                                    color: Color(0xFF111111),
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
+                            padding: EdgeInsets.only(bottom: 8, top: 16),
+                            child: Text('눈송이 모으기',
+                              style: SDSTextStyle.bold.copyWith(
+                                  color: Color(0xFFFFFFFF),
+                                  fontSize: 16,
                               ),
                             ),
                           ),
-
-                          const SizedBox(height: 20),
-
-                          // ✅ 도트 인디케이터 (버튼 아래)
-                          AnimatedSmoothIndicator(
-                            activeIndex: _currentShopIndex,
-                            count: 2,
-                            effect: SlideEffect(
-                              dotHeight: 8,
-                              dotWidth: 8,
-                              spacing: 8,
-                              radius: 8,
-                              dotColor: Colors.grey.withOpacity(0.3),
-                              activeDotColor: const Color(0xFF1D242E),
+                          Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text('라이브를 켜고 휘닉스 파크에서 라이딩 시 일정 확률로\n하얀 눈송이 혹은 황금 눈송이를 획득할 수 있어요!',
+                              style: SDSTextStyle.regular.copyWith(
+                                  color: Color(0xFFFFFFFF).withOpacity(0.6),
+                                  fontSize: 13,
+                              ),
+                              textAlign: TextAlign.center,
                             ),
                           ),
-
-                          const SizedBox(height: 20),
-
-                          // ✅ 기존 버튼 유지
-                          ElevatedButton(
-                            onPressed: () {
-                              _snowballShopViewModel.fetchPurchaseHistoryOnly();
-                              Get.toNamed(AppRoutes.snowballMarketBuyRecord);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFFFFFF),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                side: const BorderSide(
-                                  color: Color(0xFFDDDDDD),
-                                  width: 1,
-                                ),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 10),
-                            ),
-                            child: const Text(
-                              '경품 교환 목록',
-                              style: TextStyle(
-                                color: Color(0xFF000000),
-                                fontWeight: FontWeight.bold,
+                          Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text('단, 황금 눈송이는 1시간에 한 번 랜덤으로 등장해요.\n황금 눈송이가 내리는 위치는 매시 정각마다\n눈송이 상점에서 알려드릴게요.',
+                              style: SDSTextStyle.regular.copyWith(
+                                color: Color(0xFFBDD7FF),
                                 fontSize: 13,
                               ),
+                              textAlign: TextAlign.center,
                             ),
                           ),
-
                         ],
                       ),
-                    ],
+                    )
                   ),
-                ),
+                  SizedBox(height: 16),
+                  Container(
+                      width: _size.width - 48,
+                      decoration: BoxDecoration(
+                        color: Color(0xFF18273E),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 30, horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_store_banner.png',
+                              height: 100,
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(bottom: 8, top: 16),
+                              child: Text('눈송이 상점 이용하기',
+                                style: SDSTextStyle.bold.copyWith(
+                                  color: Color(0xFFFFFFFF),
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(bottom: 8),
+                              child: Text('획득한 눈송이로 경품을 교환할 수 있어요.\n호크 리프트 옆 눈송이 상점을 방문해 주세요.',
+                                style: SDSTextStyle.regular.copyWith(
+                                  color: Color(0xFFFFFFFF).withOpacity(0.6),
+                                  fontSize: 13,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.only(bottom: 8),
+                              child: Text('경품 교환 후 취소 및 변경이 불가능하니\n신중하게 골라주세요!',
+                                style: SDSTextStyle.regular.copyWith(
+                                  color: Color(0xFFBDD7FF),
+                                  fontSize: 13,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                  ),
+                ],
               ),
-            );
-          },
+            ),
+          ),
         );
       },
     );
   }
 
 
-
-  /// ✅ 추가된 진입 버튼 위젯(기존 톤 유지: 라운드/화이트 계열)
-  Widget _buildSnowShopEntryButton({
-    required String label,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    return SizedBox(
-      height: 44,
-      child: ElevatedButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: isActive ? const Color(0xFF1D242E) : const Color(0xFFFFFFFF),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(
-              color: isActive ? const Color(0xFF1D242E) : const Color(0xFFDDDDDD),
-              width: 1,
-            ),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isActive ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-          ),
-        ),
-      ),
-    );
-  }
-
-
-  Widget _buildShopCard({
-    required String title,
-    required String subtitle,
-    required String image,
-  }) {
-    return Column(
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.16),
-                blurRadius: 10,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            child: Image.asset(
-              image,
-              fit: BoxFit.fill,
-              height: 292,
-              width: 220,
-            ),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.only(top: 16),
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
-            ),
-          ),
-        ),
-        SizedBox(height: 4),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 13,
-            color: Colors.grey[600],
-          ),
-        ),
-      ],
-    );
-  }
   //TODO: Select Store**************************************************
 
 
@@ -345,6 +207,23 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
   @override
   void initState() {
     super.initState();
+    // 경품 그리드(일반 상점 목록) 첫 페이지
+    _snowballShopViewModel.fetchSnowballShop(isTierOnly: false, isForMission: false);
+  }
+
+  /// 스크롤 끝에 가까워지면 경품 다음 페이지를 이어 받는다.
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200) {
+      final nextUrl = _snowballShopViewModel.nextPageUrlShop;
+      if (nextUrl.isNotEmpty && !_snowballShopViewModel.isMoreLoading.value) {
+        _snowballShopViewModel.fetchSnowballShop(
+          isTierOnly: false,
+          isForMission: false,
+          url: nextUrl,
+        );
+      }
+    }
+    return false;
   }
 
   @override
@@ -446,10 +325,13 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                       await _snowballShopViewModel.fetchSnowballHomeData();
                       await _snowballShopViewModel.getInfo_snowballMarket();
                       _snowballShopViewModel.loadingEntrance = false;
+                      await _snowballShopViewModel.fetchSnowballShop(isTierOnly: false, isForMission: false);
                       await _snowballShopViewModel.getInfo_snowballMarket_notice_gold();
                       await _snowballShopViewModel.fetchUserSnowballRecords();
 
                     },
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScroll,
                     child: ListView(
                       padding: EdgeInsets.only(top: 16, bottom: 16),
                       children: [
@@ -708,7 +590,7 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                             //눈송이 획득 실시간 현황
                             Column(
                               children: [
-                                SizedBox(height: 96),
+                                SizedBox(height: 48),
                                 // 내가 획득한 눈송이_내용+바텀시트
                                 Text('내가 획득한 눈송이',
                                   style: TextStyle(
@@ -1539,165 +1421,50 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                 ),
                               ],
                             ),
-                            //눈송이 상점 참여 방법
-                            SizedBox(height: 96,),
+                            // 경품 그리드: 타이틀 줄 오른쪽에 '참여 방법' 링크(랭킹 화면의 '랭킹 기록실' 패턴)
+                            SizedBox(height: 48),
                             Padding(
-                              padding: EdgeInsets.only(bottom: 16),
-                              child: Text('눈송이 상점 참여 방법',
-                                style: TextStyle(
-                                    color: Color(0xFFFFFFFF),
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold
-                                ),
-                              ),
-                            ),
-                            Container(
-                                width: _size.width - 32,
-                                decoration: BoxDecoration(
-                                  color: Color(0xFF18273E),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 30, horizontal: 16),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_whiteball.png',
-                                            height: 60,
-                                          ),
-                                          SizedBox(width: 6,),
-                                          snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_goldball.png',
-                                            height: 60,
-                                          ),
-                                        ],
-                                    ),
-                                    Padding(
-                                      padding: EdgeInsets.only(bottom: 8, top: 16),
-                                      child: Text('눈송이 모으기',
-                                        style: SDSTextStyle.bold.copyWith(
-                                            color: Color(0xFFFFFFFF),
-                                            fontSize: 16,
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: EdgeInsets.only(bottom: 8),
-                                      child: Text('라이브를 켜고 휘닉스 파크에서 라이딩 시 일정 확률로\n하얀 눈송이 혹은 황금 눈송이를 획득할 수 있어요!',
-                                        style: SDSTextStyle.regular.copyWith(
-                                            color: Color(0xFFFFFFFF).withOpacity(0.6),
-                                            fontSize: 13,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: EdgeInsets.only(bottom: 8),
-                                      child: Text('단, 황금 눈송이는 1시간에 한 번 랜덤으로 등장해요.\n황금 눈송이가 내리는 위치는 매시 정각마다\n눈송이 상점에서 알려드릴게요.',
-                                        style: SDSTextStyle.regular.copyWith(
-                                          color: Color(0xFFBDD7FF),
-                                          fontSize: 13,
-                                        ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            ),
-                            SizedBox(height: 16),
-                            Container(
-                                width: _size.width - 32,
-                                decoration: BoxDecoration(
-                                  color: Color(0xFF18273E),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 30, horizontal: 16),
-                                  child: Column(
+                              padding: EdgeInsets.symmetric(horizontal: 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     crossAxisAlignment: CrossAxisAlignment.center,
-                                    mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_store_banner.png',
-                                        height: 100,
-                                      ),
-                                      Padding(
-                                        padding: EdgeInsets.only(bottom: 8, top: 16),
-                                        child: Text('눈송이 상점 이용하기',
-                                          style: SDSTextStyle.bold.copyWith(
+                                      Text('교환 가능한 경품',
+                                        style: TextStyle(
                                             color: Color(0xFFFFFFFF),
-                                            fontSize: 16,
-                                          ),
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.bold
                                         ),
                                       ),
-                                      Padding(
-                                        padding: EdgeInsets.only(bottom: 8),
-                                        child: Text('획득한 눈송이로 경품을 교환할 수 있어요.\n호크 리프트 옆 눈송이 상점을 방문해 주세요.',
-                                          style: SDSTextStyle.regular.copyWith(
-                                            color: Color(0xFFFFFFFF).withOpacity(0.6),
-                                            fontSize: 13,
+                                      GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _openGuideBottomSheet(context),
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(vertical: 6),
+                                          child: Row(
+                                            children: [
+                                              Text('참여 방법',
+                                                style: SDSTextStyle.bold.copyWith(
+                                                  fontSize: 13,
+                                                  color: Color(0xFFFFFFFF).withOpacity(0.7),
+                                                ),
+                                              ),
+                                              SizedBox(width: 4),
+                                              Icon(Icons.arrow_forward_ios_rounded,
+                                                size: 12,
+                                                color: Color(0xFFFFFFFF).withOpacity(0.7),
+                                              ),
+                                            ],
                                           ),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: EdgeInsets.only(bottom: 8),
-                                        child: Text('경품 교환 후 취소 및 변경이 불가능하니\n신중하게 골라주세요!',
-                                          style: SDSTextStyle.regular.copyWith(
-                                            color: Color(0xFFBDD7FF),
-                                            fontSize: 13,
-                                          ),
-                                          textAlign: TextAlign.center,
                                         ),
                                       ),
                                     ],
                                   ),
-                                )
-                            ),
-                            //눈송이 상점 이야기
-                            SizedBox(height: 96),
-                            Text('눈송이 상점 이야기',
-                              style: TextStyle(
-                                  color: Color(0xFFFFFFFF),
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold
-                              ),
-                            ),
-                            Text('눈송이를 모아 스노빌리지 친구들이\n여름을 날 수 있도록 도와주세요!',
-                              style: TextStyle(
-                                  color: Color(0xFFFFFFFF).withOpacity(0.6),
-                                  fontSize: 13
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                            SizedBox(height: 16),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
-                              child: Stack(
-                                children: [
-                                  snowImage('assets/imgs/imgs/snowballShop/img_snowballshop_store_bottom_image2.png',
-                                  ),
-                                  Positioned(
-                                    top: 0,
-                                    bottom: 20,
-                                    left: 0,
-                                    right: 0,
-                                    child: Center(
-                                      child: Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 40),
-                                        child: Text('안녕하세요?\n저는 눈송이를 찾아 전국을 유랑하는\n상인 하람이에요.\n\n저의 고향 스노빌리지에서는\n제가 눈송이를 가득 싣고 오기를\n애타게 기다리고 있어요.\n\n눈송이가 왜 필요하냐구요?\n\n눈송이는 우리 스노 친구들이 더운 여름을 견디기 위해 꼭 필요한 자원이랍니다.\n그래서 저는 이번 겨울 최대한 많은 눈송이를 모으기 위해 전국을 유랑하고 있어요.\n\n그런데 이번 겨울 휘닉스 파크에서 대량의 눈송이가 내린다는 예보가 있지 뭐에요?\n제가 다양한 선물을 가지고 왔으니, 여러분이 힘을 합쳐 눈송이를 모아서 가져와주세요!\n\n눈송이 값은 섭섭치 않게 쳐드릴게요~',
-                                          style: TextStyle(
-                                              color: SDSColor.snowliveBlack,
-                                              fontSize: 14
-                                          ),
-                                            textAlign: TextAlign.center,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                  SizedBox(height: 16),
+                                  SnowballShopItemGrid(),
                                 ],
                               ),
                             ),
@@ -1816,22 +1583,6 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                     ),
                                     SizedBox(height: 10,),
                                     Text(
-                                      '· 교환이 완료된 경품은 취소나 변경이 불가합니다.',
-                                      style: TextStyle(
-                                        color: Color(0xFFFFFFFF).withOpacity(0.6),
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    SizedBox(height: 5,),
-                                    Text(
-                                      '· 앱에서 교환한 경품은 반드시 현장 행사 부스에서 실물 경품으로 교환해야 합니다.',
-                                      style: TextStyle(
-                                        color: Color(0xFFFFFFFF).withOpacity(0.6),
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    SizedBox(height: 5,),
-                                    Text(
                                       '· 당일 획득한 눈송이는 반드시 당일에 모두 사용해야 합니다.\n사용하지 않은 눈송이는 다음 날 자동으로 소멸되니 꼭 모두 사용해 주세요.',
                                       style: TextStyle(
                                         color: Color(0xFFFFFFFF).withOpacity(0.6),
@@ -1846,6 +1597,7 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                           ],
                         ),
                       ],
+                    ),
                     ),
                   ),
                 ),
@@ -1978,7 +1730,7 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                     }
                                   },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF7C899D),
+                                    backgroundColor: const Color(0xFF3D83ED),
                                     padding: const EdgeInsets.symmetric(vertical: 14),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(6),
@@ -1986,30 +1738,6 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                   ),
                                   child: const Text(
                                     '눈송이 pay',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: ElevatedButton(
-                                  onPressed: () async{
-                                    _openSnowShopBottomSheet(context);
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    elevation: 0,
-                                    backgroundColor: Color(0xFF3D83ED),
-                                    padding: EdgeInsets.symmetric(vertical: 14),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '눈송이 상점',
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.bold,

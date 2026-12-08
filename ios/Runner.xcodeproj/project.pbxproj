@@ -90,14 +90,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0201FF7F2EC77A4400EB47B4 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		0201FF7F2EC77A4400EB47B4 /* Exceptions for "LiveOnWidgetExtension" folder in "Runner" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				LiveOnActivityAttributes.swift,
 			);
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 		};
-		0216556D2EC618CA007889FB /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		0216556D2EC618CA007889FB /* Exceptions for "LiveOnWidgetExtension" folder in "LiveOnWidgetExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -107,7 +107,19 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		021EB8CB2EAE699700E3D554 /* LiveOnWidgetExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (0201FF7F2EC77A4400EB47B4 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 0216556D2EC618CA007889FB /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveOnWidgetExtension; sourceTree = "<group>"; };
+		021EB8CB2EAE699700E3D554 /* LiveOnWidgetExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0201FF7F2EC77A4400EB47B4 /* Exceptions for "LiveOnWidgetExtension" folder in "Runner" target */,
+				0216556D2EC618CA007889FB /* Exceptions for "LiveOnWidgetExtension" folder in "LiveOnWidgetExtension" target */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = LiveOnWidgetExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -238,6 +250,7 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				D094EF4EA534EFDE75B9CC6F /* [CP] Embed Pods Frameworks */,
+				A1F1C0DE2EE60001005157EB /* Fix Simulator libswiftWebKit */,
 			);
 			buildRules = (
 			);
@@ -368,6 +381,21 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build\n";
 		};
+		A1F1C0DE2EE60001005157EB /* Fix Simulator libswiftWebKit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Fix Simulator libswiftWebKit";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"${SRCROOT}/scripts/fix_simulator_swiftwebkit.sh\"\n";
+		};
 		D094EF4EA534EFDE75B9CC6F /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -376,13 +404,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -397,13 +421,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Runner/Pods-Runner-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
