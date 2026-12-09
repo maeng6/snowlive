@@ -24,16 +24,16 @@ class AwardsDemoControls extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF4EC),
+        color: SDSColor.gray50,
         borderRadius: BorderRadius.circular(kAwardsRadius),
-        border: Border.all(color: kAwardsOrange.withValues(alpha: 0.35)),
+        border: Border.all(color: SDSColor.gray200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const AwardsBadge('DEMO', bg: kAwardsOrange),
+              const AwardsBadge('DEMO'),
               const SizedBox(width: 8),
               Text(
                 '시연 상태 · 서버 연결 전 임시',
@@ -62,7 +62,7 @@ class AwardsDemoControls extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              Text('크루 내 역할', style: SDSTextStyle.bold.copyWith(fontSize: 12.5, color: SDSColor.gray700)),
+              Text('크루 내 역할', style: SDSTextStyle.bold.copyWith(fontSize: 13, color: SDSColor.gray700)),
               const SizedBox(width: 10),
               _Pill(label: '크루장', on: isLeader, onTap: () => onLeader(true)),
               const SizedBox(width: 6),
@@ -86,19 +86,18 @@ class _Pill extends StatelessWidget {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
+          child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: BoxDecoration(
               color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: on ? SDSColor.gray900 : SDSColor.gray200),
             ),
             child: Text(
               label,
               style: SDSTextStyle.bold.copyWith(
-                fontSize: 12.5,
-                height: 1.2,
+                fontSize: 13,
+                height: 16 / 13,
                 color: on ? SDSColor.snowliveWhite : SDSColor.gray700,
               ),
             ),

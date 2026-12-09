@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
 import 'package:com.snowlive/web/data/season_awards_repository_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_apply_sheet_web.dart';
-import 'package:com.snowlive/web/view/phoenixawards/w_awards_guide_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_solo_web.dart';
 import 'package:com.snowlive/web/viewmodel/awards/vm_seasonAwards_web.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +19,7 @@ Future<SeasonAwardsViewModelWeb> _vm(AwardsDemoPreset p, {bool leader = true}) a
 
 void main() {
   group('모델', () {
-    test('응모권은 응모를 마친 도감 수(완성만 한 건 제외)', () async {
+    test('응모권은 응모를 마친 슬로프 수(5회 완주만 한 건 제외)', () async {
       final d = await _repo(AwardsDemoPreset.partly).fetchRound(MockSeasonAwardsRepository.round1);
       expect(d.completedCount, 3);
       expect(d.ticketCount, 2);
@@ -32,10 +31,10 @@ void main() {
       final d = await _repo(AwardsDemoPreset.max).fetchRound(MockSeasonAwardsRepository.round1);
       expect(d.ticketCount, 4);
       expect(d.ticketsFull, isTrue);
-      expect(d.waitingCount, 1); // 5번째 도감은 완성했지만 응모 불가
+      expect(d.waitingCount, 1); // 5번째 슬로프는 5회 완주했지만 응모 불가
     });
 
-    test('크루 눈사람: 1인 10개 상한·100개 목표 상한', () {
+    test('크루 완주: 1인 10회 상한·100회 목표 상한', () {
       final crew = AwardsCrew(
         id: 'c',
         name: 'x',
@@ -80,7 +79,7 @@ void main() {
       expect(vm.detail!.resorts, isEmpty);
     });
 
-    test('도감 응모 → 응모권 +1, 명단 맨 앞에 내 줄, 정보 저장', () async {
+    test('슬로프 응모 → 응모권 +1, 명단 맨 앞에 내 줄, 정보 저장', () async {
       final vm = await _vm(AwardsDemoPreset.ready);
       expect(vm.detail!.ticketCount, 0);
       expect(vm.detail!.applicants.first.isMe, isFalse);
@@ -92,7 +91,7 @@ void main() {
       expect(vm.applicantCount, 19);
     });
 
-    test('미완성 도감은 응모해도 바뀌지 않는다', () async {
+    test('5회 미달 슬로프는 응모해도 바뀌지 않는다', () async {
       final vm = await _vm(AwardsDemoPreset.ready);
       await vm.applySlope('phoenix-1', const AwardsApplyInfo(name: '홍길동', phone: '010-1234-5678'));
       expect(vm.detail!.ticketCount, 0);
@@ -115,7 +114,7 @@ void main() {
       expect(vm.detail!.crewApplicants.first.isMe, isTrue);
     });
 
-    test('눈사람 미완성이면 크루 응모 실패', () async {
+    test('크루 완주 미달이면 크루 응모 실패', () async {
       final vm = await _vm(AwardsDemoPreset.ready);
       expect(
         () => vm.applyCrew(const AwardsApplyInfo(name: '홍길동', phone: '010-1234-5678')),
@@ -184,11 +183,30 @@ void main() {
       expect(awardsIsValidPhone('02-123-4567'), isFalse);
       expect(awardsIsValidPhone('01012345678'), isFalse);
     });
+  });
 
-    test('추첨 일정 현재 단계', () {
-      expect(awardsCurrentStep(AwardsPhase.live), 0);
-      expect(awardsCurrentStep(AwardsPhase.closed), 2);
-      expect(awardsCurrentStep(AwardsPhase.drawn), 4);
+  group('슬로프 묶음', () {
+    AwardsSlope s(String id, int n, {bool entered = false}) => AwardsSlope(
+          id: id,
+          name: id,
+          level: AwardsSlopeLevel.beginner,
+          collected: AwardsFlakeKind.values.take(n).toList(),
+          entered: entered,
+        );
+
+    test('응모 가능 → 진행 중 → 응모 완료, 묶음 안 순서는 유지', () {
+      final g = awardsSlopeGroups([s('a', 2), s('b', 5), s('c', 5, entered: true), s('d', 5), s('e', 0)]);
+      expect(g[0].slopes.map((x) => x.id), ['b', 'd']);
+      expect(g[1].slopes.map((x) => x.id), ['a', 'e']);
+      expect(g[2].slopes.map((x) => x.id), ['c']);
+    });
+
+    test('마감된 회차면 미응모 완주도 진행 중으로', () {
+      final g = awardsSlopeGroups([s('b', 5)], isLive: false);
+      expect(g[0].slopes, isEmpty);
+      expect(g[1].slopes.length, 1);
+      expect(awardsActionableCount([s('b', 5)], false), 0);
+      expect(awardsActionableCount([s('b', 5), s('c', 5, entered: true)], true), 1);
     });
   });
 
@@ -219,16 +237,15 @@ void main() {
           entered: entered,
         );
 
-    testWidgets('미완성 → N번 더 완주', (t) async {
+    testWidgets('미달 → N번 더 완주, 버튼 없음', (t) async {
       await pump(t, slope(3));
-      expect(find.text('2번 더 완주하면 도감 완성'), findsOneWidget);
-      expect(find.text('응모하기'), findsOneWidget);
+      expect(find.text('2번 더 완주하면 응모할 수 있어요'), findsOneWidget);
+      expect(find.text('응모하기'), findsNothing); // 미달 카드엔 버튼 없음
     });
 
     testWidgets('완성 → 응모하기 활성', (t) async {
       await pump(t, slope(5));
       expect(find.textContaining('지금 응모할 수 있어요'), findsOneWidget);
-      await t.pump(const Duration(seconds: 2)); // pulse 애니메이션
     });
 
     testWidgets('응모 완료 / 소진 / 마감', (t) async {

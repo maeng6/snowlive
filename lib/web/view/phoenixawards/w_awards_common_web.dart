@@ -1,90 +1,70 @@
-import 'dart:math' as math;
-
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:flutter/material.dart';
 
 /// 시즌 어워즈 공용 토큰·위젯.
 ///
-/// 목업(claude.ai 시즌 어워즈 목업)의 색을 웹 디자인 토큰에 맞춰 옮겼다 — 파랑은
-/// 브랜드색([SDSColor.snowliveBlue]), 글자·선은 gray 스케일. 네이비·골드·초록은
-/// 이 화면에만 있는 색이라 여기 상수로 둔다.
-const Color kAwardsNavy = Color(0xFF0A1A3A);
-const Color kAwardsNavy2 = Color(0xFF13285A);
-const Color kAwardsNavy3 = Color(0xFF2A4C9A);
-const Color kAwardsGold = Color(0xFFF2C14E);
-const Color kAwardsGreen = Color(0xFF17A672);
-const Color kAwardsGreenSoft = Color(0xFFE3F6EE);
-const Color kAwardsGreenInk = Color(0xFF0B6B47);
-const Color kAwardsOrange = Color(0xFFFF6B2C);
-const Color kAwardsNoticeBg = Color(0xFFFFF8E6);
-const Color kAwardsCellBg = Color(0xFFF3F5F9);
-const Color kAwardsBlue = SDSColor.snowliveBlue;
+/// 디자이너 손이 필요한 요소(그라데이션·커스텀 페인터·애니메이션·전용 색)는 두지 않고
+/// 웹 공통 규칙을 그대로 따른다 — 테두리 카드 라운드 8(gray100), 채움 버튼
+/// snowliveBlue·라운드 6·hover 검정 10%, 라인 버튼 gray200·hover gray50, 칩은
+/// 알약(선택 검정), 지표는 [WebStatsBar], 제목 Bold 16(lh 24), 본문 Regular 14 gray600(lh 20).
+const double kAwardsRadius = 8;
 
-const double kAwardsRadius = 18;
-
-/// 세로(폰) 흐름의 화면이라 PC에서도 가운데 한 줄로 띄운다. 폰 400보다 넉넉하게 —
-/// 슬로프 카드의 눈송이 5칸이 너무 커지지 않는 선.
+/// 세로(폰) 흐름의 화면이라 PC에서도 가운데 한 줄로 띄운다.
 const double kAwardsContentMaxWidth = 600;
 
-/// 흰 카드(라운드 18 · 테두리 gray100 · 안쪽 18).
+/// 흰 카드(라운드 8 · 테두리 gray100 · 안쪽 18).
 class AwardsCard extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
-  final Color? borderColor;
-  final Color color;
 
   const AwardsCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(18),
-    this.borderColor,
-    this.color = SDSColor.snowliveWhite,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+    return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
+        color: SDSColor.snowliveWhite,
         borderRadius: BorderRadius.circular(kAwardsRadius),
-        border: Border.all(
-          width: borderColor == null ? 1 : 1.5,
-          color: borderColor ?? SDSColor.gray100,
-        ),
+        border: Border.all(color: SDSColor.gray100),
       ),
       child: child,
     );
   }
 }
 
-/// 섹션 제목(19 extraBold).
+/// 섹션 제목 — 웹 공통 Bold 16(lh 24).
 class AwardsH2 extends StatelessWidget {
   final String text;
   final double size;
-  const AwardsH2(this.text, {super.key, this.size = 19});
+  const AwardsH2(this.text, {super.key, this.size = 16});
 
   @override
   Widget build(BuildContext context) => Text(
         text,
-        style: SDSTextStyle.extraBold.copyWith(
+        style: SDSTextStyle.bold.copyWith(
           fontSize: size,
-          height: 1.3,
+          height: 24 / 16,
           color: SDSColor.gray900,
-          letterSpacing: -0.3,
         ),
       );
 }
 
-TextStyle awardsMuted({double size = 13, Color color = SDSColor.gray700}) =>
-    SDSTextStyle.regular.copyWith(fontSize: size, height: 1.55, color: color);
+/// 본문 — Regular 14 gray600(lh 20), 팝업 본문과 같은 규격.
+TextStyle awardsMuted({double size = 14, Color color = SDSColor.gray600}) =>
+    SDSTextStyle.regular.copyWith(fontSize: size, height: 20 / 14, color: color);
 
+/// 보조 글 — Regular 12 gray500(lh 16).
 TextStyle awardsTiny({Color color = SDSColor.gray500}) =>
-    SDSTextStyle.regular.copyWith(fontSize: 12, height: 1.45, color: color);
+    SDSTextStyle.regular.copyWith(fontSize: 12, height: 16 / 12, color: color);
 
-/// 작은 회색 칩(`완성 도감 2개` 등).
+/// 작은 회색 칩(`5회 완주 슬로프 2개` 등).
 class AwardsChip extends StatelessWidget {
   final String text;
   const AwardsChip(this.text, {super.key});
@@ -93,109 +73,88 @@ class AwardsChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: const Color(0xFFF1F3F7),
-          borderRadius: BorderRadius.circular(8),
+          color: SDSColor.gray50,
+          borderRadius: BorderRadius.circular(4),
         ),
         child: Text(
           text,
-          style: SDSTextStyle.bold.copyWith(fontSize: 11.5, height: 1.2, color: SDSColor.gray700),
+          style: SDSTextStyle.bold.copyWith(fontSize: 12, height: 16 / 12, color: SDSColor.gray700),
         ),
       );
 }
 
-/// 난이도 배지(초급 초록 / 중급 파랑 / 상급 검정).
+/// 난이도 — 글자만(초급 / 중급 / 상급).
 class AwardsLevelBadge extends StatelessWidget {
   final AwardsSlopeLevel level;
   const AwardsLevelBadge(this.level, {super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final (bg, fg) = switch (level) {
-      AwardsSlopeLevel.beginner => (kAwardsGreenSoft, kAwardsGreenInk),
-      AwardsSlopeLevel.intermediate => (SDSColor.blue50, SDSColor.blue800),
-      AwardsSlopeLevel.advanced => (const Color(0xFF1A1F2B), SDSColor.snowliveWhite),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(
+  Widget build(BuildContext context) => Text(
         level.label,
-        style: SDSTextStyle.bold.copyWith(fontSize: 11, height: 1.2, color: fg),
-      ),
-    );
-  }
+        style: SDSTextStyle.regular.copyWith(fontSize: 12, height: 16 / 12, color: SDSColor.gray500),
+      );
 }
 
-/// 작은 검정 배지(크루장 / MAX / NEW).
+/// 작은 배지(크루장 / MAX / NEW / DEMO). 기본 검정, [subtle]이면 연회색.
 class AwardsBadge extends StatelessWidget {
   final String text;
-  final Color bg;
-  final Color fg;
-  const AwardsBadge(
-    this.text, {
-    super.key,
-    this.bg = SDSColor.gray900,
-    this.fg = SDSColor.snowliveWhite,
-  });
+  final bool subtle;
+  const AwardsBadge(this.text, {super.key, this.subtle = false});
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(5)),
+        decoration: BoxDecoration(
+          color: subtle ? SDSColor.gray100 : SDSColor.gray900,
+          borderRadius: BorderRadius.circular(4),
+        ),
         child: Text(
           text,
-          style: SDSTextStyle.extraBold.copyWith(fontSize: 10, height: 1.3, color: fg),
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 11,
+            height: 14 / 11,
+            color: subtle ? SDSColor.gray700 : SDSColor.snowliveWhite,
+          ),
         ),
       );
 }
 
-/// 노란 안내 박스(⚠ / ⓘ + 문구).
+/// 회색 안내 박스.
 class AwardsNotice extends StatelessWidget {
   final InlineSpan text;
-  final IconData icon;
-  const AwardsNotice({super.key, required this.text, this.icon = Icons.info_outline});
+  const AwardsNotice({super.key, required this.text});
 
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
-          color: kAwardsNoticeBg,
-          borderRadius: BorderRadius.circular(14),
+          color: SDSColor.gray50,
+          borderRadius: BorderRadius.circular(8),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Icon(icon, size: 18, color: SDSColor.gray900),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text.rich(
-                text,
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  color: SDSColor.gray900,
-                ),
-              ),
-            ),
-          ],
+        child: Text.rich(
+          text,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 14,
+            height: 20 / 14,
+            color: SDSColor.gray900,
+          ),
         ),
       );
 }
 
-enum AwardsButtonKind { primary, disabled, ok, ghost }
+enum AwardsButtonKind { primary, secondary, disabled }
 
-/// 알약 버튼(목업 `.btn`). [pulse]면 주변으로 파란 링이 퍼진다(응모 가능 강조).
-class AwardsButton extends StatefulWidget {
+/// 버튼 — 웹 공통 규격.
+/// primary = 채움(snowliveBlue, hover 검정 10% 블렌드), secondary = 라인(gray200, hover gray50),
+/// disabled = 채움 gray200 + 흰 글자(중고거래 판매하기와 동일). 리플·그림자·애니메이션 없음.
+/// [block]이면 전체폭 · 높이 `webActionButtonHeight`(PC 44 / 그 외 48) · 라운드 6,
+/// 아니면 높이 40 · 좌우 16 · 라운드 5(중고거래 헤더 버튼).
+class AwardsButton extends StatelessWidget {
   final String label;
   final AwardsButtonKind kind;
   final VoidCallback? onTap;
   final bool block;
-  final bool pulse;
   final IconData? icon;
-  final double height;
 
   const AwardsButton({
     super.key,
@@ -203,458 +162,219 @@ class AwardsButton extends StatefulWidget {
     required this.kind,
     this.onTap,
     this.block = false,
-    this.pulse = false,
     this.icon,
-    this.height = 44,
   });
 
   @override
-  State<AwardsButton> createState() => _AwardsButtonState();
-}
-
-class _AwardsButtonState extends State<AwardsButton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _anim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.pulse) _anim.repeat();
-  }
-
-  @override
-  void didUpdateWidget(covariant AwardsButton old) {
-    super.didUpdateWidget(old);
-    if (widget.pulse && !_anim.isAnimating) _anim.repeat();
-    if (!widget.pulse && _anim.isAnimating) _anim.stop();
-  }
-
-  @override
-  void dispose() {
-    _anim.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final (bg, fg) = switch (widget.kind) {
-      AwardsButtonKind.primary => (kAwardsBlue, SDSColor.snowliveWhite),
-      AwardsButtonKind.disabled => (const Color(0xFFEEF1F5), const Color(0xFF9AA3B2)),
-      AwardsButtonKind.ok => (kAwardsGreenSoft, kAwardsGreenInk),
-      AwardsButtonKind.ghost => (const Color(0xFFF1F3F7), SDSColor.gray900),
-    };
-    final enabled = widget.kind == AwardsButtonKind.primary ||
-        widget.kind == AwardsButtonKind.ghost;
+    final height = block ? webActionButtonHeight(context) : 40.0;
+    final radius = BorderRadius.circular(block ? 6 : 5);
+    final enabled = kind != AwardsButtonKind.disabled && onTap != null;
+    final fg = kind == AwardsButtonKind.secondary ? SDSColor.gray900 : SDSColor.snowliveWhite;
 
-    Widget body = Container(
-      height: widget.height,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: widget.kind == AwardsButtonKind.primary
-            ? [
-                BoxShadow(
-                  color: kAwardsBlue.withValues(alpha: 0.28),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : null,
-      ),
-      child: Row(
-        mainAxisSize: widget.block ? MainAxisSize.max : MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (widget.icon != null) ...[
-            Icon(widget.icon, size: 18, color: fg),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            widget.label,
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: widget.block ? 16 : 14.5,
-              height: 1.2,
-              color: fg,
-            ),
-          ),
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 16, color: fg),
+          const SizedBox(width: 4),
         ],
+        Text(
+          label,
+          style: SDSTextStyle.bold.copyWith(fontSize: block ? 15 : 14, color: fg),
+        ),
+      ],
+    );
+
+    final common = ButtonStyle(
+      splashFactory: NoSplash.splashFactory,
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      animationDuration: Duration.zero,
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 16)),
+      minimumSize: WidgetStatePropertyAll(Size(block ? double.infinity : 0, height)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
+      // 비활성은 커서만 금지 표시(색은 아래서 정한다).
+      mouseCursor: WidgetStatePropertyAll(
+        enabled ? SystemMouseCursors.click : SystemMouseCursors.forbidden,
       ),
     );
 
-    if (widget.pulse) {
-      body = AnimatedBuilder(
-        animation: _anim,
-        builder: (_, child) {
-          final t = _anim.value;
-          final spread = t < 0.7 ? 10 * (t / 0.7) : 10.0;
-          final alpha = t < 0.7 ? 0.45 * (1 - t / 0.7) : 0.0;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: kAwardsBlue.withValues(alpha: alpha),
-                  spreadRadius: spread,
-                ),
-              ],
-            ),
-            child: child,
-          );
-        },
-        child: body,
+    final Widget button;
+    if (kind == AwardsButtonKind.secondary) {
+      button = OutlinedButton(
+        onPressed: enabled ? onTap : null,
+        style: common.copyWith(
+          side: const WidgetStatePropertyAll(BorderSide(color: SDSColor.gray200)),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (st) => st.contains(WidgetState.hovered) ? SDSColor.gray50 : SDSColor.snowliveWhite,
+          ),
+          foregroundColor: const WidgetStatePropertyAll(SDSColor.gray900),
+        ),
+        child: child,
+      );
+    } else {
+      button = ElevatedButton(
+        onPressed: enabled ? onTap : null,
+        style: common.copyWith(
+          backgroundColor: WidgetStateProperty.resolveWith((st) {
+            if (!enabled) return SDSColor.gray200;
+            return st.contains(WidgetState.hovered)
+                ? Color.alphaBlend(Colors.black.withValues(alpha: 0.1), SDSColor.snowliveBlue)
+                : SDSColor.snowliveBlue;
+          }),
+          foregroundColor: const WidgetStatePropertyAll(SDSColor.snowliveWhite),
+        ),
+        child: child,
       );
     }
-
-    if (!enabled || widget.onTap == null) {
-      return MouseRegion(
-        cursor: enabled ? SystemMouseCursors.basic : SystemMouseCursors.forbidden,
-        child: body,
-      );
-    }
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: body,
-      ),
-    );
+    return SizedBox(height: height, width: block ? double.infinity : null, child: button);
   }
 }
 
-/// 응모권 1장(스텁 모양). 채워지면 파란 그라데이션 + 양옆 흰 홈 + 별.
-class AwardsTicket extends StatelessWidget {
-  final bool on;
-  const AwardsTicket({super.key, required this.on});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 30,
-      height: 42,
-      child: CustomPaint(
-        painter: _TicketPainter(on: on),
-        child: on
-            ? const Center(
-                child: AwardsFlakeIcon(AwardsFlakeKind.star, size: 16, color: Colors.white),
-              )
-            : null,
-      ),
-    );
-  }
-}
-
-class _TicketPainter extends CustomPainter {
-  final bool on;
-  _TicketPainter({required this.on});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(7));
-    if (!on) {
-      // 점선 테두리.
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = const Color(0xFFC7CFDB);
-      final path = Path()..addRRect(rr.deflate(0.75));
-      _drawDashed(canvas, path, paint, 4, 3);
-      return;
-    }
-    canvas.drawRRect(
-      rr,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF3B76FF), Color(0xFF1E4FD6)],
-        ).createShader(rect),
-    );
-    // 양옆 홈.
-    final hole = Paint()..color = Colors.white;
-    canvas.drawCircle(Offset(0, size.height / 2), 4, hole);
-    canvas.drawCircle(Offset(size.width, size.height / 2), 4, hole);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TicketPainter old) => old.on != on;
-}
-
-/// 응모권 4장 줄.
-class AwardsTicketRow extends StatelessWidget {
+/// 점 [max]개 중 [count]개 채움(완주 n/5, 응모권 n/4).
+class AwardsDots extends StatelessWidget {
   final int count;
   final int max;
-  const AwardsTicketRow({super.key, required this.count, required this.max});
-
-  @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < max; i++) ...[
-            if (i > 0) const SizedBox(width: 6),
-            AwardsTicket(on: i < count),
-          ],
-        ],
-      );
-}
-
-/// 눈송이 아이콘 5종(목업 SVG를 캔버스로 옮김). [color]가 선/면 색.
-class AwardsFlakeIcon extends StatelessWidget {
-  final AwardsFlakeKind kind;
   final double size;
-  final Color color;
-  const AwardsFlakeIcon(this.kind, {super.key, required this.size, required this.color});
+  const AwardsDots({super.key, required this.count, required this.max, this.size = 8});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(painter: _FlakePainter(kind, color)),
+  Widget build(BuildContext context) => Semantics(
+        label: '$max개 중 $count개',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < max; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: i < count ? SDSColor.gray900 : SDSColor.gray200,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ],
+          ],
+        ),
       );
 }
 
-class _FlakePainter extends CustomPainter {
-  final AwardsFlakeKind kind;
-  final Color color;
-  _FlakePainter(this.kind, this.color);
+/// 진행바(0~1).
+class AwardsProgressBar extends StatelessWidget {
+  final double value;
+  final double height;
+  const AwardsProgressBar({super.key, required this.value, this.height = 6});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    // 48×48 뷰박스 기준으로 그리고 스케일.
-    final s = size.width / 48;
-    canvas.scale(s, s);
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final fill = Paint()..color = color;
-    const c = Offset(24, 24);
-
-    void arms() {
-      for (var i = 0; i < 3; i++) {
-        final a = -math.pi / 2 + i * math.pi / 3;
-        canvas.drawLine(
-          c + Offset(math.cos(a), math.sin(a)) * 20,
-          c - Offset(math.cos(a), math.sin(a)) * 20,
-          stroke,
-        );
-      }
-    }
-
-    switch (kind) {
-      case AwardsFlakeKind.needle:
-        arms();
-        // 세로 팔 끝의 작은 가지.
-        for (final sign in [-1.0, 1.0]) {
-          final tip = Offset(24, 24 + sign * 14);
-          canvas.drawLine(tip, tip + Offset(-4, sign * -4), stroke);
-          canvas.drawLine(tip, tip + Offset(4, sign * -4), stroke);
-        }
-      case AwardsFlakeKind.star:
-        final path = Path();
-        for (var i = 0; i < 10; i++) {
-          final r = i.isEven ? 18.0 : 7.5;
-          final a = -math.pi / 2 + i * math.pi / 5;
-          final p = c + Offset(math.cos(a), math.sin(a)) * r;
-          if (i == 0) {
-            path.moveTo(p.dx, p.dy);
-          } else {
-            path.lineTo(p.dx, p.dy);
-          }
-        }
-        path.close();
-        canvas.drawPath(path, fill);
-      case AwardsFlakeKind.hexPlate:
-        Path hex(double r) {
-          final path = Path();
-          for (var i = 0; i < 6; i++) {
-            final a = -math.pi / 2 + i * math.pi / 3;
-            final p = c + Offset(math.cos(a), math.sin(a)) * r;
-            if (i == 0) {
-              path.moveTo(p.dx, p.dy);
-            } else {
-              path.lineTo(p.dx, p.dy);
-            }
-          }
-          return path..close();
-        }
-        canvas.drawPath(hex(18), stroke);
-        canvas.drawPath(hex(10), Paint()..color = color.withValues(alpha: 0.35));
-      case AwardsFlakeKind.fern:
-        arms();
-        // 팔마다 양쪽 가지 하나씩.
-        for (var i = 0; i < 6; i++) {
-          final a = -math.pi / 2 + i * math.pi / 3;
-          final dir = Offset(math.cos(a), math.sin(a));
-          final base = c + dir * 10;
-          final side = Offset(-dir.dy, dir.dx);
-          canvas.drawLine(base, base + dir * 5 + side * 6, stroke);
-          canvas.drawLine(base, base + dir * 5 - side * 6, stroke);
-        }
-      case AwardsFlakeKind.graupel:
-        canvas.drawCircle(c, 5, fill);
-        for (var i = 0; i < 6; i++) {
-          final a = -math.pi / 2 + i * math.pi / 3;
-          canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * 15, 4, fill);
-        }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _FlakePainter old) => old.kind != kind || old.color != color;
-}
-
-/// 크루 눈사람(150×190). 눈송이가 쌓인 만큼 아래부터 차오르고, 다 차면 얼굴·모자·목도리.
-class AwardsSnowman extends StatelessWidget {
-  final double progress; // 0~1
-  const AwardsSnowman({super.key, required this.progress});
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 150,
-        height: 190,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: const RadialGradient(
-            center: Alignment(0, 1),
-            radius: 1.0,
-            colors: [Color(0xFFE3ECFB), Color(0xFFF5F8FD), Colors.white],
-            stops: [0, 0.6, 1],
+  Widget build(BuildContext context) {
+    final v = value.clamp(0, 1).toDouble();
+    return Semantics(
+      label: '${(v * 100).round()}%',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(height / 2),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            children: [
+              Container(color: SDSColor.gray100),
+              FractionallySizedBox(
+                widthFactor: v,
+                child: Container(color: SDSColor.gray900),
+              ),
+            ],
           ),
         ),
-        child: CustomPaint(painter: _SnowmanPainter(progress.clamp(0, 1))),
+      ),
+    );
+  }
+}
+
+/// 목록 안 작은 구분 라벨(`지금 응모 가능 2` 등). 수는 회색으로 뒤에 붙는다.
+/// 스탬프식 구간 진행바 — [max]칸 중 [count]칸을 채운다(완주 n/5). 점보다 한눈에 비율이
+/// 읽히고(세그먼트 진행바), 빈 칸이 "남은 일"로 보인다. 색은 상태에 따라 밖에서 준다.
+class AwardsSegments extends StatelessWidget {
+  final int count;
+  final int max;
+  final double width;
+  final double height;
+  final Color color;
+
+  const AwardsSegments({
+    super.key,
+    required this.count,
+    required this.max,
+    this.width = 112,
+    this.height = 6,
+    this.color = SDSColor.gray900,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: '$max회 중 $count회',
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: Row(
+            // stretch가 없으면 Expanded 칸이 세로 0으로 그려져 바가 안 보인다.
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < max; i++) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: i < count ? color : SDSColor.gray200,
+                      borderRadius: BorderRadius.circular(height / 2),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       );
 }
 
-class _SnowmanPainter extends CustomPainter {
-  final double p;
-  _SnowmanPainter(this.p);
-
-  static const _balls = [(Offset(75, 146), 34.0), (Offset(75, 92), 25.0), (Offset(75, 50), 19.0)];
+/// 큰 수 + 단위(`1 / 4장`). 요약 줄과 카드에서 같이 쓴다.
+class AwardsStat extends StatelessWidget {
+  final String label;
+  final String value;
+  final String unit;
+  final double size;
+  const AwardsStat({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.unit,
+    this.size = 24,
+  });
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final done = p >= 1;
-    // 바닥 그림자.
-    canvas.drawOval(
-      Rect.fromCenter(center: const Offset(75, 181), width: 96, height: 10),
-      Paint()..color = const Color(0xFFD0DCEF),
-    );
-    // 점선 윤곽.
-    final dash = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = const Color(0xFFB9C8E2);
-    for (final (c, r) in _balls) {
-      _drawDashed(canvas, Path()..addOval(Rect.fromCircle(center: c, radius: r)), dash, 4, 5);
-    }
-    // 채움(세 원으로 클립).
-    final clip = Path();
-    for (final (c, r) in _balls) {
-      clip.addOval(Rect.fromCircle(center: c, radius: r));
-    }
-    final h = 170 * p;
-    canvas.save();
-    canvas.clipPath(clip);
-    final fillRect = Rect.fromLTWH(0, 180 - h, 150, h);
-    canvas.drawRect(
-      fillRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Color(0xFFAFC6EE)],
-        ).createShader(fillRect),
-    );
-    if (!done && p > 0) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 180 - h, 150, 3),
-        Paint()..color = kAwardsBlue.withValues(alpha: 0.8),
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: awardsTiny()),
+          const SizedBox(height: 2),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                text: value,
+                style: SDSTextStyle.bold.copyWith(
+                  fontSize: size,
+                  height: 32 / 24,
+                  color: SDSColor.gray900,
+                ),
+              ),
+              TextSpan(
+                text: ' $unit',
+                style: SDSTextStyle.bold.copyWith(fontSize: 14, height: 20 / 14, color: SDSColor.gray500),
+              ),
+            ]),
+          ),
+        ],
       );
-    }
-    canvas.restore();
-    if (p > 0) {
-      final outline = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = const Color(0xFFC5D3EC);
-      for (final (c, r) in _balls) {
-        canvas.drawCircle(c, r, outline);
-      }
-    }
-    if (!done) return;
-
-    final ink = Paint()..color = const Color(0xFF1A1F2B);
-    // 눈.
-    canvas.drawCircle(const Offset(68, 46), 2.6, ink);
-    canvas.drawCircle(const Offset(82, 46), 2.6, ink);
-    // 당근 코.
-    canvas.drawPath(
-      Path()
-        ..moveTo(75, 52)
-        ..lineTo(86, 55)
-        ..lineTo(75, 57)
-        ..close(),
-      Paint()..color = const Color(0xFFFF8A3D),
-    );
-    // 모자.
-    canvas.drawRect(const Rect.fromLTWH(58, 28, 34, 5), ink);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(63, 12, 24, 17), const Radius.circular(2)),
-      ink,
-    );
-    canvas.drawRect(const Rect.fromLTWH(63, 24, 24, 4), Paint()..color = kAwardsBlue);
-    // 목도리.
-    canvas.drawPath(
-      Path()
-        ..moveTo(57, 64)
-        ..quadraticBezierTo(75, 73, 93, 64)
-        ..lineTo(91, 71)
-        ..quadraticBezierTo(75, 77, 59, 71)
-        ..close(),
-      Paint()..color = kAwardsBlue,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(84, 66)
-        ..lineTo(89, 80)
-        ..lineTo(95, 78)
-        ..lineTo(91, 65)
-        ..close(),
-      Paint()..color = const Color(0xFF1E4FD6),
-    );
-    // 단추.
-    canvas.drawCircle(const Offset(75, 88), 2.4, ink);
-    canvas.drawCircle(const Offset(75, 99), 2.4, ink);
-    canvas.drawCircle(const Offset(75, 140), 2.6, ink);
-    // 나뭇가지 팔.
-    final arm = Paint()
-      ..color = const Color(0xFF7A5638)
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(51, 90), const Offset(29, 78), arm);
-    canvas.drawLine(const Offset(99, 90), const Offset(121, 78), arm);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SnowmanPainter old) => old.p != p;
-}
-
-void _drawDashed(Canvas canvas, Path path, Paint paint, double dash, double gap) {
-  for (final metric in path.computeMetrics()) {
-    var d = 0.0;
-    while (d < metric.length) {
-      final end = math.min(d + dash, metric.length);
-      canvas.drawPath(metric.extractPath(d, end), paint);
-      d += dash + gap;
-    }
-  }
 }
