@@ -42,4 +42,19 @@ class RideDetailAPI {
     }
     return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
   }
+
+  /// 데이터랩 대시보드 분포/백분위 통계. resortId가 있으면 그 스키장만.
+  /// 응답: slope_count/ride_time/ride_distance/avg_speed/max_speed/score 각
+  /// {bins,my_value,my_bin,top_pct,n,min,max} + radar(6축).
+  Future<ApiResponse> fetchRideStats(
+      {required int userId, int? resortId}) async {
+    final qp = {'user_id': userId.toString()};
+    if (resortId != null) qp['resort_id'] = resortId.toString();
+    final uri = Uri.parse('$baseUrl/ride-stats/').replace(queryParameters: qp);
+    final response = await http.get(uri);
+    if (response.statusCode == 200) {
+      return ApiResponse.success(json.decode(utf8.decode(response.bodyBytes)));
+    }
+    return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
+  }
 }

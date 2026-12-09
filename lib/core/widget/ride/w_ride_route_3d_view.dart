@@ -1369,10 +1369,10 @@ class _Ride25DPainter extends CustomPainter {
     final n = pts.length;
     final cos = math.cos(rotation), sin = math.sin(rotation);
     const pad = 8.0;
-    // 전체 스케일을 키워 박스를 꽉 채운다. 가로로 넓은 박스에서 360° 회전 원을
-    // 높이 기준으로만 맞추면 좌우 여백이 많이 남으므로 kFill로 확대한다(얇은 리본이라
-    // 회전 극단에서 끝부분이 약간 잘려도 체감이 적다).
-    const double kFill = 1.4;
+    // 맵 스타일처럼 **슬로프 폴리곤 전체가 화면 중앙에 들어오도록** 축소한다(사용자 확정).
+    // maxR은 궤적+폴리곤 외곽을 모두 포함하므로 kFill≤1이면 회전해도 폴리곤이 잘리지 않는다.
+    // 가장자리 여백을 조금 남겨(0.92) 폴리곤이 꽉 차 보이지 않게 한다.
+    const double kFill = 0.92;
     final halfW = maxR;
     final halfH = maxR * _depthK + maxY * _yScale;
     final s =

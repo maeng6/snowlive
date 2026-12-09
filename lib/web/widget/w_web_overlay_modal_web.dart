@@ -42,14 +42,31 @@ Future<T?> showWebOverlayModal<T>({
   String? openedOnRoute;
   late final Worker routeWatcher;
 
+  // 포커스에 기대지 않는 ESC 닫기 — 내부에 포커스를 가진 입력/버튼이 있어도
+  // (_OverlayEscHandler가 포커스를 못 잡는 경우에도) 전역 키 핸들러로 확실히 닫는다.
+  late final bool Function(KeyEvent) escHandler;
+
   void close([T? result]) {
     // 배경 탭과 내부 버튼 탭이 한 프레임에 겹쳐도 remove가 두 번 불리지 않게 막는다.
     if (isClosed) return;
     isClosed = true;
+    HardwareKeyboard.instance.removeHandler(escHandler);
     routeWatcher.dispose();
     entry.remove();
     completer.complete(result);
   }
+
+  escHandler = (KeyEvent event) {
+    if (barrierDismissible &&
+        !isClosed &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      close();
+      return true;
+    }
+    return false;
+  };
+  HardwareKeyboard.instance.addHandler(escHandler);
 
   routeWatcher = ever<String>(currentRouteWeb, (route) {
     if (openedOnRoute != null && route != openedOnRoute) close();
@@ -266,12 +283,26 @@ Future<T?> showWebAnchoredDropdown<T>({
   late final OverlayEntry entry;
   var isClosed = false;
 
+  late final bool Function(KeyEvent) escHandler;
+
   void close([T? result]) {
     if (isClosed) return;
     isClosed = true;
+    HardwareKeyboard.instance.removeHandler(escHandler);
     entry.remove();
     completer.complete(result);
   }
+
+  escHandler = (KeyEvent event) {
+    if (!isClosed &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      close();
+      return true;
+    }
+    return false;
+  };
+  HardwareKeyboard.instance.addHandler(escHandler);
 
   entry = OverlayEntry(
     // 바깥 탭으로 닫히는 드롭다운은 ESC로도 닫는다(공통).

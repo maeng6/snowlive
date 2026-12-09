@@ -1,9 +1,13 @@
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
-import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
+import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart'
+    show RideTrackLine;
 import 'dart:math' as math;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_rideSelectList_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
@@ -100,10 +104,83 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   bool _cumLoading = false;
   int _cumReq = 0;
 
+  /// 스키장 드롭다운 필터 — 기본값은 **내 기록이 가장 많은 스키장**.
+  /// 그 스키장 라이딩만 목록에 뜨고, 그 안에서만 궤적을 겹쳐 본다.
+  int? _resortFilter;
+  bool _resortMenuOpen = false;
+
+  /// 범례에 표시할 지표(여러 경로 보기는 **평균치**만 본다 — 턴/반경 토글 없음).
+  final Set<String> _metrics = {};
+  bool _metricMenuOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // 기본 선택 = 기록 수가 가장 많은 스키장.
+    final counts = _resortCounts;
+    if (counts.isNotEmpty) {
+      _resortFilter = (counts.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value)))
+          .first
+          .key;
+    }
+    _loadToggles();
+  }
+
+  /// 저장해 둔 지표 토글을 불러온다(경로 보기와 공유).
+  Future<void> _loadToggles() async {
+    final metrics = await DataLabTogglePrefs.getMetrics();
+    if (!mounted) return;
+    setState(() {
+      _metrics
+        ..clear()
+        ..addAll(metrics);
+    });
+  }
+
+  // ───────────────────────── 스키장 집계 ─────────────────────────
+
+  /// 스키장 id → 라이딩 수(드롭다운 기본값 산정·라벨용).
+  Map<int, int> get _resortCounts {
+    final m = <int, int>{};
+    for (final t in widget.tracks) {
+      final id = (t['resort_id'] as num?)?.toInt();
+      if (id == null) continue;
+      m[id] = (m[id] ?? 0) + 1;
+    }
+    return m;
+  }
+
+  /// 스키장 id → 이름.
+  Map<int, String> get _resortNames {
+    final m = <int, String>{};
+    for (final t in widget.tracks) {
+      final id = (t['resort_id'] as num?)?.toInt();
+      if (id == null) continue;
+      m[id] = '${t['resort_name'] ?? '-'}';
+    }
+    return m;
+  }
+
+  /// 드롭다운 정렬(기록 많은 순).
+  List<int> get _resortIdsByCount {
+    final counts = _resortCounts;
+    return counts.keys.toList()
+      ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+  }
+
+  /// 선택 스키장으로 거른 라이딩(필터 없으면 전체).
+  List<Map<String, dynamic>> get _resortTracks {
+    if (_resortFilter == null) return widget.tracks;
+    return widget.tracks
+        .where((t) => (t['resort_id'] as num?)?.toInt() == _resortFilter)
+        .toList();
+  }
+
   // ───────────────────────── 목록 ─────────────────────────
 
   List<MapEntry<String, List<Map<String, dynamic>>>> get _byDate =>
-      dataLabRidesByDate(dataLabSelectableRides(widget.tracks));
+      dataLabRidesByDate(dataLabSelectableRides(_resortTracks));
 
   int _idOf(Map<String, dynamic> t) => dataLabRideId(t);
 
@@ -219,6 +296,32 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
                   ),
           ),
         ),
+        // 드롭다운/지표 메뉴가 열려 있으면 바깥 탭으로 닫는다.
+        if (_resortMenuOpen || _metricMenuOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => setState(() {
+                _resortMenuOpen = false;
+                _metricMenuOpen = false;
+              }),
+            ),
+          ),
+        if (_resortMenuOpen) _resortMenu(),
+        if (_metricMenuOpen)
+          Positioned(
+            top: 48,
+            left: 12,
+            child: DataLabMetricMenu(
+              selected: _metrics,
+              onToggle: (k) {
+                setState(() {
+                  if (!_metrics.add(k)) _metrics.remove(k);
+                });
+                DataLabTogglePrefs.setMetrics(_metrics);
+              },
+            ),
+          ),
         // 닫기 — PC는 모달 바깥 우측 상단, 타블렛은 **카드 아래 중앙**(사용자 확정).
         if (_tablet)
           Positioned(
@@ -240,10 +343,24 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     if (_selected.isEmpty) {
       body = LayoutBuilder(
         builder: (_, c) => Center(
-          child: _badge(
-            (c.maxWidth / _kGuideCanvasW * _kBadgeSize)
-                .clamp(_kBadgeSize, _kBadgeMaxSize)
-                .toDouble(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _badge(
+                (c.maxWidth / _kGuideCanvasW * _kBadgeSize)
+                    .clamp(_kBadgeSize, _kBadgeMaxSize)
+                    .toDouble(),
+              ),
+              const SizedBox(height: 12),
+              // 뱃지 밑 안내 — 흰 힌트 텍스트(사용자 확정).
+              Text(
+                '라이딩 기록을 선택해주세요',
+                style: SDSTextStyle.regular.copyWith(
+                  fontSize: 14,
+                  color: SDSColor.gray900.withOpacity(0.85),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -254,21 +371,157 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
           height: 28,
           child: CircularProgressIndicator(
             strokeWidth: 2,
-            color: SDSColor.snowliveWhite,
+            color: SDSColor.snowliveBlue,
           ),
         ),
       );
     } else {
-      body = CustomPaint(
-        painter: RideMultiTrackPainter(
+      // 카카오 위성지도 위 누적 궤적(어드민 라이딩 조회와 동일 스타일, 사용자 확정).
+      body = LayoutBuilder(
+        builder: (_, c) => KakaoMultiTrackMapView(
           lines: _cumLines,
-          background: DataLabStyle.canvasBg,
+          height: c.maxHeight,
+          // 여러 경로 보기는 턴 점/반경을 그리지 않는다 — 지표(평균)만 본다.
+          showTurns: false,
+          showRadius: false,
         ),
-        size: Size.infinite,
       );
     }
-    return Container(color: DataLabStyle.canvasBg, child: body);
+    // 캔버스 위 플로팅 — 좌상단 토글(턴·반경·지표), 우상단 지표 범례.
+    return Container(
+      color: DataLabStyle.canvasBg,
+      child: Stack(
+        children: [
+          Positioned.fill(child: body),
+          Positioned(top: 12, left: 12, child: _canvasToolbar()),
+          // PC 여러 경로 보기에서는 저장 버튼을 두지 않는다(저장은 모바일/경로 보기에서).
+          if (_metrics.isNotEmpty && _cumLines.isNotEmpty)
+            Positioned(top: 12, right: 12, child: _legend()),
+        ],
+      ),
+    );
   }
+
+  /// 캔버스 좌상단 플로팅 토글 — 여러 경로 보기는 **지표(평균)만**(턴/반경 없음).
+  Widget _canvasToolbar() => _floatToggle('지표', _metrics.isNotEmpty,
+      () => setState(() => _metricMenuOpen = !_metricMenuOpen));
+
+  /// 지표 토글 — **경로 보기와 똑같은** 흰 알약(가운데 정렬 글자, 아이콘 없음).
+  /// 켜지면 검정 채움 + 흰 글자. 지도 위에서도 보이게 옅은 테두리를 둔다.
+  Widget _floatToggle(String label, bool on, VoidCallback onTap) => Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: on ? SDSColor.gray900 : SDSColor.gray200),
+            ),
+            child: Text(
+              label,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 13,
+                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// 선택된 라이딩들 지표의 **평균치** 패널(우상단). 선택 색/슬로프별이 아니라
+  /// 전체 평균을 한 묶음으로 보여준다(사용자 확정).
+  Widget _legend() {
+    final rows = <Widget>[];
+    for (final (key, label) in kDataLabMetricDefs) {
+      if (!_metrics.contains(key)) continue;
+      rows.add(_avgChip(label, _avgMetric(key)));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text('선택 ${_cumLines.length}개 평균',
+                style: SDSTextStyle.bold.copyWith(
+                    fontSize: 11,
+                    color: SDSColor.snowliveWhite.withOpacity(0.6))),
+          ),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 5),
+            rows[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _avgChip(String label, String value) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label,
+              style: SDSTextStyle.regular.copyWith(
+                  fontSize: 12,
+                  color: SDSColor.snowliveWhite.withOpacity(0.7))),
+          const SizedBox(width: 8),
+          Text(value,
+              style: SDSTextStyle.bold.copyWith(
+                  fontSize: 12, color: SDSColor.snowliveWhite)),
+        ],
+      );
+
+  /// 선택된 궤적들의 지표 평균(값 없으면 '-').
+  String _avgMetric(String key) {
+    double? avg(Iterable<num?> xs) {
+      final v = xs.whereType<num>().map((e) => e.toDouble()).toList();
+      if (v.isEmpty) return null;
+      return v.reduce((a, b) => a + b) / v.length;
+    }
+
+    switch (key) {
+      case 'max':
+        final a = avg(_cumLines.map((l) => l.maxSpeed));
+        return a == null ? '-' : '${_n(a)}km/h';
+      case 'avg':
+        final a = avg(_cumLines.map((l) => l.avgSpeed));
+        return a == null ? '-' : '${_n(a)}km/h';
+      case 'count':
+        final a = avg(_cumLines.map((l) => l.turnCount));
+        return a == null ? '-' : '${a.round()}';
+      case 'short':
+        final a = avg(_cumLines.map((l) => l.turnShort));
+        return a == null ? '-' : '${a.round()}';
+      case 'medium':
+        final a = avg(_cumLines.map((l) => l.turnMedium));
+        return a == null ? '-' : '${a.round()}';
+      case 'long':
+        final a = avg(_cumLines.map((l) => l.turnLong));
+        return a == null ? '-' : '${a.round()}';
+      case 'radius':
+        final a = avg(_cumLines.map((l) => l.turnRadiusAvg));
+        return a == null ? '-' : '${a.toStringAsFixed(1)}m';
+      case 'balance':
+        final a = avg(_cumLines.map((l) => l.turnSymmetry));
+        return a == null ? '-' : '${a.round()}%';
+    }
+    return '-';
+  }
+
+  static String _n(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
   /// 배지 원본(600 캔버스)은 둘레에 여백이 있어 목업처럼 확대해 중앙을 자른다.
   Widget _badge(double size) => SizedBox(
@@ -302,13 +555,16 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '라이딩 궤적',
+            '라이딩 경로',
             style: SDSTextStyle.bold.copyWith(
               fontSize: _kTitleFont,
               color: SDSColor.gray900,
             ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 16),
+          // 스키장 드롭다운 — 기본은 기록이 가장 많은 스키장.
+          _resortDropdown(),
+          const SizedBox(height: 18),
           Expanded(
             child: groups.isEmpty
                 ? _emptyList()
@@ -361,6 +617,127 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
         listFont: _kListFont,
         dateFont: _kDateFont,
       );
+
+  /// 스키장을 바꾸면 선택을 비우고(다른 스키장 궤적 섞임 방지) 궤적을 지운다.
+  void _setResort(int? id) {
+    setState(() {
+      _resortFilter = id;
+      _resortMenuOpen = false;
+      _selected.clear();
+      _cumLines = [];
+    });
+  }
+
+  /// 스키장 드롭다운 버튼(열면 아래 목록). 라벨은 '스키장명 (n)'.
+  Widget _resortDropdown() {
+    final names = _resortNames;
+    final label = _resortFilter == null
+        ? '전체 스키장'
+        : '${names[_resortFilter] ?? '-'} (${_resortCounts[_resortFilter] ?? 0})';
+    return InkWell(
+      onTap: () => setState(() => _resortMenuOpen = !_resortMenuOpen),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        height: 42,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: SDSColor.snowliveWhite,
+          border: Border.all(color: SDSColor.gray200),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: SDSTextStyle.bold.copyWith(
+                  fontSize: 14,
+                  color: SDSColor.gray900,
+                ),
+              ),
+            ),
+            const Icon(Icons.keyboard_arrow_down_rounded,
+                size: 20, color: SDSColor.gray500),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 스키장 선택 패널(드롭다운 열림 시).
+  Widget _resortMenu() {
+    final names = _resortNames;
+    final counts = _resortCounts;
+    final ids = _resortIdsByCount;
+    final items = <Widget>[
+      _resortMenuItem(null, '전체 스키장', widget.tracks.length),
+      for (final id in ids)
+        _resortMenuItem(id, names[id] ?? '-', counts[id] ?? 0),
+    ];
+    return Positioned(
+      // 패널 안(제목 아래)에 드롭다운이 열리게 대략 맞춘다.
+      right: _tablet ? 20 : _kListPadR,
+      left: _tablet ? 20 : null,
+      top: _tablet
+          ? (_tabletSize(context).width + _kTabletTitleH + 24 + 18 + 42 + 4)
+          : (24 + _kTitleFont + 16 + 42 + 4),
+      child: Align(
+        alignment: Alignment.topRight,
+        child: Material(
+          color: SDSColor.snowliveWhite,
+          borderRadius: BorderRadius.circular(10),
+          elevation: 6,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxWidth: _tablet ? double.infinity : _kPanelW - 49,
+                maxHeight: 320),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: items,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _resortMenuItem(int? id, String name, int count) {
+    final on = _resortFilter == id;
+    return InkWell(
+      onTap: () => _setResort(id),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        color: on ? SDSColor.gray100 : Colors.transparent,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: (on ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
+                  fontSize: 14,
+                  color: SDSColor.gray900,
+                ),
+              ),
+            ),
+            Text(
+              '$count',
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 13,
+                color: SDSColor.gray500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _closeButton() => Material(
     color: SDSColor.snowliveWhite,

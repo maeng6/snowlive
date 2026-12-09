@@ -28,10 +28,20 @@ class DataLabBarChart extends StatefulWidget {
   /// 막대 세로 그라데이션(위 → 아래).
   final List<Color> gradient;
 
+  /// 범주형(요일·시간대 등) 차트 — 막대를 **전체 폭에 꽉 채워** 고르게 편다.
+  /// 칸마다 같은 폭 슬롯을 주고 그 안에 두꺼운 막대를 가운데 둔다. 날짜축처럼
+  /// 띄엄띄엄 얇은 막대가 아니라, 꽉 찬 막대 그래프로 보인다. 스크롤 없음.
+  final bool fillWidth;
+
+  /// fillWidth 범주형 차트에서 막대 밑에 x축 바닥선을 긋는다(시간대 막대와 톤 통일).
+  final bool baseline;
+
   const DataLabBarChart({
     super.key,
     required this.values,
     required this.gradient,
+    this.fillWidth = false,
+    this.baseline = false,
   });
 
   @override
@@ -59,6 +69,48 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
     final maxV = widget.values.isEmpty
         ? 0.0
         : widget.values.reduce((a, b) => a > b ? a : b);
+    // 범주형(요일·시간대) — 전체 폭을 같은 폭 슬롯으로 나눠 두꺼운 막대를 꽉 채운다.
+    if (widget.fillWidth) {
+      return LayoutBuilder(
+        builder: (context, c) {
+          final n = widget.values.length;
+          final slot = n > 0 ? c.maxWidth / n : c.maxWidth;
+          // 슬롯이 넓으면 두껍게, 24칸처럼 좁으면 얇게 — 칸 사이가 붙지 않게 클램프.
+          final bw = (slot * 0.5).clamp(3.0, 18.0);
+          return SizedBox(
+            height: _kBarMaxH,
+            child: Container(
+              // baseline이면 막대 밑에 x축 바닥선(시간대 막대 그래프와 톤 통일).
+              decoration: widget.baseline
+                  ? BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: SDSColor.snowliveWhite.withOpacity(0.12),
+                          width: 1,
+                        ),
+                      ),
+                    )
+                  : null,
+              child: Row(
+                children: [
+                  for (var i = 0; i < n; i++)
+                    Expanded(
+                      // 값이 0인 칸(그 요일·시간대에 안 탐)은 **아무것도 안 그린다** —
+                      // 점을 찍으면 조금이라도 탄 것처럼 보인다.
+                      child: widget.values[i] > 0
+                          ? Align(
+                              alignment: Alignment.bottomCenter,
+                              child: _bar(widget.values[i], maxV, width: bw),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
     // 칸 수로 넘침을 직접 계산한다 — 스크롤 컨트롤러는 첫 프레임에 아직
     // 붙기 전이라 그때 읽으면 페이드가 한 박자 늦게 뜬다.
     final contentW = widget.values.length * (_kBarW + _kBarGap) - _kBarGap;
@@ -92,32 +144,45 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // reverse로 두면 칸이 적을 때도 **오른쪽(최신)에 붙고**, 기간이
-                // 길어 넘칠 때는 최신부터 보인 채로 왼쪽(과거)으로 밀어 본다.
-                NotificationListener<ScrollNotification>(
-                  onNotification: (n) {
-                    if (n.metrics.axis == Axis.horizontal &&
-                        (n.metrics.pixels - _offset).abs() > 1) {
-                      setState(() => _offset = n.metrics.pixels);
-                    }
-                    return false;
-                  },
-                  child: SingleChildScrollView(
-                    controller: _ctrl,
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    physics: const ClampingScrollPhysics(),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < widget.values.length; i++) ...[
-                          if (i > 0) const SizedBox(width: _kBarGap),
-                          _bar(widget.values[i], maxV),
+                // 넘치지 않으면(기간이 짧아 칸이 카드 안에 다 들어오면) **전체 폭에
+                // 고르게 편다** — 그래야 첫 칸(가장 과거)이 왼쪽 날짜 라벨에, 마지막
+                // 칸(최신)이 오른쪽 라벨에 맞는다. 예전엔 reverse로 오른쪽에 몰려
+                // 왼쪽이 비어 "데이터가 없는 것처럼" 보였다.
+                if (over <= 0)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < widget.values.length; i++)
+                        _bar(widget.values[i], maxV),
+                    ],
+                  )
+                else
+                  // 넘칠 때(기간이 길 때)는 최신부터 보인 채로 왼쪽(과거)으로 밀어 본다.
+                  NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      if (n.metrics.axis == Axis.horizontal &&
+                          (n.metrics.pixels - _offset).abs() > 1) {
+                        setState(() => _offset = n.metrics.pixels);
+                      }
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      controller: _ctrl,
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      physics: const ClampingScrollPhysics(),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (var i = 0; i < widget.values.length; i++) ...[
+                            if (i > 0) const SizedBox(width: _kBarGap),
+                            _bar(widget.values[i], maxV),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -126,10 +191,10 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
     );
   }
 
-  Widget _bar(double v, double maxV) {
+  Widget _bar(double v, double maxV, {double width = _kBarW}) {
     if (v <= 0) {
       return Container(
-        width: _kBarW,
+        width: width,
         height: _kDotSize,
         decoration: BoxDecoration(
           color: widget.gradient.last,
@@ -142,7 +207,7 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
         ? _kDotSize
         : (v / maxV * _kBarMaxH).clamp(_kDotSize + 1, _kBarMaxH);
     return Container(
-      width: _kBarW,
+      width: width,
       height: h,
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -150,7 +215,8 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
           end: Alignment.bottomCenter,
           colors: widget.gradient,
         ),
-        borderRadius: BorderRadius.circular(10),
+        // 얇은 막대가 둥글어 원처럼 보이지 않게 라운드를 줄인다.
+        borderRadius: BorderRadius.circular(2),
       ),
     );
   }
@@ -347,8 +413,11 @@ class DataLabDistributionChart extends StatelessWidget {
           final n = (c.maxWidth / pitch).floor().clamp(2, 400);
           final vals = [for (var j = 0; j < n; j++) _sampleAt(j / (n - 1))];
           final maxV = vals.reduce((a, b) => a > b ? a : b);
-          final avgIdx = _indexOf(myAvg, n);
-          final maxIdx = _indexOf(myMax, n);
+          // 값이 0(해당 탭에서 안 쓰는 쪽)이면 -1 → 마커·말풍선 안 그린다.
+          // (예: 평균 탭에서 myMax=0인데 0이 왼쪽 끝 칸으로 찍혀 '내 최고 속도'가
+          //  엉뚱하게 뜨던 문제 방지.)
+          final avgIdx = myAvg > 0 ? _indexOf(myAvg, n) : -1;
+          final maxIdx = myMax > 0 ? _indexOf(myMax, n) : -1;
           double barH(int i) => (vals[i] / maxV * _maxH).clamp(2.0, _maxH);
 
           return Stack(
@@ -385,22 +454,13 @@ class DataLabDistributionChart extends StatelessWidget {
                 ),
               ),
               // 내 평균 / 내 최고 말풍선 — 해당 막대 **바로 위**에 붙는다.
-              _pill(
-                '내 평균 속도',
-                avgIdx,
-                pitch,
-                _kMineAvg,
-                c.maxWidth,
-                barH(avgIdx),
-              ),
-              _pill(
-                '내 최고 속도',
-                maxIdx,
-                pitch,
-                _kMineMax,
-                c.maxWidth,
-                barH(maxIdx),
-              ),
+              // 값이 있는(>0) 쪽만 그린다.
+              if (avgIdx >= 0)
+                _pill('내 평균 속도', avgIdx, pitch, _kMineAvg, c.maxWidth,
+                    barH(avgIdx)),
+              if (maxIdx >= 0)
+                _pill('내 최고 속도', maxIdx, pitch, _kMineMax, c.maxWidth,
+                    barH(maxIdx)),
             ],
           );
         },
@@ -504,8 +564,8 @@ class DataLabRadarChart extends StatelessWidget {
     final cosA = math.cos(a);
     // 라벨은 격자선 바깥에 둔다. 좌·우 축은 각각 바깥쪽으로 붙여야
     // 긴 이름(평균속도·최고속도)이 선을 타고 들어오지 않는다.
-    final x = c + cosA * (radius + 10);
-    final y = c + math.sin(a) * (radius + 14);
+    final x = c + cosA * (radius + 5);
+    final y = c + math.sin(a) * (radius + 7);
     final toRight = cosA > 0.1;
     final toLeft = cosA < -0.1;
     final text = Text(
@@ -517,10 +577,10 @@ class DataLabRadarChart extends StatelessWidget {
       ),
     );
     if (toRight) {
-      return Positioned(left: x + 6, top: y - 8, child: text);
+      return Positioned(left: x + 3, top: y - 8, child: text);
     }
     if (toLeft) {
-      return Positioned(right: size - x + 6, top: y - 8, child: text);
+      return Positioned(right: size - x + 3, top: y - 8, child: text);
     }
     return Positioned(
       left: x - 40,
@@ -561,9 +621,8 @@ class _RadarPainter extends CustomPainter {
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      // 목업은 검정에 투명도를 준다(표 헤더와 같은 방식). 흰색으로 흐리면
-      // 카드보다 밝아져서 선이 떠 보인다.
-      ..color = SDSColor.snowliveBlack.withOpacity(0.2);
+      // 다크 카드에서 검정 격자는 안 보여 흰색으로(사용자 요청).
+      ..color = SDSColor.snowliveWhite.withOpacity(0.35);
     final outer = Path();
     for (var i = 0; i < n; i++) {
       final p = pt(i, 1);
@@ -588,7 +647,8 @@ class _RadarPainter extends CustomPainter {
     }
     path.close();
 
-    canvas.drawPath(path, Paint()..color = const Color(0xFF2F5387));
+    // 내부 파란 채움은 더 투명하게(사용자 요청).
+    canvas.drawPath(path, Paint()..color = SDSColor.snowliveBlue.withOpacity(0.22));
     canvas.drawPath(
       path,
       Paint()
@@ -609,4 +669,193 @@ class _RadarPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _RadarPainter old) =>
       old.values != values || old.radius != radius;
+}
+
+/// 24시간 막대 분포 — 가로축이 0~24시, 각 시간대 막대 높이가 **그 시간대 라이딩
+/// 시간**이다. "주로 몇 시에 타는지"를 가장 직관적으로 보여준다(시계형 대체).
+/// 바닥에 0·6·12·18·24 시각 라벨을 달아 가로축을 읽게 한다. 디자인 톤 유지:
+/// 카드 그라데이션(보라)으로 채우고, 축/라벨은 옅은 흰색.
+class DataLabHourClock extends StatelessWidget {
+  /// 00시~23시 24칸의 값(라이딩 시간 등). 길이 24 가정(부족하면 0 채움).
+  final List<double> hours;
+
+  /// 막대 세로 그라데이션(위 → 아래). 시간 카드 톤과 맞춘다.
+  final List<Color> gradient;
+
+  const DataLabHourClock({
+    super.key,
+    required this.hours,
+    this.gradient = const [Color(0xFF8B5CF6), Color(0xFF5736B7)],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _HourBarsPainter(hours: hours, gradient: gradient),
+    );
+  }
+}
+
+class _HourBarsPainter extends CustomPainter {
+  final List<double> hours;
+  final List<Color> gradient;
+  _HourBarsPainter({required this.hours, required this.gradient});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final vals = List<double>.generate(
+        24, (i) => i < hours.length ? hours[i] : 0.0);
+    final maxV = vals.fold<double>(0, (p, v) => v > p ? v : p);
+
+    const labelH = 14.0; // 바닥 시각 라벨 영역.
+    const topPad = 4.0;
+    final baseY = size.height - labelH;
+    final chartH = (baseY - topPad).clamp(1.0, size.height);
+    final slot = size.width / 24; // 한 시간 한 칸.
+    final bw = (slot * 0.62).clamp(2.0, 10.0);
+
+    // 바닥선(옅게).
+    final axis = Paint()
+      ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, baseY), Offset(size.width, baseY), axis);
+
+    // 각 시간대 막대 — 값 0은 안 그린다(그 시간엔 안 탐).
+    for (var h = 0; h < 24; h++) {
+      final v = vals[h];
+      if (v <= 0) continue;
+      final frac = maxV > 0 ? (v / maxV).clamp(0.0, 1.0) : 0.0;
+      final bh = (frac * chartH).clamp(2.0, chartH);
+      final cx = slot * h + slot / 2;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh),
+        const Radius.circular(2),
+      );
+      final fill = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: gradient,
+        ).createShader(Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh));
+      canvas.drawRRect(rect, fill);
+    }
+
+    // 바닥 시각 라벨 0·6·12·18·24.
+    for (final h in [0, 6, 12, 18, 24]) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$h',
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 9,
+            color: SDSColor.snowliveWhite.withOpacity(0.45),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      var x = (slot * h) - tp.width / 2;
+      x = x.clamp(0.0, size.width - tp.width);
+      tp.paint(canvas, Offset(x, baseY + 2));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HourBarsPainter old) =>
+      old.hours != hours || old.gradient != gradient;
+}
+
+/// 범주형(요일 등) 막대 분포 — 시간대 막대(DataLabHourClock)와 **같은 바닥 기준**
+/// (라벨 영역 14px + x축 바닥선)으로 그려, 두 카드의 x축 위치가 정확히 맞는다.
+/// 각 칸 가운데에 라벨(월~일)을 단다.
+class DataLabCategoryBars extends StatelessWidget {
+  final List<double> values;
+  final List<String> labels; // 칸마다 하나(값 길이와 같다고 가정).
+  final List<Color> gradient;
+
+  const DataLabCategoryBars({
+    super.key,
+    required this.values,
+    required this.labels,
+    this.gradient = const [Color(0xFF3D83ED), Color(0xFF234B87)],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.infinite,
+      painter: _CategoryBarsPainter(
+          values: values, labels: labels, gradient: gradient),
+    );
+  }
+}
+
+class _CategoryBarsPainter extends CustomPainter {
+  final List<double> values;
+  final List<String> labels;
+  final List<Color> gradient;
+  _CategoryBarsPainter(
+      {required this.values, required this.labels, required this.gradient});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = values.length;
+    if (n == 0) return;
+    final maxV = values.fold<double>(0, (p, v) => v > p ? v : p);
+
+    const labelH = 14.0; // 시간대 막대와 동일한 바닥 라벨 영역.
+    const topPad = 4.0;
+    final baseY = size.height - labelH;
+    final chartH = (baseY - topPad).clamp(1.0, size.height);
+    final slot = size.width / n;
+    final bw = (slot * 0.5).clamp(3.0, 18.0);
+
+    // x축 바닥선.
+    canvas.drawLine(
+      Offset(0, baseY),
+      Offset(size.width, baseY),
+      Paint()
+        ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+        ..strokeWidth = 1,
+    );
+
+    for (var i = 0; i < n; i++) {
+      final cx = slot * i + slot / 2;
+      final v = values[i];
+      if (v > 0) {
+        final frac = maxV > 0 ? (v / maxV).clamp(0.0, 1.0) : 0.0;
+        final bh = (frac * chartH).clamp(2.0, chartH);
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh),
+          const Radius.circular(2),
+        );
+        final fill = Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: gradient,
+          ).createShader(Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh));
+        canvas.drawRRect(rect, fill);
+      }
+      // 칸마다 라벨(가운데).
+      if (i < labels.length) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: labels[i],
+            style: SDSTextStyle.regular.copyWith(
+              fontSize: 9,
+              color: SDSColor.snowliveWhite.withOpacity(0.45),
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(cx - tp.width / 2, baseY + 2));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CategoryBarsPainter old) =>
+      old.values != values ||
+      old.labels != labels ||
+      old.gradient != gradient;
 }

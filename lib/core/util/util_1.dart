@@ -50,18 +50,12 @@ class GetDatetime{
   }
 
   String yyyymmddFormatFromString(String dateString) {
-    // 입력된 문자열을 DateTime으로 파싱
-    DateTime? dateTime;
-    try {
-      dateTime = DateTime.parse(dateString);
-    } catch (e) {
-      throw FormatException("Invalid date format. Please use 'YYYY-MM-DD'.");
-    }
-
-    // 원하는 형식으로 변환
-    final DateFormat formatter = DateFormat('yyyy.MM.dd');
-    final formattedDateTime = formatter.format(dateTime);
-    return formattedDateTime;
+    // 포매터는 절대 build를 죽이면 안 된다 — 예외를 던지지 않고 안전 폴백한다.
+    // (비-ISO/빈 문자열이 들어오면 예전엔 FormatException이 build로 전파돼
+    //  위젯 리빌드 크래시 루프가 났다. tryParse로 바꾸고 원본을 그대로 돌려준다.)
+    final dateTime = DateTime.tryParse(dateString.trim());
+    if (dateTime == null) return dateString;
+    return DateFormat('yyyy.MM.dd').format(dateTime);
   }
 
 

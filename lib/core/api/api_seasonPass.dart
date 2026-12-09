@@ -80,6 +80,23 @@ class SeasonPassAPI {
     return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
   }
 
+  /// 쿠폰 입력 → 결제 없이 해당 시즌 유료기능 해금.
+  Future<ApiResponse> redeemCoupon({
+    required int userId,
+    required String code,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/redeem-coupon/'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'user_id': userId, 'code': code}),
+    );
+    final body = json.decode(utf8.decode(response.bodyBytes));
+    if (response.statusCode == 200) {
+      return ApiResponse.success(body);
+    }
+    return ApiResponse.error(body);
+  }
+
   /// 환불 신청(RefundRequest 접수 — 실제 환불은 어드민 승인 시).
   Future<ApiResponse> requestRefund({
     required int userId,

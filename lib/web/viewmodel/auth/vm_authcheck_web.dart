@@ -31,6 +31,10 @@ class AuthCheckViewModelWeb extends GetxController {
 
   Future<void> checkAuth() async {
     _status.value = WebAuthStatus.checking;
+    // 앱 인앱 웹뷰 로그인 핸드오프 — URL에 ?token=<customToken>이 있으면(앱이 자기
+    // Firebase ID토큰을 백엔드에 넘겨 받아온 커스텀 토큰), authStateChanges 확인 전에
+    // 먼저 로그인시켜 같은 계정으로 세션을 만든다. 일반 웹 접속엔 token이 없어 무시된다.
+    await _consumeWebviewToken();
     // authStateChanges().first: Firebase가 저장된 세션을 복원할 때까지 대기 (currentUser는 초기에 null일 수 있음)
     final User? fbUser = await FirebaseAuth.instance.authStateChanges().first;
     // 과거에 쓰던 익명 세션이 브라우저에 남아 있으면, 그 계정이 콘솔에서 삭제됐거나
@@ -90,6 +94,30 @@ class AuthCheckViewModelWeb extends GetxController {
     await FirebaseAuth.instance.signOut();
     _userVM.resetUser();
     _status.value = WebAuthStatus.unauthenticated;
+  }
+
+  /// URL의 `token`(커스텀 토큰)을 소비해 signInWithCustomToken.
+  ///
+  /// 해시 라우팅이라 토큰은 실제 쿼리(`/?token=..#/season-pass`)나 프래그먼트 쿼리
+  /// (`/#/season-pass?token=..`) 어디에든 올 수 있어 둘 다 확인한다. 한 번 쓰면
+  /// 주소에서 지워(히스토리·재로드 시 재사용 방지) 깔끔하게 둔다. 실패해도
+  /// 조용히 넘어가(일반 로그인 플로우로 폴백) 전체가 막히지 않게 한다.
+  Future<void> _consumeWebviewToken() async {
+    try {
+      final base = Uri.base;
+      String? token = base.queryParameters['token'];
+      if (token == null || token.isEmpty) {
+        final frag = base.fragment; // 예: '/season-pass?token=xxx&inapp=1'
+        final qi = frag.indexOf('?');
+        if (qi >= 0) {
+          token = Uri.splitQueryString(frag.substring(qi + 1))['token'];
+        }
+      }
+      if (token == null || token.isEmpty) return;
+      await FirebaseAuth.instance.signInWithCustomToken(token);
+    } catch (_) {
+      // 토큰이 만료/위조/오류여도 일반 세션 확인으로 폴백한다.
+    }
   }
 
   int _asInt(dynamic v) => v is int ? v : int.parse('$v');

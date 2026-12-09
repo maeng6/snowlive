@@ -40,9 +40,17 @@ class CommunityAlarmViewModel extends GetxController {
         final List<dynamic> viewerIds = data?['viewer'] ?? [];
 
         // 내 user_id가 배열에 없으면 새 게시글 있음 (빨간점 + N뱃지 표시)
-        hasNewCommunity.value = !viewerIds.contains(_myUserId);
+        final next = !viewerIds.contains(_myUserId);
+        final changed = hasNewCommunity.value != next;
+        hasNewCommunity.value = next;
 
-        print('🔔 커뮤니티 알람 상태: ${hasNewCommunity.value ? "새 게시글 있음" : "읽음"} (viewerIds: $viewerIds, myUserId: $_myUserId)');
+        // 이 리스너는 '누가 읽든' 스냅샷이 떠서 매우 자주 호출된다. 예전엔 매번
+        // viewerIds 전체 배열까지 찍어 라이브 세션 로그가 비대해졌다(읽은 사람 수만큼
+        // 커짐). 내 상태가 실제로 바뀔 때만, 배열 없이 가볍게 남긴다.
+        if (changed) {
+          // ignore: avoid_print
+          print('🔔 커뮤니티 알람 상태: ${next ? "새 게시글 있음" : "읽음"}');
+        }
       } else {
         hasNewCommunity.value = false;
         print('🔔 커뮤니티 알람: community/community 문서가 존재하지 않음');

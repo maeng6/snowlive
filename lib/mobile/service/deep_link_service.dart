@@ -6,6 +6,8 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
+import 'package:com.snowlive/mobile/view/ride/v_rideDetailPage.dart';
+import 'package:com.snowlive/mobile/view/ride/v_rideListPage.dart';
 
 class DeepLinkService extends GetxService {
   late final AppLinks _appLinks;
@@ -81,7 +83,43 @@ class DeepLinkService extends GetxService {
   void _onUri(Uri uri) {
     if (uri.scheme == 'snowlive' && uri.host == 'paceface-link') {
       _handlePacefaceLink();
+      return;
     }
+    // 데이터랩 라이딩 경로 열기 — 유니버설 링크(https://app.snowlive.kr/datalab/...)와
+    // 커스텀 스킴(snowlive://datalab/...) 둘 다 받는다. 웹 PC의 '앱 열기'가 이 링크를 연다.
+    if (_isDataLabLink(uri)) {
+      _handleDataLabLink(uri);
+      return;
+    }
+  }
+
+  bool _isDataLabLink(Uri uri) {
+    // https://app.snowlive.kr/open/datalab/... (유니버설 링크) 또는
+    // snowlive://datalab/... (커스텀 스킴).
+    if (uri.host == 'app.snowlive.kr') return uri.pathSegments.contains('datalab');
+    return uri.scheme == 'snowlive' && uri.host == 'datalab';
+  }
+
+  /// `.../datalab/ride?track=<id>` → 궤적 상세, `.../datalab/routes?ids=...` → 라이딩 목록.
+  void _handleDataLabLink(Uri uri) {
+    final segs = uri.pathSegments;
+    String? kind;
+    if (uri.host == 'datalab') {
+      kind = segs.isNotEmpty ? segs.first : null; // snowlive://datalab/ride
+    } else {
+      // https://app.snowlive.kr/open/datalab/<kind> — 'datalab' 다음 세그먼트.
+      final i = segs.indexOf('datalab');
+      if (i >= 0 && i + 1 < segs.length) kind = segs[i + 1];
+    }
+    final track = int.tryParse(uri.queryParameters['track'] ?? '');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (kind == 'ride' && track != null) {
+        Get.to(() => RideDetailPage(trackId: track));
+      } else {
+        // routes(멀티)나 track 누락 시 라이딩 목록으로.
+        Get.to(() => const RideListPage());
+      }
+    });
   }
 
   Future<void> _handlePacefaceLink() async {

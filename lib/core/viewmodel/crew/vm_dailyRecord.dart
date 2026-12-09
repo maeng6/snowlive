@@ -58,7 +58,7 @@ class CrewDailyRecordViewModel extends GetxController {
         print('Error fetching riding records: \${response.error}');
       }
     } catch (e) {
-      print('Exception while fetching riding records: \$e');
+      print('Exception while fetching riding records: $e');
     } finally {
       isLoading.value = false;
     }
@@ -75,7 +75,7 @@ class CrewDailyRecordViewModel extends GetxController {
         print('Error fetching riding records: \${response.error}');
       }
     } catch (e) {
-      print('Exception while fetching riding records: \$e');
+      print('Exception while fetching riding records: $e');
     } finally {
       isLoading_refresh.value = false;
     }

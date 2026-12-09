@@ -83,21 +83,22 @@ class SetProfileViewModel extends GetxController {
 
 
   Future<bool> startSnowlive(Map<String, dynamic> body) async {
-    if (formKey.currentState!.validate()) {
+    // 폼 검증 실패면 조용히 false(호출부가 로딩 닫음). currentState null-safe.
+    if (!(formKey.currentState?.validate() ?? false)) return false;
+    try {
       ApiResponse response = await LoginAPI().registerUser(body);
       if (response.success) {
         _startSnowliveReturn = response.data;
         return true; // 성공 시 true 반환
-      } else {
-        CustomFullScreenDialog.cancelDialog();
-        Get.snackbar(
-          '회원가입 실패',
-          '잠시 후 다시 시도해주세요.',
-        );
-        return false; // 실패 시 false 반환
       }
+      Get.snackbar('회원가입 실패', '잠시 후 다시 시도해주세요.');
+      return false; // 실패 시 false — 호출부 finally가 로딩을 닫는다.
+    } catch (e) {
+      // registerUser는 이제 실패를 error로 돌려주지만, 혹시 모를 예외도 무한로딩 방지.
+      print('startSnowlive error: $e');
+      Get.snackbar('회원가입 실패', '잠시 후 다시 시도해주세요.');
+      return false;
     }
-    return false; // 폼 검증 실패 시 false 반환
   }
 
 

@@ -2,24 +2,52 @@ import 'dart:math' as math;
 
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
+import 'package:com.snowlive/core/widget/ride/ride_turns.dart';
 import 'package:flutter/material.dart';
 
 /// 누적 궤적 1건의 입력(백엔드 season/ride-tracks/ 응답 항목).
 class RideTrackLine {
   final int ridingTrackId;
   final String? slope;
+  final String? resortName;
   final List<List<double>> coords; // [[lng,lat], ...]
   final List<double> t; // per-point ms (없으면 빈 배열)
+  final List<double> spd; // per-point km/h (없으면 빈 배열)
   final List<List<double>> area; // 슬로프 외곽 링 [[lng,lat], ...]
   final List<List<double>> axis; // 진행축
+  final List<RideImuEvent> imuEvents; // 자이로 턴점
+  // per-route 메트릭(멀티 메트릭 토글 표시용)
+  final double? avgSpeed;
+  final double? maxSpeed;
+  final int? turnCount;
+  final int? turnShort;
+  final int? turnMedium;
+  final int? turnLong;
+  final double? turnRadiusAvg;
+  final int? turnSymmetry;
+  final String? turnSrc;
+  final DateTime? rideTime; // 라이딩 시각(KST) — 이미지 저장 파일명용
 
   RideTrackLine({
     required this.ridingTrackId,
     this.slope,
+    this.resortName,
     required this.coords,
     this.t = const [],
+    this.spd = const [],
     this.area = const [],
     this.axis = const [],
+    this.imuEvents = const [],
+    this.avgSpeed,
+    this.maxSpeed,
+    this.turnCount,
+    this.turnShort,
+    this.turnMedium,
+    this.turnLong,
+    this.turnRadiusAvg,
+    this.turnSymmetry,
+    this.turnSrc,
+    this.rideTime,
   });
 
   factory RideTrackLine.fromJson(Map<String, dynamic> j) {
@@ -49,6 +77,9 @@ class RideTrackLine {
     final tms = (j['t'] is List)
         ? (j['t'] as List).map((e) => (e is num) ? e.toDouble() : 0.0).toList()
         : <double>[];
+    final spd = (j['spd'] is List)
+        ? (j['spd'] as List).map((e) => (e is num) ? e.toDouble() : 0.0).toList()
+        : <double>[];
 
     // area: Polygon.coords → [ [ [lng,lat], ... ] ] (링 리스트). 외곽 링만.
     List<List<double>> ring = const [];
@@ -60,13 +91,29 @@ class RideTrackLine {
         ring = coordPairs(a);
       }
     }
+    double? d(dynamic v) => (v is num) ? v.toDouble() : null;
+    int? ii(dynamic v) => (v is num) ? v.toInt() : null;
     return RideTrackLine(
       ridingTrackId: (j['riding_track_id'] as num?)?.toInt() ?? 0,
       slope: j['slope']?.toString(),
+      resortName: j['resort_name']?.toString(),
       coords: coords,
       t: tms,
+      spd: spd,
       area: ring,
       axis: coordPairs(j['axis']),
+      imuEvents: RideImuEvent.listFrom(j['imu_events']),
+      avgSpeed: d(j['avg_speed']),
+      maxSpeed: d(j['max_speed']),
+      turnCount: ii(j['turn_count']),
+      turnShort: ii(j['turn_short']),
+      turnMedium: ii(j['turn_medium']),
+      turnLong: ii(j['turn_long']),
+      turnRadiusAvg: d(j['turn_radius_avg']),
+      turnSymmetry: ii(j['turn_symmetry']),
+      turnSrc: j['turn_src']?.toString(),
+      rideTime: rideDateTimeFromJson(j['pass_time']) ??
+          rideDateTimeFromJson(j['started_at']),
     );
   }
 }
@@ -82,10 +129,21 @@ class RideMultiTrackPainter extends CustomPainter {
   /// 캔버스 바탕. 데이터랩 팝업처럼 자기 배경색이 있는 화면에서 맞춰 넘긴다.
   final Color? background;
 
+  /// 턴 점 / 턴 반경 오버레이 토글(어드민 동일, 선택된 모든 궤적에 적용).
+  final bool showTurns;
+  final bool showRadius;
+
+  /// 0..1 : 각 궤적을 그만큼만 그린다(영상 저장용 점진 재생). 1이면 전체(정지).
+  /// 투영·배치는 전체 궤적 기준이라 프레임이 흔들리지 않고 궤적만 자라난다.
+  final double progress;
+
   RideMultiTrackPainter({
     required this.lines,
     this.showGpsPoints = false,
     this.background,
+    this.showTurns = false,
+    this.showRadius = false,
+    this.progress = 1.0,
   });
 
   static const Color _bg = Color(0xFF0B1220);
@@ -97,6 +155,9 @@ class RideMultiTrackPainter extends CustomPainter {
     Color(0xFF3D83ED), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFFEC4899),
     Color(0xFFA855F7), Color(0xFF14B8A6), Color(0xFFEF4444), Color(0xFF84CC16),
   ];
+
+  /// 범례(legend)가 라인 색을 맞출 수 있게 팔레트를 공개한다.
+  static List<Color> get palette => _palette;
 
   static const double _gapM = 70.0;
   static const double _tailKmh = 2.0;
@@ -216,8 +277,13 @@ class RideMultiTrackPainter extends CustomPainter {
 
     // 각 궤적
     for (int idx = 0; idx < trimmed.length; idx++) {
-      final tr = trimmed[idx];
+      var tr = trimmed[idx];
       if (tr.length < 2) continue;
+      // 영상 저장(progress<1): 전체 투영은 두고 그릴 점만 앞에서부터 자른다.
+      if (progress < 1.0 && tr.length > 2) {
+        final keep = (tr.length * progress).round().clamp(2, tr.length);
+        tr = tr.sublist(0, keep);
+      }
       final color = _palette[idx % _palette.length];
       final raw = tr.map(map).toList();
 
@@ -257,6 +323,24 @@ class RideMultiTrackPainter extends CustomPainter {
       }
       canvas.drawCircle(raw.first, single ? 6 : 4.5, Paint()..color = _start);
       canvas.drawCircle(raw.last, single ? 6 : 4.5, Paint()..color = _end);
+
+      // 턴 점/턴 반경 오버레이(선택한 각 궤적마다, 어드민 동일).
+      if (showTurns || showRadius) {
+        final ln = lines[idx];
+        final tlat = tr.map((p) => p[1]).toList();
+        final tlng = tr.map((p) => p[0]).toList();
+        final tt = ln.t.length >= tr.length ? ln.t.sublist(0, tr.length) : ln.t;
+        RideTurnsOverlay.paint(
+          canvas,
+          lat: tlat,
+          lng: tlng,
+          t: tt,
+          imu: ln.imuEvents,
+          toPx: (lng, lat) => map([lng, lat]),
+          showTurns: showTurns,
+          showRadius: showRadius,
+        );
+      }
     }
 
     if (single) {
@@ -294,5 +378,8 @@ class RideMultiTrackPainter extends CustomPainter {
   bool shouldRepaint(covariant RideMultiTrackPainter old) =>
       old.lines != lines ||
       old.showGpsPoints != showGpsPoints ||
-      old.background != background;
+      old.background != background ||
+      old.showTurns != showTurns ||
+      old.showRadius != showRadius ||
+      old.progress != progress;
 }

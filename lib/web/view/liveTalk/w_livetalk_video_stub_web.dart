@@ -7,5 +7,6 @@ Widget liveTalkVideoView({
   double radius = 0,
   String fit = 'contain',
   String background = '#000',
+  bool controls = false,
 }) =>
     const SizedBox.expand();

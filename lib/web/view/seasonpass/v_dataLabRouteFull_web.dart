@@ -12,14 +12,23 @@
 /// 객체를 arguments로 넘기면 새로고침·주소 공유에서 빈 화면이 된다.
 library;
 
+import 'dart:typed_data';
+
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/util/datalab_route_capture_web.dart';
+import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
+import 'package:com.snowlive/web/util/web_image_save_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routeCanvas_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_saving_overlay_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_bottom_fixed_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
@@ -99,15 +108,47 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   RideDetail? _detail;
   String _slopeName = '';
 
-  DataLabRouteTab _tab = DataLabRouteTab.route3d;
+  DataLabRouteTab _tab = DataLabRouteTab.map;
   double _speed = kDataLabRouteDefaultSpeed;
   bool _speedMenuOpen = false;
   bool _videoMode = false;
+  bool _saving = false;
+
+  /// 턴 점 / 턴 반경 토글(2D 루트·맵 스타일), 지표 표시(모든 탭).
+  bool _showTurns = false;
+  bool _showRadius = false;
+  final Set<String> _metrics = {};
+  bool _metricMenuOpen = false;
+
+  /// 2D 루트 배경을 지도로 볼지(알약 '배경' 토글). 캔버스 대신 여기서 제어한다.
+  bool _bgMap = false;
+
+  bool get _turnToggleVisible =>
+      _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
+
+  /// 저장 알약(이미지/영상) 노출 탭.
+  bool get _showSaveTab =>
+      _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
+
+  /// 배속 알약 노출: 3D·루트추적은 항상, 맵 스타일은 영상 모드일 때.
+  bool get _speedVisibleTab =>
+      dataLabRouteSpeedVisible(_tab) ||
+      (_tab == DataLabRouteTab.map && _videoMode);
+
+  /// 세로 알약 열에서 '배속'이 몇 번째인지(메뉴를 그 알약 아래에 띄우기 위함).
+  int get _speedPillIndex {
+    var i = 1; // 지표 다음
+    if (_turnToggleVisible) i += 2; // 턴·반경
+    if (_tab == DataLabRouteTab.map) i += 1; // 맵 스타일 '배경' 버튼 자리(JS 오버레이)
+    if (_showSaveTab) i += 1; // 이미지/영상 저장
+    return i;
+  }
 
   @override
   void initState() {
     super.initState();
     _slopeName = Get.parameters['slope'] ?? '';
+    _loadToggles();
     _load();
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
@@ -119,6 +160,21 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   void dispose() {
     _authWorker?.dispose();
     super.dispose();
+  }
+
+  /// 저장해 둔 턴·반경·지표 토글을 불러온다(한 번 켜면 기억).
+  Future<void> _loadToggles() async {
+    final turns = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kTurns);
+    final radius = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kRadius);
+    final metrics = await DataLabTogglePrefs.getMetrics();
+    if (!mounted) return;
+    setState(() {
+      _showTurns = turns;
+      _showRadius = radius;
+      _metrics
+        ..clear()
+        ..addAll(metrics);
+    });
   }
 
   Future<void> _load() async {
@@ -173,7 +229,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     child: Padding(
       padding: webSubPagePadding(context, bottom: 16),
       child: WebPageHeader(
-        title: '라이딩 궤적',
+        title: '라이딩 경로',
         onBack: _back,
         actions: [
           if (_slopeName.isNotEmpty)
@@ -199,7 +255,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           '궤적을 불러오지 못했어요.',
           style: SDSTextStyle.regular.copyWith(
             fontSize: 14,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: SDSColor.gray900.withOpacity(0.5),
           ),
         ),
       );
@@ -213,6 +269,14 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             speed: _speed,
             videoMode: _videoMode,
             onVideoModeChanged: (v) => setState(() => _videoMode = v),
+            showTurns: _showTurns,
+            showRadius: _showRadius,
+            // 배경(지도) 전환은 좌상단 알약으로 옮겨 여기서 제어한다.
+            bgMap: _bgMap,
+            onBgMapChanged: (v) => setState(() => _bgMap = v),
+            // 맵 스타일 흰 음영 '배경' 버튼을 좌상단 알약열(지표·턴·반경) 아래로 내려
+            // 가려지지 않게 한다 = 반경 아래.
+            mapShadeBtnTop: _kPillTop + 3 * (_kPillH + _kPillGap),
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
             toggleBottom: _kToggleBottom,
@@ -225,11 +289,21 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             chartPadding: const EdgeInsets.fromLTRB(20, 60, 20, 72),
           ),
         ),
+        // 지표 칩 — 알약 줄 아래 우측.
+        if (_metrics.isNotEmpty)
+          Positioned(
+            top: _kPillTop + _kPillH + 10,
+            right: 12,
+            child: DataLabMetricOverlay(
+              record: _detail!.record,
+              metrics: _metrics,
+            ),
+          ),
+        // 알약은 **좌상단 세로 배치**(사용자 확정): 지표·턴·반경·배경 …
         Positioned(
-          left: 0,
-          right: 0,
+          left: 12,
           top: _kPillTop,
-          child: Center(child: _pillRow()),
+          child: _pillColumn(),
         ),
         Positioned(
           left: _kBarSide,
@@ -251,36 +325,112 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           ),
         if (_speedMenuOpen)
           Positioned(
-            left: 0,
-            right: 0,
-            top: _kPillTop + _kPillH + 8,
-            child: Center(child: _speedMenu()),
+            // '배속' 알약의 세로 위치 바로 아래로 연다(탭마다 열 구성이 달라 동적 계산).
+            left: 12,
+            top: _kPillTop +
+                _speedPillIndex * (_kPillH + _kPillGap) +
+                _kPillH +
+                8,
+            child: _speedMenu(),
           ),
+        // 지표 선택 메뉴.
+        if (_metricMenuOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => setState(() => _metricMenuOpen = false),
+            ),
+          ),
+        if (_metricMenuOpen)
+          Positioned(
+            left: 12,
+            top: _kPillTop + _kPillH + 8,
+            child: DataLabMetricMenu(
+              selected: _metrics,
+              onToggle: (k) {
+                setState(() {
+                  if (!_metrics.add(k)) _metrics.remove(k);
+                });
+                DataLabTogglePrefs.setMetrics(_metrics);
+              },
+            ),
+          ),
+        // 이미지 저장 중 — 전체 화면을 덮는 커스텀 로딩(탭 차단 + 스피너 + 안내).
+        if (_saving) const Positioned.fill(child: DataLabSavingOverlay()),
       ],
     );
   }
 
   // ───────────────────────── 알약 줄 ─────────────────────────
 
-  /// 2D 루트에서 `영상`을 고르면 저장 버튼을 숨긴다 —
-  /// 웹에서는 영상을 만들 수 없다(앱 전용).
-  Widget _pillRow() {
-    final showSave = _tab == DataLabRouteTab.route2d && !_videoMode;
-    return Row(
+  /// 좌상단 **세로** 알약 열(사용자 확정): 지표 · 턴 · 반경 · 배경 · (이미지 저장
+  /// · 배속 · 가이드는 탭에 따라). 2D 루트에서 `영상`을 고르면 저장 버튼은 숨긴다.
+  Widget _pillColumn() {
+    // 저장은 2D 루트 + 맵 스타일 탭에서(둘 다 이미지/영상 지원).
+    final showSave =
+        _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
+    final items = <Widget>[
+      _togglePill('지표', _metrics.isNotEmpty,
+          () => setState(() => _metricMenuOpen = !_metricMenuOpen)),
+      if (_turnToggleVisible) ...[
+        _togglePill('턴', _showTurns, () {
+          setState(() => _showTurns = !_showTurns);
+          DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
+        }),
+        _togglePill('반경', _showRadius, () {
+          setState(() => _showRadius = !_showRadius);
+          DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
+        }),
+      ],
+      // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정).
+      // 흰 음영 조절 '배경' 버튼은 맵 스타일 탭에서 지도 위 JS 오버레이로 뜬다 —
+      // 반경 바로 밑(index 3)에 떠서, 여기 같은 자리에 빈칸을 둬 아래 알약(저장·배속)이
+      // 한 칸 밀리게 한다. 안 그러면 저장 알약이 '배경' 버튼을 덮어 가려진다.
+      if (_tab == DataLabRouteTab.map) const SizedBox(height: _kPillH),
+      if (showSave)
+        _pill(
+          _saving ? '저장 중…' : (_videoMode ? '영상 저장' : '이미지 저장'),
+          _saving ? () {} : _saveImage,
+          leading: _saveIcon(),
+        ),
+      if (_speedVisibleTab) _speedPill(),
+      // 가이드는 3D·루트추적에서만.
+      if (!_turnToggleVisible) _pill('가이드', _openGuide, leading: _infoIcon()),
+    ];
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (showSave) ...[
-          _pill('이미지 저장', _saveImage, leading: _saveIcon()),
-          const SizedBox(width: _kPillGap),
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(height: _kPillGap),
+          items[i],
         ],
-        if (dataLabRouteSpeedVisible(_tab)) ...[
-          _speedPill(),
-          const SizedBox(width: _kPillGap),
-        ],
-        _pill('가이드', _openGuide, leading: _infoIcon()),
       ],
     );
   }
+
+  /// 켜짐이 또렷한 토글 알약(턴·반경·지표). 켜지면 검정 채움 + 흰 글자.
+  Widget _togglePill(String label, bool on, VoidCallback onTap) => Material(
+        color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+        borderRadius: BorderRadius.circular(_kPillH / 2),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(_kPillH / 2),
+          child: Container(
+            height: _kPillH,
+            padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: _kPillFont,
+                height: _kPillLineH / _kPillFont,
+                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+              ),
+            ),
+          ),
+        ),
+      );
 
   /// [leading]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
   Widget _pill(String label, VoidCallback onTap, {Widget? leading}) => Material(
@@ -321,11 +471,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     color: SDSColor.gray900,
   );
 
-  Widget _saveIcon() => const Icon(
-    Icons.file_download_outlined,
-    size: _kPillIcon,
-    color: SDSColor.gray900,
-  );
+  // 다운로드 아이콘(공용) — 폰트·에셋 비의존 CustomPaint라 어느 브라우저서든 보인다.
+  Widget _saveIcon() =>
+      const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray900);
 
   Widget _speedPill() => Material(
     color: SDSColor.snowliveWhite,
@@ -395,14 +543,20 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     padding: const EdgeInsets.all(_kBarPad),
     child: Row(
       children: [
-        for (final t in DataLabRouteTab.values) ...[
-          if (t != DataLabRouteTab.values.first)
-            const SizedBox(width: _kTabGap),
+        for (final t in _kVisibleTabs) ...[
+          if (t != _kVisibleTabs.first) const SizedBox(width: _kTabGap),
           Expanded(child: _tabItem(t)),
         ],
       ],
     ),
   );
+
+  /// 표시할 탭 — 2D 루트는 제외(사용자 요청). 맵 스타일이 이미지/영상을 다 담당한다.
+  static const List<DataLabRouteTab> _kVisibleTabs = [
+    DataLabRouteTab.map,
+    DataLabRouteTab.route3d,
+    DataLabRouteTab.tracking,
+  ];
 
   Widget _tabItem(DataLabRouteTab t) {
     final on = t == _tab;
@@ -442,14 +596,83 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     filledPrimary: false,
   );
 
-  /// 이미지 저장은 PC 팝업과 같은 상태 — 캔버스 캡처 연결은 아직이다.
-  void _saveImage() {
-    showWebBoxPopup(
-      context: context,
-      title: '이미지 저장',
-      message: '캔버스 캡처 연결은 다음 단계에서 붙입니다.',
-      primaryLabel: '확인',
-      filledPrimary: false,
-    );
+  /// 2D 궤적을 오프스크린 렌더해 이미지(PNG)·영상(GIF)으로 저장한다.
+  Future<void> _saveImage() async {
+    final d = _detail;
+    if (_saving || d == null) return;
+    setState(() => _saving = true);
+    try {
+      // 파일명 날짜·시간 = 그 라이딩 기록 시각(KST). 없으면 현재시각.
+      final stamp = rideFileStamp(d.record?.rideTime);
+      // 맵 스타일 탭: 화면의 실제 지도 위에 궤적을 얹어 저장(지도까지 캡쳐).
+      // 영상이면 지도 배경 위 재생 GIF, 이미지면 PNG. 지도 캡쳐 실패 시 2D 페인터로 폴백.
+      if (_tab == DataLabRouteTab.map) {
+        Uint8List bytes;
+        String mime = _videoMode ? 'image/gif' : 'image/png';
+        String ext = _videoMode ? 'gif' : 'png';
+        if (_videoMode) {
+          // ① 실제 동영상(MediaRecorder·부드럽고 고화질) → ② 지도배경 GIF → ③ 2D 페인터 GIF.
+          try {
+            final v = await captureRouteMapVideo(speed: _speed);
+            bytes = v.bytes;
+            mime = v.mime;
+            ext = v.ext;
+          } catch (_) {
+            try {
+              bytes = await captureRouteMapGif();
+            } catch (_) {
+              bytes = await captureSingleRouteGif(d,
+                  showTurns: _showTurns, showRadius: _showRadius);
+            }
+          }
+        } else {
+          try {
+            bytes = await captureRouteMapPng();
+          } catch (_) {
+            bytes = await captureSingleRoutePng(d,
+                showTurns: _showTurns, showRadius: _showRadius);
+          }
+        }
+        if (!mounted) return;
+        final fn = 'snowlive_route_$stamp.$ext';
+        final result =
+            await saveWebBytesToDevice(bytes: bytes, filename: fn, mime: mime);
+        // 아이폰: 캡쳐가 길어 Safari가 공유 시트를 막은 경우(needsUserTap) —
+        // 이미 만들어둔 파일로 '저장' 한 번 더 탭.
+        if (result == WebImageSaveResult.needsUserTap && mounted) {
+          final ok = await showWebConfirmDialog(
+            context: context,
+            title: '${_videoMode ? '영상' : '이미지'}이 준비됐어요',
+            message: '저장하려면 공유 화면에서\n저장을 눌러주세요.',
+            confirmLabel: '저장',
+          );
+          if (ok && mounted) {
+            await shareWebBytesNow(bytes: bytes, filename: fn, mime: mime);
+          }
+        }
+      } else if (_videoMode) {
+        final bytes = await captureSingleRouteGif(d,
+            showTurns: _showTurns, showRadius: _showRadius);
+        await saveWebBytesToDevice(
+            bytes: bytes, filename: 'snowlive_route_$stamp.gif', mime: 'image/gif');
+      } else {
+        final bytes = await captureSingleRoutePng(d,
+            showTurns: _showTurns, showRadius: _showRadius);
+        await saveWebBytesToDevice(
+            bytes: bytes, filename: 'snowlive_route_$stamp.png', mime: 'image/png');
+      }
+    } catch (e) {
+      if (mounted) {
+        showWebBoxPopup(
+          context: context,
+          title: '저장 실패',
+          message: '궤적을 저장하지 못했어요.\n$e',
+          primaryLabel: '확인',
+          filledPrimary: false,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 }

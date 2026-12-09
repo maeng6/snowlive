@@ -231,6 +231,10 @@ class LiveTalkFeedItemWeb extends StatelessWidget {
                           child: liveTalkVideoView(
                             url: item.imageUrl!,
                             radius: kLiveTalkFeedImageRadius,
+                            // 정사각형 박스를 꽉 채워 위아래를 자른다(앱 피드와 동일).
+                            // 영상은 정사각형(720x720)으로 저장되므로 크롭해도 하단
+                            // 워터마크가 잘리지 않는다.
+                            fit: 'cover',
                           ),
                         ),
                       )

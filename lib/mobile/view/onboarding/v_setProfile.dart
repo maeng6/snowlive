@@ -326,10 +326,14 @@ class SetProfileView extends StatelessWidget {
                                         onPressed: (_setProfileViewModel.activeCheckDisplaynameButton == true && !_setProfileViewModel.isCheckedDisplayName)
                                             ? () async {
                                           CustomFullScreenDialog.showDialog();
-                                          await _setProfileViewModel.checkDisplayName({
-                                            "display_name": _setProfileViewModel.textEditingController.text,
-                                          });
-                                          CustomFullScreenDialog.cancelDialog();
+                                          // 체크 요청이 지연/실패해도 로딩을 반드시 닫는다(무한로딩 방지).
+                                          try {
+                                            await _setProfileViewModel.checkDisplayName({
+                                              "display_name": _setProfileViewModel.textEditingController.text,
+                                            });
+                                          } finally {
+                                            CustomFullScreenDialog.cancelDialog();
+                                          }
                                           FocusScope.of(context).unfocus();
                                           textFocus.unfocus();
                                           if (!_setProfileViewModel.isCheckedDisplayName)
@@ -641,53 +645,55 @@ class SetProfileView extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                     child: ElevatedButton(
                       onPressed: () async {
+                        // Firebase 세션이 끊겼으면(uid null) 강제 언래핑 크래시로 로딩이
+                        // 영영 안 닫혔다 → 먼저 가드하고 로그인부터 다시 하게 안내한다.
+                        final _uid = FirebaseAuth.instance.currentUser?.uid;
+                        if (_uid == null) {
+                          Get.snackbar('로그인 필요', '로그인이 만료됐어요. 다시 로그인해주세요.');
+                          return;
+                        }
                         CustomFullScreenDialog.showDialog();
-                        print(FirebaseAuth.instance.currentUser!.uid);
-                        print(FirebaseAuth.instance.currentUser!.uid);
-                        print(_setProfileViewModel.selectedResortIndex + 1);
-                        print( _notificationController.deviceID);
-                        print(_setProfileViewModel.profileImageUrl);
-                        print(_notificationController.deviceToken);
-                        print(_setProfileViewModel.displayName);
-                        print(_setProfileViewModel.selectedSkiOrBoard);
-                        print(_setProfileViewModel.selectedSex);
-                        await _setProfileViewModel.getImageUrl();
-                        // 가입 시 실제 기기 UDID를 device_id로 저장(교차기기 중복방지 가드 기준값).
-                        // 조회 실패/시뮬레이터면 '1' 폴백 — 다음 앱 시작 때 authcheck가 실제값으로 치유.
-                        String _signupDeviceId = '1';
+                        // 어느 단계에서 예외가 나도 로딩을 반드시 닫는다(무한로딩 방지).
                         try {
-                          final _udid = await FlutterUdid.udid;
-                          if (_udid != null &&
-                              _udid.isNotEmpty &&
-                              !_udid.toLowerCase().contains('simulator')) {
-                            _signupDeviceId = _udid;
+                          await _setProfileViewModel.getImageUrl();
+                          // 가입 시 실제 기기 UDID를 device_id로 저장(교차기기 중복방지 가드 기준값).
+                          // 조회 실패/시뮬레이터면 '1' 폴백 — 다음 앱 시작 때 authcheck가 실제값으로 치유.
+                          String _signupDeviceId = '1';
+                          try {
+                            final _udid = await FlutterUdid.udid;
+                            if (_udid != null &&
+                                _udid.isNotEmpty &&
+                                !_udid.toLowerCase().contains('simulator')) {
+                              _signupDeviceId = _udid;
+                            }
+                          } catch (_) {}
+                          bool isSuccess = await _setProfileViewModel.startSnowlive({
+                            "uid": _uid,
+                            "email": "$_uid@1.com",
+                            "favorite_resort": _setProfileViewModel.selectedResortIndex + 1,
+                            "device_id": _signupDeviceId,
+                            "device_token": '1',
+                            "profile_image_url_user": _setProfileViewModel.profileImageUrl,
+                            "display_name": _setProfileViewModel.displayName,
+                            "skiorboard": _setProfileViewModel.selectedSkiOrBoard,
+                            "sex": _setProfileViewModel.selectedSex,
+                          });
+                          if (isSuccess) {
+                            _userViewModel.updateUserModel_data(_setProfileViewModel.startSnowliveReturn);
+                            await getSecureStorage().write(key: 'localUid', value: _uid);
+                            await getSecureStorage().write(key: 'device_id', value: _signupDeviceId);
+                            await getSecureStorage().write(key: 'device_token', value: '1');
+                            await getSecureStorage().write(key: 'user_id', value: _userViewModel.user.user_id.toString());
+                            Get.offAllNamed(AppRoutes.mainHome); // 성공 시 메인 홈 이동
+                          } else {
+                            // 실패 시 startSnowlive가 스낵바로 안내함(홈 이동 안 함).
+                            print('회원가입 실패: 서버 등록 문제');
                           }
-                        } catch (_) {}
-                        bool isSuccess = await _setProfileViewModel.startSnowlive({
-                          "uid": FirebaseAuth.instance.currentUser!.uid,
-                          "email": "${FirebaseAuth.instance.currentUser!.uid}@1.com",
-                          "favorite_resort": _setProfileViewModel.selectedResortIndex + 1,
-                          "device_id": _signupDeviceId,
-                          "device_token": '1',
-                          //"device_token": _notificationController.deviceToken,
-                          "profile_image_url_user": _setProfileViewModel.profileImageUrl,
-                          "display_name": _setProfileViewModel.displayName,
-                          "skiorboard": _setProfileViewModel.selectedSkiOrBoard,
-                          "sex": _setProfileViewModel.selectedSex,
-                        });
-                        if (isSuccess) {
-                          _userViewModel.updateUserModel_data(_setProfileViewModel.startSnowliveReturn);
-                          await getSecureStorage().write(key: 'localUid', value: FirebaseAuth.instance.currentUser!.uid);
-                          await getSecureStorage().write(key: 'device_id', value: _signupDeviceId);
-                          await getSecureStorage().write(key: 'device_token', value: '1');
-                          //await getSecureStorage().write(key: 'device_token', value: _notificationController.deviceToken);
-                          await getSecureStorage().write(key: 'user_id', value: _userViewModel.user.user_id.toString());
+                        } catch (e) {
+                          print('회원가입 처리 중 예외: $e');
+                          Get.snackbar('회원가입 실패', '잠시 후 다시 시도해주세요.');
+                        } finally {
                           CustomFullScreenDialog.cancelDialog();
-                          Get.offAllNamed(AppRoutes.mainHome); // 성공 시 메인 홈 이동
-                        } else {
-                          CustomFullScreenDialog.cancelDialog();
-                          // 실패 시 사용자에게 알림이 표시되고 홈으로 이동하지 않음
-                          print('회원가입 실패: 서버 등록 문제');
                         }
                       },
                       style: TextButton.styleFrom(

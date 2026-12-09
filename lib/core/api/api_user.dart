@@ -25,14 +25,23 @@ class UserAPI {
   print('📡 getUserInfo URL: $uri');
   print('📡 fcm_token 전달: ${fcm_token != null && fcm_token.isNotEmpty}');
 
-  final response = await http.get(uri);
-
-    if(response.statusCode==200){
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.success(data);
-    } else{
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    // 로그인 직후 유저모델 로딩의 핵심 — 타임아웃/예외로 멈추면 로딩 스피너가
+    // 영영 안 닫혀 홈으로 못 넘어간다. 15초 타임아웃 + 안전 디코드.
+    try {
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+      Map<String, dynamic> data;
+      try {
+        final decoded = json.decode(utf8.decode(response.bodyBytes));
+        data = decoded is Map<String, dynamic> ? decoded : {'data': decoded};
+      } catch (_) {
+        data = {};
+      }
+      if (response.statusCode == 200) {
+        return ApiResponse.success(data);
+      }
       return ApiResponse.error(data);
+    } catch (e) {
+      return ApiResponse.error({'message': '유저 정보 조회 실패', 'detail': '$e'});
     }
   }
 

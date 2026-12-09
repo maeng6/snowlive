@@ -3,15 +3,23 @@ import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
+import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 
 // index.html에 정의된 전역 JS 함수. (Dart 3.10에서 dart:js_util 제거 → js_interop 전환)
+// opts: {slope:{area,axis}, turns:{lat,lng,t,imu_events}, showTurns, showRadius} (어드민 패리티)
 @JS('snowliveRideMap')
-external void _snowliveRideMap(web.HTMLElement el, JSAny coords, bool animate);
+external void _snowliveRideMap(
+    web.HTMLElement el, JSAny coords, bool animate, JSAny? opts);
 
 @JS('snowliveRideMapMulti')
 external void _snowliveRideMapMulti(web.HTMLElement el, JSAny data);
+
+/// RideImuEvent 리스트 → JS 턴오버레이가 읽는 [{t,radius,side}] 평면 리스트.
+List<dynamic> _imuJson(List<RideImuEvent> imu) => [
+      for (final e in imu) {'t': e.t, 'radius': e.radius, 'side': e.side}
+    ];
 
 /// 누적 궤적 색상 팔레트(RideMultiTrackPainter와 동일 계열).
 const List<String> _kMultiPalette = [
@@ -35,12 +43,40 @@ class KakaoRideMapView extends StatefulWidget {
   final List<List<double>> axis; // [[lng,lat], ...] (역행 꼬리 트림용)
   final bool animate;
   final double height;
+
+  /// 슬로프 외곽 링(흰 음영 범위·경계 폴리곤용) [[lng,lat], ...].
+  final List<List<double>> slopeArea;
+
+  /// per-point 시각(ms). 턴 계산용(없으면 턴 생략).
+  final List<double> times;
+
+  /// 자이로 턴점(IMU).
+  final List<RideImuEvent> imuEvents;
+
+  /// 턴 점 / 턴 반경 오버레이 토글(어드민 동일).
+  final bool showTurns;
+  final bool showRadius;
+
+  /// 흰 음영 조절 '배경' 버튼의 top(px). null이면 JS 기본(56 = 지표 아래).
+  /// 모바일 맵 스타일 탭은 좌상단 알약열(지표·턴·반경)에 가려지므로 반경 아래로 내린다.
+  final double? shadeButtonTop;
+
+  /// 재생(animate) 배속. 3D 루트와 동일 목록(1·2·4·8·16), 기본 8.
+  final double speed;
+
   const KakaoRideMapView({
     super.key,
     required this.track,
     required this.axis,
     this.animate = false,
     this.height = 320,
+    this.slopeArea = const [],
+    this.times = const [],
+    this.imuEvents = const [],
+    this.showTurns = false,
+    this.showRadius = false,
+    this.shadeButtonTop,
+    this.speed = 8,
   });
 
   @override
@@ -67,6 +103,18 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
     });
   }
 
+  @override
+  void didUpdateWidget(covariant KakaoRideMapView old) {
+    super.didUpdateWidget(old);
+    // 토글(턴/반경) 변경 시 지도를 다시 그린다(JS가 매 호출 새 지도 생성).
+    if (old.showTurns != widget.showTurns ||
+        old.showRadius != widget.showRadius ||
+        old.animate != widget.animate ||
+        (widget.animate && old.speed != widget.speed)) {
+      _draw();
+    }
+  }
+
   void _draw() {
     final el = _div;
     final t = widget.track;
@@ -77,9 +125,37 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
         : t.length;
     final cut = keep < t.length ? t.sublist(0, keep) : t;
     final latlng = cut.map((p) => [p[1], p[0]]).toList(); // [[lat,lng],...]
+    // 턴 오버레이 입력(어드민 동일): 트림된 궤적 좌표 + 시각 + IMU.
+    final lat = cut.map((p) => p[1]).toList();
+    final lng = cut.map((p) => p[0]).toList();
+    final tms = (widget.times.length >= cut.length)
+        ? widget.times.sublist(0, cut.length)
+        : widget.times;
+    // 1배속 재생길이 = 실제 라이딩 경과시간(3D 루트와 **완전히 동일**). 전체 samples.t 스팬(ms).
+    // track↔samples 길이 불일치/꼬리트림과 무관하게 항상 전체 주행시간을 쓴다.
+    final double rideMs = widget.times.length >= 2
+        ? (widget.times.last - widget.times.first)
+        : 0;
+    final opts = <String, dynamic>{
+      'slope': {
+        'area': widget.slopeArea.map((p) => [p[1], p[0]]).toList(),
+        'axis': widget.axis.map((p) => [p[1], p[0]]).toList(),
+      },
+      'turns': {
+        'lat': lat,
+        'lng': lng,
+        't': tms,
+        'imu_events': _imuJson(widget.imuEvents),
+      },
+      'showTurns': widget.showTurns,
+      'showRadius': widget.showRadius,
+      'speed': widget.speed,
+      'rideMs': rideMs,
+      if (widget.shadeButtonTop != null) 'bgBtnTop': widget.shadeButtonTop,
+    };
     try {
       final js = latlng.jsify();
-      if (js != null) _snowliveRideMap(el, js, widget.animate);
+      if (js != null) _snowliveRideMap(el, js, widget.animate, opts.jsify());
     } catch (_) {}
   }
 
@@ -101,8 +177,23 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
 class KakaoMultiTrackMapView extends StatefulWidget {
   final List<RideTrackLine> lines;
   final double height;
-  const KakaoMultiTrackMapView(
-      {super.key, required this.lines, this.height = 300});
+
+  /// 턴 점 / 턴 반경 오버레이 토글(어드민 동일, 선택된 모든 궤적에 적용).
+  final bool showTurns;
+  final bool showRadius;
+
+  /// 흰 음영 조절 '배경' 버튼의 top(px). null이면 JS 기본(56 = 지표 아래).
+  /// 모바일은 좌상단 알약열(지표·턴·반경)에 가려지므로 반경 아래로 내린다.
+  final double? shadeButtonTop;
+
+  const KakaoMultiTrackMapView({
+    super.key,
+    required this.lines,
+    this.height = 300,
+    this.showTurns = false,
+    this.showRadius = false,
+    this.shadeButtonTop,
+  });
 
   @override
   State<KakaoMultiTrackMapView> createState() => _KakaoMultiTrackMapViewState();
@@ -146,9 +237,21 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
           ? rideTailKeepLenByRetreat(t, ln.axis)
           : t.length;
       final cut = keep < t.length ? t.sublist(0, keep) : t;
+      final cutLat = cut.map((p) => p[1]).toList();
+      final cutLng = cut.map((p) => p[0]).toList();
+      final tms = (ln.t.length >= cut.length)
+          ? ln.t.sublist(0, cut.length)
+          : ln.t;
       lines.add({
         'color': _kMultiPalette[i % _kMultiPalette.length],
         'coords': cut.map((p) => [p[1], p[0]]).toList(),
+        // 턴/반경 오버레이 입력(선택된 각 궤적마다, 어드민 동일).
+        'turns': {
+          'lat': cutLat,
+          'lng': cutLng,
+          't': tms,
+          'imu_events': _imuJson(ln.imuEvents),
+        },
       });
       // 슬로프 폴리곤/축(어드민처럼 경계선). 같은 슬로프는 한 번만.
       if (ln.area.length >= 3) {
@@ -162,7 +265,13 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
       }
     }
     try {
-      final js = {'lines': lines, 'slopes': slopes}.jsify();
+      final js = {
+        'lines': lines,
+        'slopes': slopes,
+        'showTurns': widget.showTurns,
+        'showRadius': widget.showRadius,
+        if (widget.shadeButtonTop != null) 'bgBtnTop': widget.shadeButtonTop,
+      }.jsify();
       if (js != null) _snowliveRideMapMulti(el, js);
     } catch (_) {}
   }

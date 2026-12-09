@@ -1,9 +1,9 @@
 
 import 'package:com.snowlive/core/api/api_seasonPass.dart';
+import 'package:com.snowlive/core/api/api_login.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_licenseListPage.dart';
-import 'package:com.snowlive/mobile/view/ride/v_rideListPage.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_notificationSetting_moreTab.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
 import 'package:com.snowlive/mobile/service/field_log.dart';
@@ -28,6 +28,35 @@ class Setting_moreTabView extends StatelessWidget {
 
   /// 데이터랩(유료 라이딩 데이터) 진입점 노출 여부 — 웹과 동일하게 서버 show_paid로
   /// 판정한다(테스트 대상 OR 어드민 출시 토글). 비대상·게스트는 숨김.
+  /// 데이터랩(웹)을 인앱 웹뷰로 연다 — 로그인 핸드오프 포함.
+  ///
+  /// 웹뷰는 앱의 로그인 세션을 공유하지 못하므로, 앱의 Firebase ID 토큰을 백엔드에
+  /// 넘겨 같은 uid의 **커스텀 토큰**을 받아 URL 프래그먼트(`?token=`)로 전달한다.
+  /// 웹은 이 토큰으로 signInWithCustomToken 해서 같은 계정으로 로그인된다.
+  /// 토큰은 프래그먼트(#)에 실어 호스팅 서버 로그에 남지 않게 한다.
+  /// 토큰 발급에 실패해도(네트워크 등) 데이터랩은 열어준다(로그인 화면으로 폴백).
+  Future<void> _openDataLabWeb() async {
+    const origin = 'https://snowlive-web-qa.web.app';
+    String url = '$origin/#/season-pass';
+    CustomFullScreenDialog.showDialog();
+    try {
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (idToken != null && idToken.isNotEmpty) {
+        final res = await LoginAPI().webviewToken({'id_token': idToken});
+        final token = (res.success && res.data is Map)
+            ? res.data['custom_token'] as String?
+            : null;
+        if (token != null && token.isNotEmpty) {
+          url = '$origin/#/season-pass?token=${Uri.encodeComponent(token)}';
+        }
+      }
+    } catch (_) {
+    } finally {
+      CustomFullScreenDialog.cancelDialog();
+    }
+    Get.to(() => WebPage(url: url));
+  }
+
   Future<bool> _dataLabVisible() async {
     final uid = _userViewModel.user.user_id;
     if (uid is! int) return false;
@@ -73,7 +102,11 @@ class Setting_moreTabView extends StatelessWidget {
                     return ListTile(
                       contentPadding: EdgeInsets.symmetric(horizontal: 16),
                       minVerticalPadding: 20,
-                      onTap: () => Get.to(() => const RideListPage()),
+                      // 데이터랩은 웹(스라웹 /season-pass)에서 제공한다. 앱은 인앱
+                      // 웹뷰로 그대로 띄운다(기존 궤적 리스트 화면은 폐지). QA 호스트를
+                      // 쓰는 이유: 데이터랩 개선은 웹 QA에 먼저 배포되므로 테스터가
+                      // 최신본을 본다. 해시 라우팅이라 '#/season-pass'.
+                      onTap: _openDataLabWeb,
                       title: Text(
                         '데이터랩',
                         style: SDSTextStyle.bold.copyWith(

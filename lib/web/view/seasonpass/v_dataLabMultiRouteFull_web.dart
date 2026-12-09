@@ -11,13 +11,24 @@
 /// 전체를 받아 클라이언트에서 거르는 구조라 그대로 재현된다).
 library;
 
+import 'dart:typed_data';
+
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_saving_overlay_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/util/datalab_route_capture_web.dart';
+import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
+import 'package:com.snowlive/web/util/web_image_save_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_rideSelectList_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_bottom_fixed_web.dart';
@@ -42,6 +53,7 @@ const double _kBadgeSize = 140;
 /// 캔버스 위 `이미지 저장` 알약 — 경로 보기 화면과 같은 규격.
 /// 전용 다운로드 에셋이 없어 아이콘은 구글 Material을 쓴다.
 const double _kPillTop = 16;
+const double _kPillGap = 8; // 세로 알약 간격(경로 보기와 동일)
 const double _kPillH = 34;
 const double _kPillPadH = 12;
 const double _kPillIcon = 16;
@@ -94,8 +106,17 @@ class _DataLabMultiRouteFullViewWebState
   /// riding_track_id 누적 선택. 시트에서 고르고 `선택 완료`로 확정한다.
   final Set<int> _selected = {};
   List<RideTrackLine> _lines = [];
+  bool _saving = false;
   bool _linesLoading = false;
   int _req = 0;
+
+  /// 지표 표시(선택된 기록들의 **평균치**).
+  final Set<String> _metrics = {};
+  bool _metricMenuOpen = false;
+
+  /// 턴 점 / 턴 반경 오버레이(경로 보기와 동일 토글·동일 prefs 공유).
+  bool _showTurns = false;
+  bool _showRadius = false;
 
   @override
   void initState() {
@@ -105,6 +126,7 @@ class _DataLabMultiRouteFullViewWebState
     _to = DateTime.tryParse(p['to'] ?? '');
     _resortId = int.tryParse(p['resort'] ?? '');
     _slopeId = int.tryParse(p['slope'] ?? '');
+    _loadMetrics();
     _load();
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
@@ -116,6 +138,20 @@ class _DataLabMultiRouteFullViewWebState
   void dispose() {
     _authWorker?.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadMetrics() async {
+    final m = await DataLabTogglePrefs.getMetrics();
+    final t = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kTurns);
+    final r = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kRadius);
+    if (!mounted) return;
+    setState(() {
+      _metrics
+        ..clear()
+        ..addAll(m);
+      _showTurns = t;
+      _showRadius = r;
+    });
   }
 
   int? get _userId {
@@ -206,31 +242,37 @@ class _DataLabMultiRouteFullViewWebState
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Stack(
       children: [
-        _header(),
-        Expanded(
-          child: ColoredBox(
-            color: DataLabStyle.canvasBg,
-            // CTA 띠는 배경이 없어 캔버스 위에 **떠 있다**(목업).
-            child: Stack(
-              children: [
-                Positioned.fill(child: _canvas()),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  // 셸의 오픈채팅이 버튼을 덮지 않게 가리는 높이를 알린다.
-                  child: WebBottomFixedBar(
-                    opaqueHeight: _kCtaBarH,
-                    child: _ctaBar(),
-                  ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(),
+            Expanded(
+              child: ColoredBox(
+                color: DataLabStyle.canvasBg,
+                // CTA 띠는 배경이 없어 캔버스 위에 **떠 있다**(목업).
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: _canvas()),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      // 셸의 오픈채팅이 버튼을 덮지 않게 가리는 높이를 알린다.
+                      child: WebBottomFixedBar(
+                        opaqueHeight: _kCtaBarH,
+                        child: _ctaBar(),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
+        // 이미지 저장 중 — 전체 화면 커스텀 로딩(탭 차단).
+        if (_saving) const Positioned.fill(child: DataLabSavingOverlay()),
       ],
     );
   }
@@ -240,7 +282,7 @@ class _DataLabMultiRouteFullViewWebState
     color: SDSColor.snowliveWhite,
     child: Padding(
       padding: webSubPagePadding(context, bottom: 16),
-      child: WebPageHeader(title: '라이딩 궤적', onBack: _back),
+      child: WebPageHeader(title: '라이딩 경로', onBack: _back),
     ),
   );
 
@@ -249,38 +291,251 @@ class _DataLabMultiRouteFullViewWebState
     return Stack(
       children: [
         Positioned.fill(child: _canvasBody()),
-        // 그릴 궤적이 있을 때만 저장 알약을 띄운다(목업 201:89987).
+        // 좌상단 **세로 알약 열** — 경로 보기와 동일(지표·턴·반경·이미지 저장).
+        // 라이딩 기록을 선택(궤적 표시)했을 때만 보인다(사용자 확정).
         if (_lines.isNotEmpty)
+          Positioned(left: 12, top: _kPillTop, child: _pillColumn()),
+        // 선택 기록들의 지표 평균(우상단).
+        if (_metrics.isNotEmpty && _lines.isNotEmpty)
           Positioned(
-            left: 0,
-            right: 0,
-            top: _kPillTop,
-            // Row(min)로 감싸야 알약이 글자 폭만큼만 차지한다 —
-            // Positioned가 tight 폭을 주면 Material이 그대로 늘어난다.
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [_pill('이미지 저장', _saveImage)],
-              ),
+            top: _kPillTop + _kPillH + 10,
+            right: 12,
+            child: _avgMetricsPanel(),
+          ),
+        // 지표 선택 메뉴 — 바깥 탭으로 닫기.
+        if (_metricMenuOpen)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => setState(() => _metricMenuOpen = false),
+            ),
+          ),
+        if (_metricMenuOpen)
+          Positioned(
+            left: 12,
+            top: _kPillTop + _kPillH + 8,
+            child: DataLabMetricMenu(
+              selected: _metrics,
+              onToggle: (k) {
+                setState(() {
+                  if (!_metrics.add(k)) _metrics.remove(k);
+                });
+                DataLabTogglePrefs.setMetrics(_metrics);
+              },
             ),
           ),
       ],
     );
   }
 
+  /// 좌상단 **세로** 알약 열 — 경로 보기와 똑같이 지표·턴·반경·이미지 저장(PC·모바일 공통).
+  Widget _pillColumn() {
+    final items = <Widget>[
+      _metricTogglePill(),
+      _toggleChip('턴', _showTurns, () {
+        setState(() => _showTurns = !_showTurns);
+        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
+      }),
+      _toggleChip('반경', _showRadius, () {
+        setState(() => _showRadius = !_showRadius);
+        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
+      }),
+      // 흰 음영 조절 '배경' 버튼(JS 오버레이)이 반경 바로 밑(index 3)에 뜨므로
+      // 같은 자리에 빈칸을 둬 '이미지 저장'이 한 칸 밀리게 한다(안 그러면 겹쳐 가려짐).
+      const SizedBox(height: _kPillH),
+      // 영상 저장은 제거 — 이미지 저장만(사용자 요청). 지도 배경 PNG 저장.
+      _pill(_saving ? '저장 중…' : '이미지 저장',
+          _saving ? () {} : () => _save(false)),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(height: _kPillGap),
+          items[i],
+        ],
+      ],
+    );
+  }
+
+  /// 좌상단 지표 토글 알약 — **경로 보기와 똑같은** 흰 알약(가운데 정렬 글자).
+  /// 켜지면 검정 채움 + 흰 글자. 지도 위에서도 보이게 옅은 테두리를 둔다.
+  Widget _metricTogglePill() {
+    final on = _metrics.isNotEmpty;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => setState(() => _metricMenuOpen = !_metricMenuOpen),
+        borderRadius: BorderRadius.circular(_kPillH / 2),
+        child: Container(
+          height: _kPillH,
+          padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+            borderRadius: BorderRadius.circular(_kPillH / 2),
+            border: Border.all(
+                color: on ? SDSColor.gray900 : SDSColor.gray200),
+          ),
+          child: Text(
+            '지표',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: _kPillFont,
+              height: _kPillLineH / _kPillFont,
+              color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 턴·반경 토글 칩 — 지표 알약과 동일 규격(켜지면 검정 채움 + 흰 글자).
+  Widget _toggleChip(String label, bool on, VoidCallback onTap) => Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(_kPillH / 2),
+          child: Container(
+            height: _kPillH,
+            padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+              borderRadius: BorderRadius.circular(_kPillH / 2),
+              border:
+                  Border.all(color: on ? SDSColor.gray900 : SDSColor.gray200),
+            ),
+            child: Text(
+              label,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: _kPillFont,
+                height: _kPillLineH / _kPillFont,
+                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// 선택된 궤적들 지표의 **평균치** 패널.
+  Widget _avgMetricsPanel() {
+    final rows = <Widget>[];
+    for (final (key, label) in kDataLabMetricDefs) {
+      if (!_metrics.contains(key)) continue;
+      rows.add(Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label,
+                style: SDSTextStyle.regular.copyWith(
+                    fontSize: 12,
+                    color: SDSColor.snowliveWhite.withOpacity(0.7))),
+            const SizedBox(width: 8),
+            Text(_avgMetric(key),
+                style: SDSTextStyle.bold.copyWith(
+                    fontSize: 12, color: SDSColor.snowliveWhite)),
+          ],
+        ),
+      ));
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Text('선택 ${_lines.length}개 평균',
+                style: SDSTextStyle.bold.copyWith(
+                    fontSize: 11,
+                    color: SDSColor.snowliveWhite.withOpacity(0.6))),
+          ),
+          ...rows,
+        ],
+      ),
+    );
+  }
+
+  String _avgMetric(String key) {
+    double? avg(Iterable<num?> xs) {
+      final v = xs.whereType<num>().map((e) => e.toDouble()).toList();
+      if (v.isEmpty) return null;
+      return v.reduce((a, b) => a + b) / v.length;
+    }
+
+    String n(double v) =>
+        v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+    switch (key) {
+      case 'max':
+        final a = avg(_lines.map((l) => l.maxSpeed));
+        return a == null ? '-' : '${n(a)}km/h';
+      case 'avg':
+        final a = avg(_lines.map((l) => l.avgSpeed));
+        return a == null ? '-' : '${n(a)}km/h';
+      case 'count':
+        final a = avg(_lines.map((l) => l.turnCount));
+        return a == null ? '-' : '${a.round()}';
+      case 'short':
+        final a = avg(_lines.map((l) => l.turnShort));
+        return a == null ? '-' : '${a.round()}';
+      case 'medium':
+        final a = avg(_lines.map((l) => l.turnMedium));
+        return a == null ? '-' : '${a.round()}';
+      case 'long':
+        final a = avg(_lines.map((l) => l.turnLong));
+        return a == null ? '-' : '${a.round()}';
+      case 'radius':
+        final a = avg(_lines.map((l) => l.turnRadiusAvg));
+        return a == null ? '-' : '${a.toStringAsFixed(1)}m';
+      case 'balance':
+        final a = avg(_lines.map((l) => l.turnSymmetry));
+        return a == null ? '-' : '${a.round()}%';
+    }
+    return '-';
+  }
+
   Widget _canvasBody() {
     if (_selected.isEmpty) {
-      return const Center(child: _Badge(size: _kBadgeSize));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _Badge(size: _kBadgeSize),
+            const SizedBox(height: 16),
+            Text(
+              '라이딩 기록을 선택해주세요',
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 14,
+                color: SDSColor.snowliveWhite.withOpacity(0.8),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     if (_linesLoading && _lines.isEmpty) {
       return const Center(child: DataLabLoadingBox());
     }
-    return CustomPaint(
-      painter: RideMultiTrackPainter(
+    // 카카오 위성지도 위 누적 궤적(어드민 라이딩 조회와 동일 스타일, 사용자 확정).
+    return LayoutBuilder(
+      builder: (_, c) => KakaoMultiTrackMapView(
         lines: _lines,
-        background: DataLabStyle.canvasBg,
+        height: c.maxHeight,
+        showTurns: _showTurns,
+        showRadius: _showRadius,
+        // 흰 음영 조절 '배경' 버튼을 좌상단 알약열(지표·턴·반경) 아래 = 반경 밑으로 내려
+        // 가려지지 않게 한다(index 3).
+        shadeButtonTop: _kPillTop + 3 * (_kPillH + _kPillGap),
       ),
-      size: Size.infinite,
     );
   }
 
@@ -297,14 +552,11 @@ class _DataLabMultiRouteFullViewWebState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.file_download_outlined,
-              size: _kPillIcon,
-              color: SDSColor.gray900,
-            ),
+            const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray900),
             const SizedBox(width: _kPillIconGap),
             Text(
               label,
+              textAlign: TextAlign.center,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _kPillFont,
                 height: _kPillLineH / _kPillFont,
@@ -379,15 +631,69 @@ class _DataLabMultiRouteFullViewWebState
     _reloadLines();
   }
 
-  /// 이미지 저장은 PC 팝업과 같은 상태 — 캔버스 캡처 연결은 아직이다.
-  void _saveImage() {
-    showWebBoxPopup(
-      context: context,
-      title: '이미지 저장',
-      message: '캔버스 캡처 연결은 다음 단계에서 붙입니다.',
-      primaryLabel: '확인',
-      filledPrimary: false,
-    );
+  /// 누적 궤적을 오프스크린 렌더해 이미지(PNG)·영상(GIF)으로 저장한다.
+  Future<void> _save(bool video) async {
+    if (_saving || _lines.isEmpty) return;
+    setState(() => _saving = true);
+    try {
+      // 파일명 날짜·시간 = 선택한 라이딩 중 가장 이른 기록 시각(KST). 없으면 현재시각.
+      DateTime? earliest;
+      for (final l in _lines) {
+        final rt = l.rideTime;
+        if (rt != null && (earliest == null || rt.isBefore(earliest))) {
+          earliest = rt;
+        }
+      }
+      final stamp = rideFileStamp(earliest);
+      if (video) {
+        final bytes = await captureMultiRouteGif(_lines,
+            showTurns: _showTurns, showRadius: _showRadius);
+        await saveWebBytesToDevice(
+            bytes: bytes,
+            filename: 'snowlive_routes_$stamp.gif',
+            mime: 'image/gif');
+      } else {
+        // 이미지: 화면의 실제 지도 위에 궤적을 얹어 PNG로(지도까지 캡쳐).
+        // 지도 캡쳐 실패 시 궤적 전용 페인터 PNG로 폴백.
+        Uint8List bytes;
+        try {
+          bytes = await captureRouteMapPng();
+        } catch (_) {
+          bytes = await captureMultiRoutePng(_lines,
+              showTurns: _showTurns, showRadius: _showRadius);
+        }
+        if (!mounted) return;
+        final fn = 'snowlive_routes_$stamp.png';
+        final result = await saveWebBytesToDevice(
+            bytes: bytes, filename: fn, mime: 'image/png');
+        // 아이폰: 지도 캡쳐가 길어 Safari가 공유 시트를 막은 경우(needsUserTap)
+        // — 이미 만든 이미지로 '사진에 저장' 한 번 더 탭.
+        if (result == WebImageSaveResult.needsUserTap && mounted) {
+          final ok = await showWebConfirmDialog(
+            context: context,
+            title: '이미지가 준비됐어요',
+            message: '사진 앱에 저장하려면 공유 화면에서\n'
+                '‘이미지 저장’을 눌러주세요.',
+            confirmLabel: '사진에 저장',
+          );
+          if (ok && mounted) {
+            await shareWebPngNow(bytes: bytes, filename: fn);
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        showWebBoxPopup(
+          context: context,
+          title: '저장 실패',
+          message: '궤적을 저장하지 못했어요.\n$e',
+          primaryLabel: '확인',
+          filledPrimary: false,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 }
 
@@ -438,11 +744,89 @@ class _SelectSheet extends StatefulWidget {
 class _SelectSheetState extends State<_SelectSheet> {
   late final Set<int> _sel = {...widget.initial};
 
+  /// 스키장 필터(null=전체). 모바일 시트에도 PC 팝업처럼 스키장 필터를 둔다.
+  int? _resortFilter;
+
+  /// 밀어서 내려 닫기 — 핸들·제목 영역을 아래로 끈 거리(↓만, 0 이상).
+  double _dragDy = 0;
+
+  void _onDragUpdate(DragUpdateDetails d) {
+    setState(() => _dragDy = (_dragDy + d.delta.dy).clamp(0.0, 1000.0));
+  }
+
+  void _onDragEnd(DragEndDetails d) {
+    final fast = d.primaryVelocity != null && d.primaryVelocity! > 700;
+    if (_dragDy > 90 || fast) {
+      widget.onDone(); // 선택 적용 없이 닫기(밀어 내리기 = 취소).
+    } else {
+      setState(() => _dragDy = 0); // 되돌아감.
+    }
+  }
+
+  Map<int, String> get _resortNames {
+    final m = <int, String>{};
+    for (final t in widget.tracks) {
+      final id = (t['resort_id'] as num?)?.toInt();
+      if (id != null) m[id] = '${t['resort_name'] ?? '-'}';
+    }
+    return m;
+  }
+
+  Map<int, int> get _resortCounts {
+    final m = <int, int>{};
+    for (final t in widget.tracks) {
+      final id = (t['resort_id'] as num?)?.toInt();
+      if (id != null) m[id] = (m[id] ?? 0) + 1;
+    }
+    return m;
+  }
+
+  Widget _resortChip(int? id, String label, int count) {
+    final on = _resortFilter == id;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: InkWell(
+        onTap: () => setState(() => _resortFilter = id),
+        borderRadius: BorderRadius.circular(17),
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: on ? SDSColor.snowliveBlue : SDSColor.gray50,
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(
+                color: on ? SDSColor.snowliveBlue : SDSColor.gray200),
+          ),
+          child: Text(
+            '$label ($count)',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 13,
+              color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final groups = dataLabRidesByDate(dataLabSelectableRides(widget.tracks));
+    final counts = _resortCounts;
+    final names = _resortNames;
+    final resortIds = counts.keys.toList()
+      ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    // '전체' 없이 스키장 단위로만 선택(사용자 요청) — 기본은 첫 스키장.
+    if (_resortFilter == null && resortIds.isNotEmpty) {
+      _resortFilter = resortIds.first;
+    }
+    final filtered = widget.tracks
+        .where((t) => (t['resort_id'] as num?)?.toInt() == _resortFilter)
+        .toList();
+    final groups = dataLabRidesByDate(dataLabSelectableRides(filtered));
     final maxH = MediaQuery.sizeOf(context).height * _kSheetMaxHeightRatio;
-    return Material(
+    return Transform.translate(
+      offset: Offset(0, _dragDy),
+      child: Material(
       color: SDSColor.snowliveWhite,
       borderRadius: const BorderRadius.vertical(
         top: Radius.circular(_kSheetRadius),
@@ -456,28 +840,56 @@ class _SelectSheetState extends State<_SelectSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 핸들 12 → 4 → 24 → 타이틀(시트 상단 40). 라이브톡 핸들 시트와 같다.
-              const SizedBox(height: 12),
-              Center(
-                child: Container(
-                  width: _kSheetHandleW,
-                  height: _kSheetHandleH,
-                  decoration: BoxDecoration(
-                    color: SDSColor.gray200,
-                    borderRadius: BorderRadius.circular(_kSheetHandleH / 2),
+              // 핸들·제목 영역을 아래로 밀면 시트가 닫힌다(스크롤 목록과 충돌 안 하게
+              // 상단만 드래그 핸들로 둔다).
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragUpdate: _onDragUpdate,
+                onVerticalDragEnd: _onDragEnd,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 핸들 12 → 4 → 24 → 타이틀(시트 상단 40). 라이브톡 핸들 시트와 같다.
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Container(
+                        width: _kSheetHandleW,
+                        height: _kSheetHandleH,
+                        decoration: BoxDecoration(
+                          color: SDSColor.gray200,
+                          borderRadius: BorderRadius.circular(_kSheetHandleH / 2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    Text(
+                      '라이딩 기록을 선택해주세요',
+                      textAlign: TextAlign.center,
+                      style: SDSTextStyle.bold.copyWith(
+                        fontSize: 16,
+                        color: SDSColor.gray900,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+              // 스키장 필터 — PC 팝업처럼 모바일 시트에도 둔다(사용자 확정).
+              if (resortIds.length > 1)
+                SizedBox(
+                  height: 34,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      // '전체' 제거 — 스키장 단위로만 선택(사용자 요청).
+                      for (final id in resortIds)
+                        _resortChip(id, names[id] ?? '-', counts[id] ?? 0),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                '라이딩 기록을 선택해주세요',
-                textAlign: TextAlign.center,
-                style: SDSTextStyle.bold.copyWith(
-                  fontSize: 16,
-                  color: SDSColor.gray900,
-                ),
-              ),
-              const SizedBox(height: 24),
+              if (resortIds.length > 1) const SizedBox(height: 14),
               Flexible(
                 child: groups.isEmpty
                     ? const Padding(
@@ -551,6 +963,7 @@ class _SelectSheetState extends State<_SelectSheet> {
           ),
         ),
       ),
+    ),
     );
   }
 }

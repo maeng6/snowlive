@@ -59,6 +59,15 @@ Future<WebImageSaveResult> shareWebPngNow({
 }) =>
     _share(bytes: bytes, filename: filename);
 
+/// 준비된 임의 바이트(PNG·GIF 등)로 공유 시트를 바로 연다 — [WebImageSaveResult.needsUserTap]
+/// 뒤 **사용자 탭 핸들러 안에서** 부른다(그래야 Safari가 막지 않는다).
+Future<WebImageSaveResult> shareWebBytesNow({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) =>
+    _shareBytes(bytes: bytes, filename: filename, mime: mime);
+
 Future<WebImageSaveResult> _share({required Uint8List bytes, required String filename}) async {
   try {
     final file = web.File(
@@ -77,6 +86,80 @@ Future<WebImageSaveResult> _share({required Uint8List bytes, required String fil
     if (name == 'NotAllowedError') return WebImageSaveResult.needsUserTap;
     debugPrint('[RidingCard] 공유 시트 실패: $e');
     return WebImageSaveResult.failed;
+  }
+}
+
+/// 앱 딥링크(`snowlive://...`)로 이동시킨다 — PC '이미지 저장' 다이얼로그의 `앱 열기`.
+/// 앱이 설치돼 있으면 OS가 앱을 띄운다. 현재 location을 바꿔 커스텀 스킴을 연다.
+void openAppDeepLink(String url) {
+  try {
+    web.window.location.href = url;
+  } catch (e) {
+    debugPrint('[RouteSave] 딥링크 열기 실패: $e');
+  }
+}
+
+/// 임의 바이트(PNG·GIF 등)를 **기기에 저장**한다 — [saveWebPngToDevice]의 일반화.
+/// [mime]만 바꿔 PNG(`image/png`)·GIF(`image/gif`)를 함께 처리한다.
+Future<WebImageSaveResult> saveWebBytesToDevice({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) async {
+  if (isAppleMobileWeb) {
+    final result = await _shareBytes(bytes: bytes, filename: filename, mime: mime);
+    if (result != WebImageSaveResult.failed) return result;
+  }
+  return saveWebBytes(bytes: bytes, filename: filename, mime: mime)
+      ? WebImageSaveResult.downloaded
+      : WebImageSaveResult.failed;
+}
+
+Future<WebImageSaveResult> _shareBytes({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) async {
+  try {
+    final file = web.File(
+      [bytes.toJS].toJS,
+      filename,
+      web.FilePropertyBag(type: mime),
+    );
+    final data = web.ShareData(files: [file].toJS);
+    if (!web.window.navigator.canShare(data)) return WebImageSaveResult.failed;
+    await web.window.navigator.share(data).toDart;
+    return WebImageSaveResult.shared;
+  } catch (e) {
+    final name = e is web.DOMException ? e.name : '';
+    if (name == 'AbortError') return WebImageSaveResult.cancelled;
+    if (name == 'NotAllowedError') return WebImageSaveResult.needsUserTap;
+    debugPrint('[RouteSave] 공유 시트 실패: $e');
+    return WebImageSaveResult.failed;
+  }
+}
+
+/// 임의 바이트를 `<a download>`로 내려준다([saveWebPng]의 일반화).
+bool saveWebBytes({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) {
+  try {
+    final blob = web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: mime));
+    final url = web.URL.createObjectURL(blob);
+    final anchor = web.document.createElement('a') as web.HTMLAnchorElement
+      ..href = url
+      ..download = filename
+      ..style.display = 'none';
+    web.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    web.URL.revokeObjectURL(url);
+    return true;
+  } catch (e) {
+    debugPrint('[RouteSave] 저장 실패: $e');
+    return false;
   }
 }
 

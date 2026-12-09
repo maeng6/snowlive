@@ -87,13 +87,16 @@ class LoginViewModel extends GetxController {
   //로컬에 signInMethod 저장
   Future<void> signInWithGoogle() async {
     CustomFullScreenDialog.showDialog();
-    // 기존 로그인 세션 해제하여 계정 선택창 항상 표시
-    await googleSignIn.signOut();
-    GoogleSignInAccount? googleSignInAccount = await googleSignIn.signIn();
-    print('22');
-    if (googleSignInAccount == null) {
-      CustomFullScreenDialog.cancelDialog();
-    } else {
+    // 애플/카카오와 동일하게 try/catch로 감싼다 — 중간 어느 단계가 던져도
+    // 로딩을 반드시 닫아 '무한로딩'을 막는다.
+    try {
+      // 기존 로그인 세션 해제하여 계정 선택창 항상 표시
+      await googleSignIn.signOut();
+      GoogleSignInAccount? googleSignInAccount = await googleSignIn.signIn();
+      if (googleSignInAccount == null) {
+        CustomFullScreenDialog.cancelDialog();
+        return;
+      }
       GoogleSignInAuthentication googleSignInAuthentication = await googleSignInAccount.authentication;
       OAuthCredential oAuthCredential = GoogleAuthProvider.credential(
         accessToken: googleSignInAuthentication.accessToken,
@@ -112,11 +115,13 @@ class LoginViewModel extends GetxController {
         await getSecureStorage().write(key: 'device_id', value: device_id!.value);
         await getSecureStorage().write(key: 'device_token', value: device_token!.value);
         await findUserAPI();
-        CustomFullScreenDialog.cancelDialog();
         await getLocalSignInMethod();
-      }else{
-        CustomFullScreenDialog.cancelDialog();
       }
+    } catch (e) {
+      print('signInWithGoogle error: $e');
+      Get.snackbar('로그인 오류', '로그인을 완료하지 못했어요. 잠시 후 다시 시도해주세요.');
+    } finally {
+      CustomFullScreenDialog.cancelDialog();
     }
   }
 
@@ -371,6 +376,12 @@ class LoginViewModel extends GetxController {
       final message = data['message'];
       if (message == '온보딩이동') {
         Get.offAllNamed(AppRoutes.tos);
+      } else {
+        // 신규 유저인데 '온보딩이동'이 아닌 에러(디바이스 필드 누락 400 등)를 받으면
+        // 예전엔 아무 분기도 못 타 로그인 화면에 **무음으로 머물렀다**. 최소한
+        // 사용자에게 알려 다시 시도하게 한다(백엔드 find-user는 신규면 온보딩이동 반환).
+        print('findUserAPI 처리불가 응답: $data');
+        Get.snackbar('로그인 오류', '로그인을 완료하지 못했어요. 잠시 후 다시 시도해주세요.');
       }
     }
   }

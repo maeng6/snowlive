@@ -49,7 +49,9 @@ class LiveTalkImagePane extends StatelessWidget {
     if (isLiveTalkVideoUrl(url)) {
       return ColoredBox(
         color: SDSColor.snowliveBlack,
-        child: liveTalkVideoView(url: url!),
+        // 상세에선 컨트롤을 띄운다 — 자동재생이 브라우저 정책으로 막혀도
+        // 사용자가 직접 재생할 수 있어야 "무한 로딩"처럼 멈추지 않는다.
+        child: liveTalkVideoView(url: url!, controls: true),
       );
     }
     // ⚠️ ClipRect 필수 — 블러는 자식 경계 **바깥까지 번져서** 옆 패널을 침범한다

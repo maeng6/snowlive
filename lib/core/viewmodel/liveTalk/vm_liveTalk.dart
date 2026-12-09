@@ -764,13 +764,15 @@ class LiveTalkViewModel extends GetxController {
     }
   }
 
-  /// File로 이미지 업로드 (라이딩 카드 캡처 이미지용)
-  Future<String?> _uploadImageFile(File imageFile) async {
+  /// File로 이미지 업로드 (라이딩 카드 캡처 이미지용 / 실시간현황 사진용).
+  /// [quality]·[minSize]로 JPEG 압축 품질·최대 변을 조절한다(실시간현황은 더 높게).
+  Future<String?> _uploadImageFile(File imageFile,
+      {int quality = 82, int minSize = 1080}) async {
     try {
       isUploadingImage.value = true;
 
-      // 실시간현황 사진은 정방형 크롭 PNG(무압축)이라 용량이 크다 → JPEG로 압축해 올린다.
-      // (품질 82·최대 1080px. 원본 그대로 올리지 않음 = 용량/트래픽 절감)
+      // 정방형 크롭 PNG(무압축)이라 용량이 크다 → JPEG로 압축해 올린다.
+      // (실시간현황 사진은 품질 90·최대 1440px. 원본 그대로 올리지 않음 = 용량/트래픽 절감)
       File uploadFile = imageFile;
       String ext = 'jpg';
       String contentType = 'image/jpeg';
@@ -781,9 +783,9 @@ class LiveTalkViewModel extends GetxController {
         final compressed = await FlutterImageCompress.compressAndGetFile(
           imageFile.path,
           target,
-          quality: 82,
-          minWidth: 1080,
-          minHeight: 1080,
+          quality: quality,
+          minWidth: minSize,
+          minHeight: minSize,
           format: CompressFormat.jpeg,
         );
         if (compressed != null) uploadFile = File(compressed.path);
@@ -823,24 +825,30 @@ class LiveTalkViewModel extends GetxController {
       final tempDir = await getTemporaryDirectory();
       final outPath =
           '${tempDir.path}/ltvid_${DateTime.now().millisecondsSinceEpoch}.mp4';
-      // scale: 긴 변 720 상한(원본이 더 작으면 그대로), 짝수 치수 보정(-2).
-      // 긴 변 720 상한(원본이 더 작으면 유지), 짝수 치수 보정(-2). 정방형이면 720x720.
-      // 워터마크는 scale2ref로 **결과 영상 크기에 맞춰** 늘린 뒤 덮는다.
+      // 실시간현황은 **정사각형**으로 노출된다(피드·웹 모두 1:1 센터 크롭).
+      // 그래서 저장도 720x720 정사각형으로 **먼저 크롭**한 뒤 그 위에 워터마크를
+      // 덮는다 — 이렇게 해야 어디서 1:1 크롭을 해도 하단 워터마크가 잘리지 않는다.
+      // (예전엔 세로 원본을 그대로 저장하고 워터마크를 바닥에 깔아, 정사각형
+      //  크롭 시 워터마크가 잘려 앱·웹에서 안 보였다.)
+      // crop=min(iw,ih) 센터 → 1080x1080 스케일. 워터마크 PNG(1080)는 0:0 오버레이.
+      const squareVf =
+          "crop='min(iw,ih)':'min(iw,ih)',scale=1080:1080:flags=bicubic";
       final String inputArgs;
       if (overlay != null) {
         inputArgs = '-i "${src.path}" -i "${overlay.path}" '
-            '-filter_complex "[0:v]scale=\'min(720,iw)\':-2[base];'
-            '[1:v][base]scale2ref=flags=bicubic[wm][vid];'
-            '[vid][wm]overlay=0:0:format=auto[outv]" '
+            '-filter_complex "[0:v]$squareVf[base];'
+            '[base][1:v]overlay=0:0:format=auto[outv]" '
             '-map "[outv]" -map 0:a? ';
       } else {
-        inputArgs = '-i "${src.path}" -vf "scale=\'min(720,iw)\':-2" ';
+        inputArgs = '-i "${src.path}" -vf "$squareVf" ';
       }
+      // 1080x1080이라 비트레이트를 올린다(baseline은 고해상도에 레벨 상한이
+      // 있어 level 4.0으로 올림). faststart로 즉시 재생은 유지.
       final cmd =
           '-y $inputArgs'
-          '-c:v libx264 -preset veryfast -profile:v baseline -level 3.1 -pix_fmt yuv420p '
-          '-b:v 1800k -maxrate 2200k -bufsize 4000k '
-          '-c:a aac -b:a 96k -movflags +faststart "$outPath"';
+          '-c:v libx264 -preset veryfast -profile:v baseline -level 4.0 -pix_fmt yuv420p '
+          '-b:v 3800k -maxrate 4500k -bufsize 8000k '
+          '-c:a aac -b:a 128k -movflags +faststart "$outPath"';
       final session = await FFmpegKit.execute(cmd);
       final rc = await session.getReturnCode();
       final out = File(outPath);
@@ -863,11 +871,11 @@ class LiveTalkViewModel extends GetxController {
     try {
       isUploadingImage.value = true;
 
-      // 워터마크 판(투명 PNG). 변환 결과가 720이라 그 크기로 그린다.
+      // 워터마크 판(투명 PNG). 변환 결과가 1080x1080이라 그 크기로 그린다.
       final overlay = capturedAt == null
           ? null
           : await writeRealtimeOverlayFile(
-              size: 720,
+              size: 1080,
               resortName: resortName,
               slopeName: slopeName,
               capturedAt: capturedAt,
@@ -962,7 +970,9 @@ class LiveTalkViewModel extends GetxController {
         slopeName: slopeName,
         capturedAt: capturedAt,
       );
-      final imageUrl = await _uploadImageFile(baked);
+      // 실시간현황 사진은 화질 우선 — 품질 90·최대 1440px(사용자 지정).
+      final imageUrl =
+          await _uploadImageFile(baked, quality: 90, minSize: 1440);
       if (imageUrl == null) {
         Get.snackbar('오류', '사진 업로드에 실패했습니다.');
         return false;

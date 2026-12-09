@@ -7,29 +7,27 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
-import 'dart:math' as math;
-
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
-import 'package:com.snowlive/core/widget/ride/w_ride_charts_painter.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:flutter/material.dart';
 
-enum DataLabRouteTab { route3d, tracking, map, route2d, chart }
+// 그래프 탭은 제거됐다(사용자 요청). 맵 스타일이 **맨 왼쪽·기본**이다(사용자 확정).
+enum DataLabRouteTab { map, route3d, tracking, route2d }
 
 const Map<DataLabRouteTab, String> kDataLabRouteTabLabels = {
+  DataLabRouteTab.map: '맵 스타일',
   DataLabRouteTab.route3d: '3D 루트',
   DataLabRouteTab.tracking: '루트추적',
-  DataLabRouteTab.map: '맵 스타일',
   DataLabRouteTab.route2d: '2D 루트',
-  DataLabRouteTab.chart: '그래프',
 };
 
-/// 3D 뷰가 쓰는 배속 목록과 기본값(코어 위젯과 같은 값).
+/// 3D 뷰가 쓰는 배속 목록과 기본값. 데이터랩은 8배속을 기본으로 한다(3D·루트추적).
 const List<double> kDataLabRouteSpeeds = [1, 2, 4, 8, 16];
-const double kDataLabRouteDefaultSpeed = 4;
+const double kDataLabRouteDefaultSpeed = 8;
 
 /// 재생이 있어 배속이 의미 있는 탭.
 bool dataLabRouteSpeedVisible(DataLabRouteTab tab) =>
@@ -51,9 +49,18 @@ class DataLabRouteCanvas extends StatefulWidget {
   final bool videoMode;
   final ValueChanged<bool> onVideoModeChanged;
 
+  /// 턴 점 / 턴 반경 오버레이 토글(2D 루트·맵 스타일에 적용, 어드민 동일).
+  final bool showTurns;
+  final bool showRadius;
+
   /// 2D 루트 토글이 캔버스 바닥에서 떨어지는 거리.
   /// 모바일은 탭 줄이 캔버스 위에 떠 있어 그만큼 더 띄운다.
   final double toggleBottom;
+
+  /// 2D 루트 배경을 지도로 볼지(배경만 맵 스타일). 바깥(껍데기)에서 제어하면
+  /// 이 값을 쓰고 캔버스 안 '지도배경' 토글은 숨긴다. null이면 캔버스가 자체 제어.
+  final bool? bgMap;
+  final ValueChanged<bool>? onBgMapChanged;
 
   /// 2D 루트 궤적과 그래프의 바깥 여백.
   final EdgeInsets routePadding;
@@ -63,6 +70,10 @@ class DataLabRouteCanvas extends StatefulWidget {
   /// 3D 뷰가 바닥에 그리는 점수·거리 토글과 속도계를 그만큼 올린다.
   final double bottomInset;
 
+  /// 맵 스타일 지도의 흰 음영 조절 '배경' 버튼 top(px). 모바일은 좌상단 알약열
+  /// (지표·턴·반경)에 가려지므로 반경 아래로 내린다. null이면 JS 기본(56).
+  final double? mapShadeBtnTop;
+
   const DataLabRouteCanvas({
     super.key,
     required this.detail,
@@ -70,11 +81,16 @@ class DataLabRouteCanvas extends StatefulWidget {
     required this.speed,
     required this.videoMode,
     required this.onVideoModeChanged,
+    this.showTurns = false,
+    this.showRadius = false,
     this.showSlopeChip = true,
+    this.bgMap,
+    this.onBgMapChanged,
     this.toggleBottom = 20,
     this.routePadding = const EdgeInsets.all(24),
     this.chartPadding = const EdgeInsets.all(32),
     this.bottomInset = 0,
+    this.mapShadeBtnTop,
   });
 
   @override
@@ -96,6 +112,18 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   }
 
   bool get _hasSamples => widget.detail.samples?.hasData ?? false;
+
+  /// 2D 루트 배경을 카카오 지도로 볼지(배경만 맵 스타일). 기본은 어두운 2D 배경.
+  /// 바깥에서 제어([widget.onBgMapChanged] 있음)면 [widget.bgMap]을 쓴다.
+  bool _bgMapLocal = false;
+  bool get _bgMap => widget.bgMap ?? _bgMapLocal;
+  void _setBgMap(bool v) {
+    if (widget.onBgMapChanged != null) {
+      widget.onBgMapChanged!(v);
+    } else {
+      setState(() => _bgMapLocal = v);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -137,51 +165,128 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.map =>
         d.track.length >= 2
-            ? KakaoRideMapView(
-                track: d.track,
-                axis: d.slope?.axis ?? const [],
-                animate: false,
+            ? Stack(
+                children: [
+                  Positioned.fill(
+                    child: KakaoRideMapView(
+                      track: d.track,
+                      axis: d.slope?.axis ?? const [],
+                      // 영상 모드면 지도 위에서 궤적을 재생(움직이는 마커). 배속 반영.
+                      animate: widget.videoMode,
+                      speed: widget.speed,
+                      slopeArea: d.slope?.area ?? const [],
+                      times: d.samples?.t ?? const [],
+                      imuEvents: d.imuEvents,
+                      showTurns: widget.showTurns,
+                      showRadius: widget.showRadius,
+                      shadeButtonTop: widget.mapShadeBtnTop,
+                    ),
+                  ),
+                  // 이미지/영상 토글 — 2D 루트와 동일하게 하단 중앙.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: widget.toggleBottom,
+                    child: Center(child: _saveModeToggle()),
+                  ),
+                ],
               )
             : _empty('지도에 그릴 좌표가 없어요.'),
-      DataLabRouteTab.route2d => _route2d(),
-      DataLabRouteTab.chart =>
-        _hasSamples ? _charts(s!) : _empty('그래프를 그릴 샘플이 없어요.'),
+      DataLabRouteTab.route2d => _route2d(h),
     };
   }
 
-  /// 2D 루트 — 궤적 재생 + 캔버스 하단 중앙의 이미지/영상 토글.
-  Widget _route2d() => Stack(
-    children: [
-      Positioned.fill(
-        child: Padding(
-          padding: widget.routePadding,
-          // 토글은 저장 포맷이자 **미리보기 상태**다 —
-          // 이미지는 완성된 궤적 한 장, 영상은 재생 애니메이션.
-          child: AnimatedBuilder(
-            animation: _ctrl,
-            builder: (_, __) => CustomPaint(
-              painter: RideTrackPainter(
-                detail: widget.detail,
-                progress: widget.videoMode
-                    ? (_ctrl.value == 0 ? 0.001 : _ctrl.value)
-                    : 1.0,
-                showMovingMarker: widget.videoMode,
-                showGpsPoints: false,
-                smooth: true,
+  /// 2D 루트 — 궤적 재생 + 하단 중앙 이미지/영상 토글 + 왼쪽아래 '지도배경' 토글.
+  /// 지도배경 ON이면 배경을 카카오 지도로(= 맵 스타일 렌더러) 바꿔 그린다.
+  Widget _route2d(double h) {
+    final d = widget.detail;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _bgMap
+              ? (d.track.length >= 2
+                  ? KakaoRideMapView(
+                      track: d.track,
+                      axis: d.slope?.axis ?? const [],
+                      animate: false,
+                      slopeArea: d.slope?.area ?? const [],
+                      times: d.samples?.t ?? const [],
+                      imuEvents: d.imuEvents,
+                      height: h,
+                      showTurns: widget.showTurns,
+                      showRadius: widget.showRadius,
+                    )
+                  : _empty('지도에 그릴 좌표가 없어요.'))
+              : Padding(
+                  padding: widget.routePadding,
+                  // 토글은 저장 포맷이자 **미리보기 상태**다 —
+                  // 이미지는 완성된 궤적 한 장, 영상은 재생 애니메이션.
+                  child: AnimatedBuilder(
+                    animation: _ctrl,
+                    builder: (_, __) => CustomPaint(
+                      painter: RideTrackPainter(
+                        detail: widget.detail,
+                        progress: widget.videoMode
+                            ? (_ctrl.value == 0 ? 0.001 : _ctrl.value)
+                            : 1.0,
+                        showMovingMarker: widget.videoMode,
+                        showGpsPoints: false,
+                        smooth: true,
+                        showTurns: widget.showTurns,
+                        showRadius: widget.showRadius,
+                        // 2D 루트를 맵 스타일과 똑같은 궤적 로직으로 그린다(사용자 확정).
+                        mapStyle: true,
+                      ),
+                      size: Size.infinite,
+                    ),
+                  ),
+                ),
+        ),
+        // 배경(2D/지도) 전환 토글 — 왼쪽 아래. 바깥(껍데기)에서 제어하면 숨긴다.
+        if (widget.onBgMapChanged == null)
+          Positioned(
+            left: 12,
+            bottom: widget.toggleBottom,
+            child: _mapBgToggle(),
+          ),
+        // 이미지/영상 토글은 2D 배경(painter)일 때만(지도 배경은 재생/저장 없음).
+        if (!_bgMap)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: widget.toggleBottom,
+            child: Center(child: _saveModeToggle()),
+          ),
+      ],
+    );
+  }
+
+  /// 2D ↔ 지도 배경 전환 토글(켜지면 검정 채움 + 흰 글자).
+  Widget _mapBgToggle() => Material(
+        color: _bgMap ? SDSColor.gray900 : SDSColor.snowliveWhite,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () => _setBgMap(!_bgMap),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: _bgMap ? SDSColor.gray900 : _kToggleBorder),
+            ),
+            child: Text(
+              '지도배경',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 12,
+                color: _bgMap ? SDSColor.snowliveWhite : SDSColor.gray900,
               ),
-              size: Size.infinite,
             ),
           ),
         ),
-      ),
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: widget.toggleBottom,
-        child: Center(child: _saveModeToggle()),
-      ),
-    ],
-  );
+      );
 
   /// 이미지/영상 토글 — 목업 116 폭 흰 알약, 항목 아이콘 20 + 라벨 12.
   /// 전용 아이콘 에셋이 없어 구글 Material 아이콘을 쓴다.
@@ -200,14 +305,16 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
       children: [
         _saveModeItem(
           '이미지',
-          Icons.image_outlined,
+          DataLabImageIcon(
+              color: !widget.videoMode ? SDSColor.gray900 : SDSColor.gray400),
           !widget.videoMode,
           () => widget.onVideoModeChanged(false),
         ),
         const SizedBox(width: 10),
         _saveModeItem(
           '영상',
-          Icons.videocam_outlined,
+          DataLabVideoIcon(
+              color: widget.videoMode ? SDSColor.gray900 : SDSColor.gray400),
           widget.videoMode,
           () => widget.onVideoModeChanged(true),
         ),
@@ -217,7 +324,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
 
   Widget _saveModeItem(
     String label,
-    IconData icon,
+    Widget icon,
     bool on,
     VoidCallback onTap,
   ) => InkWell(
@@ -229,7 +336,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 20, color: on ? SDSColor.gray900 : SDSColor.gray400),
+          icon,
           const SizedBox(height: 2),
           SizedBox(
             height: 14,
@@ -248,77 +355,12 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     ),
   );
 
-  /// 그래프 탭 — 누적 거리 기준 속도·고도 미니 차트(기존 공용 painter 사용).
-  Widget _charts(RideSamples s) {
-    final cum = _cumulativeDistance(s);
-    final alt = [for (final a in s.alt) a ?? double.nan];
-    return Padding(
-      padding: widget.chartPadding,
-      child: Column(
-        children: [
-          Expanded(
-            child: _chartBox('속도 (km/h)', cum, s.spd, SDSColor.snowliveBlue),
-          ),
-          const SizedBox(height: 24),
-          Expanded(
-            child: _chartBox('고도 (m)', cum, alt, const Color(0xFF46A2B9)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _chartBox(String label, List<double> xs, List<double> ys, Color c) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: 12,
-              color: SDSColor.snowliveWhite.withOpacity(0.5),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: CustomPaint(
-              painter: MiniChartPainter(xs: xs, ys: ys, color: c),
-              size: Size.infinite,
-            ),
-          ),
-        ],
-      );
-
-  /// 샘플 좌표로 누적 거리(m)를 만든다 — 기존 상세 화면과 같은 방식.
-  List<double> _cumulativeDistance(RideSamples s) {
-    final out = List<double>.filled(s.length, 0);
-    for (var i = 1; i < s.length; i++) {
-      out[i] =
-          out[i - 1] +
-          _haversine(s.lat[i - 1], s.lng[i - 1], s.lat[i], s.lng[i]);
-    }
-    return out;
-  }
-
-  double _haversine(double la1, double lo1, double la2, double lo2) {
-    const r = 6371000.0;
-    final dLa = (la2 - la1) * math.pi / 180;
-    final dLo = (lo2 - lo1) * math.pi / 180;
-    final a =
-        math.sin(dLa / 2) * math.sin(dLa / 2) +
-        math.cos(la1 * math.pi / 180) *
-            math.cos(la2 * math.pi / 180) *
-            math.sin(dLo / 2) *
-            math.sin(dLo / 2);
-    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-  }
-
   Widget _empty(String msg) => Center(
     child: Text(
       msg,
       style: SDSTextStyle.regular.copyWith(
         fontSize: 14,
-        color: SDSColor.snowliveWhite.withOpacity(0.5),
+        color: SDSColor.gray900.withOpacity(0.5),
       ),
     ),
   );

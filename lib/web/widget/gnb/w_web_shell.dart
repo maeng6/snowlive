@@ -153,6 +153,10 @@ class _WebAppShellState extends State<WebAppShell>
                     final r = currentRouteWeb.value;
                     // 로그인 화면에서는 오픈채팅 플로팅 버튼을 숨긴다.
                     if (r == WebRoutes.login) return const SizedBox.shrink();
+                    // 데이터랩(대시보드·라이딩 목록/상세/경로)에선 오픈채팅 FAB를 숨긴다.
+                    if (r.startsWith('/season-pass') || r.startsWith('/ride-')) {
+                      return const SizedBox.shrink();
+                    }
                     final isHome = r == WebRoutes.home || r == '/';
                     return ValueListenableBuilder<bool>(
                       valueListenable: _chatScrolled,

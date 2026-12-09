@@ -177,9 +177,10 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   }
 
   Future<void> _takePhoto() async {
+    // 무압축 — image_picker의 재압축을 끈다(원본 그대로). 이후 정방형 크롭(PNG 무손실)
+    // → 업로드 단계에서 한 번만 JPEG(품질 90/1440)로 압축한다.
     final XFile? shot = await _picker.pickImage(
       source: ImageSource.camera,
-      imageQuality: 85,
     );
     if (shot == null) {
       if (!_hasMedia && mounted) {
