@@ -166,6 +166,9 @@ class _ResortHomeViewState extends State<ResortHomeView> with
   /// 바꿔도 그림이 알아서 줄고 늘어난다.
   Widget _entryCardHalf({
     required Color bg,
+    /// 서버가 내려주는 그림. 받는 동안·실패하면 [image](내장 에셋)를 쓴다 —
+    /// 어드민에서 갈아끼우더라도 빈 칸이 보이면 안 된다.
+    String? imageUrl,
     /// 있으면 [bg] 대신 쓴다 — 단색보다 깊이가 생긴다.
     Gradient? bgGradient,
     required String title,
@@ -203,10 +206,10 @@ class _ResortHomeViewState extends State<ResortHomeView> with
           Positioned(
             bottom: _kEntryPadBottom + _kEntryCtaH + imageBottomGap,
             right: imageRight,
-            child: Image.asset(
-              image,
-              height: _kEntryImageBandH * imageScale,
-              fit: BoxFit.contain,
+            child: _entryImage(
+              asset: image,
+              url: imageUrl,
+              scale: imageScale,
             ),
           ),
           Padding(
@@ -319,6 +322,45 @@ class _ResortHomeViewState extends State<ResortHomeView> with
       ),
     ),
   );
+
+  /// 서버 그림의 **폭 상한**. 높이만 잡아 두면 가로로 긴 그림이 제목을 덮는다.
+  ///
+  /// 내장 에셋에는 안 건다 — 비율을 우리가 알고 골랐다. 어드민에서 아무
+  /// 비율이나 올라올 수 있는 쪽에만 건다. 값은 **가장 좁은 카드**(화면 375 →
+  /// 폭 166)에서 제목(우측 끝 ≈ 102)과 안 겹치는 선.
+  static const double _kEntryNetImageMaxW = 64;
+
+  Widget _entryImage({
+    required String asset,
+    required String? url,
+    required double scale,
+  }) {
+    // 내장 에셋 — 지금까지와 똑같이 높이만 맞춘다.
+    Widget fallback() => Image.asset(
+      asset,
+      height: _kEntryImageBandH * scale,
+      fit: BoxFit.contain,
+    );
+    if (url == null || url.isEmpty) return fallback();
+
+    // 서버 그림 — 밴드를 꽉 채우되 폭은 상한까지만.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxHeight: _kEntryImageBandH,
+        maxWidth: _kEntryNetImageMaxW,
+      ),
+      child: ExtendedImage.network(
+        url,
+        cache: true,
+        fit: BoxFit.contain,
+        // 받는 동안·실패해도 비워 두지 않는다 — 다 받으면 조용히 교체된다.
+        loadStateChanged: (state) =>
+            state.extendedImageLoadState == LoadState.completed
+            ? null
+            : fallback(),
+      ),
+    );
+  }
 
   /// 두 카드가 같이 쓰는 알약 버튼.
   /// [dark]면 어두운 카드 위 배색, [full]이면 카드 좌우 여백까지 꽉 채운다.
