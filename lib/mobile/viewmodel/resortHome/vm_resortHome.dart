@@ -18,6 +18,7 @@ import 'package:com.snowlive/core/model/m_treasure_record.dart';
 import 'package:com.snowlive/core/model/m_ridingRecordCard.dart';
 import 'package:com.snowlive/core/model/m_weatherModel.dart';
 import 'package:com.snowlive/mobile/widget/w_liveOffSummaryDialog.dart';
+import 'package:com.snowlive/mobile/util/image_cache_tuner.dart';
 import 'package:com.snowlive/mobile/widget/w_reviewPromptDialog.dart';
 import 'package:com.snowlive/mobile/native/live_activity_service.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
@@ -465,6 +466,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       //  카드가 안 뜨고, 로딩 스피너만 깔끔히 열고 닫는다.)
       if (isServerLiveOn && !isAppTracking) {
         _dlog('⚠️ [복구 체크] 비정상 종료 감지! 라이브온 자동 재시작(조용히)');
+        // 🧾 복구(kill→재시작)를 업로드 로그에 남긴다 — 복구 이중커밋 원인추적용.
+        try {
+          RideLogRecorder.instance.log(
+              '[Session] restore 라이브온 복구(비정상종료 후 재시작) user=$userId');
+        } catch (_) {}
         await restoreLiveOn(userId);
       }
     } catch (e) {
@@ -591,6 +597,17 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       if (altitude != null) 'altitude': altitude,
       'location_type': locationType ?? 'unknown',
     };
+
+    // 🏂 어드민 실시간현황의 '라이딩중/대기' 판별용 — 좌표가 있는 로그에만 현재 하강세션
+    //    여부(is_riding)와 슬로프(slope_id)를 실어 보낸다. 백엔드(error-log-bulk)는 유저별
+    //    '마지막 좌표 로그'의 is_riding/slope_id로 User_live_position을 upsert하므로, 하강 중엔
+    //    true·현재 슬로프로, 리프트/대기 중엔 false로 즉시 갱신된다. 좌표 없는(에러성) 로그는
+    //    상태를 건드리지 않도록 뺀다.
+    if (coordinates != null) {
+      logEntry['is_riding'] = _polygonRiding?.isRiding ?? false;
+      final int? _ridingSlopeId = _polygonRiding?.currentSlopeId;
+      if (_ridingSlopeId != null) logEntry['slope_id'] = _ridingSlopeId;
+    }
 
     _logBuffer.add(logEntry);
     _dlog('📝 로그 버퍼에 추가: $requestType (버퍼 크기: ${_logBuffer.length})');
@@ -2273,6 +2290,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       return;
     }
     _isLiveOffInProgress = true;
+    ImageCacheTuner.exitRide(); // 🧠 라이딩 종료 → 이미지 캐시 상한 평소값(20MB)으로 복원
 
     // 🟣 사용자가 '직접' 라이브를 끈 경우: 자동 라이브온이 현재 스키장을 벗어났다
     //    재진입하기 전까지 자동 재점화되지 않도록 억제한다(경계 근처 GPS 깜빡임/재등록 ENTER 방어).
@@ -2440,6 +2458,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
         _polygonRiding?.startImu();   // 🎿 자이로 턴 검출 시작(라이브온)
+        // 🧠 라이딩 중 이미지 캐시 상한 축소(8MB) — 백그라운드 jetsam 희생순위를 낮춘다.
+        //    라이브오프 때 평소값(20MB)으로 복원. clearLiveImages()는 호출 안 함(iOS 보라색 글리치 회피).
+        ImageCacheTuner.enterRide();
 
         // 🔍 디버그: resort_info 확인
         final resortFullname = resortInfo['fullname'] ?? '';

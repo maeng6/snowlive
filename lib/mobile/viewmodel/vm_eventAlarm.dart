@@ -1,7 +1,15 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+/// 이벤트 "새 이벤트" 빨간점 + 이벤트·소식 탭 N뱃지.
+///
+/// 예전엔 `event/viewer`의 `viewer:[]`, `eventTab_notice/notice`의 `uid:[]` 두 배열에
+/// '읽은 유저'를 누적했다. 둘 다 읽은 사람 수만큼 무한정 커졌고, 리스너가 매 스냅샷 전체
+/// 배열을 재다운로드했다. 커뮤니티/오픈채팅과 동일하게, 공유 문서엔 **`lastPostAt`(Timestamp)
+/// 한 개만** 두고(새 글 등록 시 bump), 읽음 기준선은 **기기 로컬(prefs)에 uid별**로 저장한다.
+/// 판정: `lastPostAt(ms) > 저장된 읽음 시각`.
 class EventAlarmViewModel extends GetxController {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
@@ -15,8 +23,19 @@ class EventAlarmViewModel extends GetxController {
   StreamSubscription<DocumentSnapshot>? _alarmSubscription;
   StreamSubscription<DocumentSnapshot>? _eventTabSubscription;
 
+  SharedPreferences? _prefs;
+
   // 현재 유저 ID
   int? _myUserId;
+
+  int _eventLatestMs = 0;
+  int _tabLatestMs = 0;
+
+  String get _eventSeenKey => 'event_last_seen_ms_${_myUserId ?? 0}';
+  String get _tabSeenKey => 'eventtab_last_seen_ms_${_myUserId ?? 0}';
+
+  int _eventSeenMs() => _prefs?.getInt(_eventSeenKey) ?? 0;
+  int _tabSeenMs() => _prefs?.getInt(_tabSeenKey) ?? 0;
 
   @override
   void onClose() {
@@ -27,49 +46,44 @@ class EventAlarmViewModel extends GetxController {
 
   /// 알람 스트림 구독 시작
   /// [userId] 현재 로그인한 유저의 ID
-  void startListening(int userId) {
+  Future<void> startListening(int userId) async {
     _myUserId = userId;
+    _prefs ??= await SharedPreferences.getInstance();
 
     // 기존 구독 해제
     _alarmSubscription?.cancel();
     _eventTabSubscription?.cancel();
 
-    // Firestore 스트림 구독: event/viewer 문서 (빨간점)
+    // Firestore 스트림 구독: event/viewer 문서 (빨간점) — lastPostAt 한 개만.
     _alarmSubscription = _firestore
         .collection('event')
         .doc('viewer')
         .snapshots()
         .listen((snapshot) {
       if (snapshot.exists) {
-        final data = snapshot.data();
-        final List<dynamic> viewerIds = data?['viewer'] ?? [];
-
-        // 내 user_id가 배열에 없으면 새 이벤트 있음 (빨간점 표시)
-        hasNewEvent.value = !viewerIds.contains(_myUserId);
-
-        print('🔔 이벤트 알람 상태: ${hasNewEvent.value ? "새 이벤트 있음" : "읽음"}');
+        final ts = snapshot.data()?['lastPostAt'];
+        _eventLatestMs = ts is Timestamp ? ts.millisecondsSinceEpoch : 0;
+        hasNewEvent.value = _eventLatestMs > _eventSeenMs();
       } else {
+        _eventLatestMs = 0;
         hasNewEvent.value = false;
       }
     }, onError: (e) {
       print('❌ 이벤트 알람 스트림 오류: $e');
     });
 
-    // Firestore 스트림 구독: eventTab_notice/notice 문서 (N뱃지)
+    // Firestore 스트림 구독: eventTab_notice/notice 문서 (N뱃지) — lastPostAt 한 개만.
     _eventTabSubscription = _firestore
         .collection('eventTab_notice')
         .doc('notice')
         .snapshots()
         .listen((snapshot) {
       if (snapshot.exists) {
-        final data = snapshot.data();
-        final List<dynamic> uidList = data?['uid'] ?? [];
-
-        // 내 user_id가 배열에 없으면 N뱃지 표시
-        hasNewEventTab.value = !uidList.contains(_myUserId);
-
-        print('🔔 이벤트탭 N뱃지 상태: ${hasNewEventTab.value ? "새 소식 있음" : "읽음"}');
+        final ts = snapshot.data()?['lastPostAt'];
+        _tabLatestMs = ts is Timestamp ? ts.millisecondsSinceEpoch : 0;
+        hasNewEventTab.value = _tabLatestMs > _tabSeenMs();
       } else {
+        _tabLatestMs = 0;
         hasNewEventTab.value = false;
       }
     }, onError: (e) {
@@ -92,48 +106,31 @@ class EventAlarmViewModel extends GetxController {
     }
   }
 
-  /// 이벤트 읽음 처리 (내 user_id를 배열에 추가) - 빨간점용
+  /// 이벤트 읽음 처리 — 이 계정의 읽음 기준선을 최신으로(로컬, Firestore 쓰기 없음).
   Future<void> markAsRead() async {
     if (_myUserId == null) return;
-
-    try {
-      await _firestore
-          .collection('event')
-          .doc('viewer')
-          .update({
-        'viewer': FieldValue.arrayUnion([_myUserId]),
-      });
-      print('✅ 이벤트 읽음 처리 완료');
-    } catch (e) {
-      print('❌ 이벤트 읽음 처리 실패: $e');
-    }
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setInt(_eventSeenKey, _eventLatestMs);
+    hasNewEvent.value = false;
+    print('✅ 이벤트 읽음 처리 완료');
   }
 
-  /// 이벤트·소식 탭 읽음 처리 (내 user_id를 배열에 추가) - N뱃지용
+  /// 이벤트·소식 탭 읽음 처리 — 이 계정의 탭 읽음 기준선을 최신으로(로컬).
   Future<void> markEventTabAsRead() async {
     if (_myUserId == null) return;
-
-    try {
-      await _firestore
-          .collection('eventTab_notice')
-          .doc('notice')
-          .update({
-        'uid': FieldValue.arrayUnion([_myUserId]),
-      });
-      print('✅ 이벤트탭 읽음 처리 완료');
-    } catch (e) {
-      print('❌ 이벤트탭 읽음 처리 실패: $e');
-    }
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs?.setInt(_tabSeenKey, _tabLatestMs);
+    hasNewEventTab.value = false;
+    print('✅ 이벤트탭 읽음 처리 완료');
   }
 
-  /// 새 이벤트 등록 시 알람 초기화 (viewer 배열 비우기)
-  /// 모든 유저에게 새 이벤트 알림이 표시됨
+  /// 새 이벤트 등록 시: event/viewer의 lastPostAt를 지금으로 bump → 모든 기기 빨간점.
   Future<void> clearAllReadStatus() async {
     try {
       await _firestore
           .collection('event')
           .doc('viewer')
-          .set({'viewer': []});
+          .set({'lastPostAt': FieldValue.serverTimestamp()});
       print('✅ 이벤트 알람 초기화 (새 이벤트 등록)');
     } catch (e) {
       print('❌ 이벤트 알람 초기화 실패: $e');
