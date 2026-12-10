@@ -169,14 +169,18 @@ Widget snowballShopItemCard(SnowballShopItem item) {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            item.name ?? '상품 이름',
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: 12,
-              color: SDSColor.snowliveWhite,
+          // 셀 높이가 기기별로 상품명 2줄과 2px 안팎으로 빠듯해 bottom overflow가 나던 자리.
+          // 남는 세로 공간에 맞춰 줄이도록 Flexible로 감싼다(필요 시 말줄임).
+          Flexible(
+            child: Text(
+              item.name ?? '상품 이름',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 12,
+                color: SDSColor.snowliveWhite,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
           // 눈송이 가격·잔여 수량·품절 표시는 숨김 (이미지 + 상품명만 노출)
           // const SizedBox(width: 1),
