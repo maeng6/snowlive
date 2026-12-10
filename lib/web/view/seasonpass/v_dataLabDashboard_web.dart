@@ -44,6 +44,15 @@ const double _kMobileScoreCardH = 250;
 const double _kMobileCardGap = 12;
 
 /// 웹 공통 목록 홈 모바일 상단 여백(`webHomePagePadding`)과 같은 16.
+/// PC·타블렛 통계 카드 1·2행 높이. 두 행이 세로로 붙어 있어 높이가 다르면
+/// 같은 자리의 차트가 서로 다른 크기로 보인다 → 한 값으로 묶는다.
+/// 값은 가장 빡빡한 1행(육각형 + 값 + 캡션)이 안 눌리는 선에서 잡았다.
+const double _kWideRowH = 300;
+
+/// 3행(속도·턴)은 한 행에 3단이라 카드가 좁다 — 같은 300을 주면 세로로
+/// 길쭉해 보여 260으로 둔다.
+const double _kTurnRowH = 260;
+
 const double _kMobileTitleTop = 16;
 
 /// 타이틀 ↔ 탭/필터 줄 — 웹 공통 `webTitleToFilterGap` 모바일 20.
@@ -159,7 +168,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 표가 좁아 가로로 스크롤될 때 그 오프셋 — 고정 헤더의 스크롤 열을 같은
   /// 만큼 밀어 본문과 정렬시키기 위해 공유한다.
-  final ScrollController _hScrollCtrl = ScrollController();
+  /// 가로 스크롤 컨트롤러 — **날짜 묶음마다 하나**. 하나로 묶으면 한 날짜를
+  /// 밀었을 때 다른 날짜까지 같이 밀려, 보던 열을 잃는다.
+  final List<ScrollController> _hCtrls = [];
+  ScrollController _hCtrl(int i) {
+    while (_hCtrls.length <= i) {
+      _hCtrls.add(ScrollController());
+    }
+    return _hCtrls[i];
+  }
 
   /// 직전 레이아웃에서 표가 가로 스크롤 분기(모바일/좁은 화면)였는지.
   /// 고정 헤더를 어느 구조로 그릴지 정한다.
@@ -223,7 +240,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     _messageWorker?.dispose();
     _switchTimer?.cancel();
     _scrollCtrl.dispose();
-    _hScrollCtrl.dispose();
+    for (final c in _hCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -278,8 +297,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     }
     final req = ++_statsReq;
     if (mounted) setState(() => _statsLoading = true);
-    final res =
-        await _rideApi.fetchRideStats(userId: userId, resortId: _resortFilter);
+    final res = await _rideApi.fetchRideStats(
+      userId: userId,
+      resortId: _resortFilter,
+    );
     if (!mounted || req != _statsReq) return;
     setState(() {
       if (res.success && res.data is Map) {
@@ -323,8 +344,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   };
 
   void _toggleDist(String key) => setState(() {
-        if (!_distOn.remove(key)) _distOn.add(key);
-      });
+    if (!_distOn.remove(key)) _distOn.add(key);
+  });
 
   /// 저장해 둔 숨김 필드를 불러온다(한 번 끄면 기억).
   Future<void> _loadToggles() async {
@@ -338,8 +359,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 숨김 필드를 기기에 저장한다.
-  Future<void> _persistToggles() =>
-      DataLabTogglePrefs.setStringList(_kHiddenFieldsPref, _hiddenFields.toList());
+  Future<void> _persistToggles() => DataLabTogglePrefs.setStringList(
+    _kHiddenFieldsPref,
+    _hiddenFields.toList(),
+  );
 
   /// 카드 머리줄의 '분포' 토글 버튼 — 켜지면 그 카드 차트가 전체유저 분포로 바뀐다.
   Widget _distToggleBtn(String key) {
@@ -351,7 +374,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
-          color: on ? c.withOpacity(0.9) : SDSColor.snowliveBlack.withOpacity(0.06),
+          color: on
+              ? c.withOpacity(0.9)
+              : SDSColor.snowliveBlack.withOpacity(0.06),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: on ? c : SDSColor.snowliveBlack.withOpacity(0.15),
@@ -363,7 +388,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 11,
             height: 1.0,
-            color: on ? SDSColor.snowliveWhite : SDSColor.gray900.withOpacity(0.6),
+            color: on
+                ? SDSColor.snowliveWhite
+                : SDSColor.gray900.withOpacity(0.6),
           ),
         ),
       ),
@@ -378,7 +405,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final d = _distFor(key);
     if (d == null || d.topPct == null) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      // 세로 5 → 테두리 포함 높이 23(폰트 11 + 5·2 + 테두리 1·2).
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: c.withOpacity(0.12),
         borderRadius: BorderRadius.circular(999),
@@ -400,10 +428,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final d = _distFor(key);
     final c = _distColors[key] ?? SDSColor.snowliveBlue;
     if (_statsLoading && d == null) {
-      return Center(
-        child: Text('불러오는 중…',
-            style: _axisLabelStyle),
-      );
+      return Center(child: Text('불러오는 중…', style: _axisLabelStyle));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,7 +447,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           d == null ? '' : topPctLabel(d.topPct),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: SDSTextStyle.bold.copyWith(fontSize: 12, color: c.withOpacity(0.95)),
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 12,
+            color: c.withOpacity(0.95),
+          ),
         ),
       ],
     );
@@ -559,7 +587,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 요일별 라벨(월→일).
-  static const List<String> _weekdayLabels = ['월', '화', '수', '목', '금', '토', '일'];
+  static const List<String> _weekdayLabels = [
+    '월',
+    '화',
+    '수',
+    '목',
+    '금',
+    '토',
+    '일',
+  ];
 
   /// 요일별 횟수(월→일, 7칸). 날짜축이 아니라 요일축이라 주말만 타는 사람도
   /// 토·일이 높게 '프로필'로 보이고 중간이 비지 않는다 — '무슨 요일에 타나'.
@@ -574,7 +610,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 시간대 x축 라벨 — 00시부터 24시까지 6시간 간격 눈금(24칸 막대 위치에 맞춤).
-  static const List<String> _hourAxisLabels = ['00시', '06시', '12시', '18시', '24시'];
+  static const List<String> _hourAxisLabels = [
+    '00시',
+    '06시',
+    '12시',
+    '18시',
+    '24시',
+  ];
 
   /// 시간대별(0~23시) 라이딩 시간(초) — '하루 중 몇 시에 타나'. 24칸 히스토그램이라
   /// 탄 시간대가 그 위치에 뭉쳐 보이고, 라이딩 횟수(요일축)와 모양이 겹치지 않는다.
@@ -656,22 +698,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             color: SDSColor.snowliveWhite,
             backgroundColor: DataLabStyle.cardBg,
             child: SingleChildScrollView(
-            controller: _scrollCtrl,
-            physics: const AlwaysScrollableScrollPhysics(),
-            // 그라데이션은 **페이지 전체 높이** 기준이다(목업도 스크롤을 내릴수록
-            // 밝아진다) → 뷰포트가 아니라 스크롤 콘텐츠에 입힌다.
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: DataLabStyle.pageGradient,
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: _pagePad),
-                child: DataLabStyle.block(
-                  width: DataLabStyle.dashboardWidth,
-                  child: _mobile ? _mobileBody() : _wideBody(),
+              controller: _scrollCtrl,
+              physics: const AlwaysScrollableScrollPhysics(),
+              // 그라데이션은 **페이지 전체 높이** 기준이다(목업도 스크롤을 내릴수록
+              // 밝아진다) → 뷰포트가 아니라 스크롤 콘텐츠에 입힌다.
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: DataLabStyle.pageGradient,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: _pagePad),
+                  child: DataLabStyle.block(
+                    width: DataLabStyle.dashboardWidth,
+                    child: _mobile ? _mobileBody() : _wideBody(),
+                  ),
                 ),
               ),
-            ),
             ),
           ),
           // 전체 라이딩 기록 표: 날짜+열머리글을 스크롤 중 상단에 고정(sticky).
@@ -687,9 +729,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 에서도 고정 열은 그대로 두고 스크롤 열만 가로 오프셋만큼 밀어 본문과
   /// 정렬시킨다.
   Widget _stickyGroupHeader() {
+    // 컨트롤러를 미리 만들어 둬야 첫 프레임부터 가로 스크롤을 따라간다.
+    if (_byDate.isNotEmpty) _hCtrl(_byDate.length - 1);
     return AnimatedBuilder(
       // 세로 스크롤(고정 위치)뿐 아니라 가로 스크롤(열 정렬)에도 다시 그린다.
-      animation: Listenable.merge([_scrollCtrl, _hScrollCtrl]),
+      // 묶음마다 컨트롤러가 달라 전부 듣는다.
+      animation: Listenable.merge([_scrollCtrl, ..._hCtrls]),
       builder: (context, _) {
         final vb =
             _scrollAreaKey.currentContext?.findRenderObject() as RenderBox?;
@@ -759,14 +804,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           headerBody = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
-            children: [
-              _dateHead(_byDate[active].key),
-              _tableHeader(),
-            ],
+            children: [_dateHead(_byDate[active].key), _tableHeader()],
           );
         } else {
           final full = math.max(tWidth, _tableMinW);
-          final hOffset = _hScrollCtrl.hasClients ? _hScrollCtrl.offset : 0.0;
+          final ac = _hCtrl(active);
+          final hOffset = ac.hasClients ? ac.offset : 0.0;
           headerBody = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -810,10 +853,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           left: tLeft,
           width: tWidth,
           top: pinTop - push,
-          child: ColoredBox(
-            color: DataLabStyle.cardBg,
-            child: headerBody,
-          ),
+          child: ColoredBox(color: DataLabStyle.cardBg, child: headerBody),
         );
       },
     );
@@ -828,9 +868,6 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       SizedBox(height: _tablet ? webHomePagePadding(context).top : _kPcTopBarH),
       _header(),
       const SizedBox(height: 49),
-      // 라이딩 종합 스탯(레이더)을 맨 위에(사용자 확정).
-      SizedBox(height: 280, child: _scoreCard(_summary)),
-      const SizedBox(height: 15),
       _statRow1(),
       const SizedBox(height: 15),
       _statRow2(),
@@ -1382,7 +1419,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   // 카드 하나씩 — PC·타블렛은 가로 2행으로, 모바일은 세로 1열로 같은 걸 쓴다.
   /// 슬로프별 집계 — val(t)>0인 것만 합산하고 값 내림차순 정렬.
   List<MapEntry<String, double>> _slopeAgg(
-      double Function(Map<String, dynamic>) val) {
+    double Function(Map<String, dynamic>) val,
+  ) {
     final m = <String, double>{};
     for (final t in _filteredTracks) {
       final name = '${t['slope'] ?? '-'}';
@@ -1423,12 +1461,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         onChanged: (v) => setState(() => _countMode = v),
         showMore: slope,
         onMore: () => _openSlopeRankDialog(
-            '슬로프별 라이딩 횟수', _slopeAgg((t) => 1), _countBarFmt),
+          '슬로프별 라이딩 횟수',
+          _slopeAgg((t) => 1),
+          _countBarFmt,
+        ),
       ),
       caption: slope ? null : '요일별 라이딩 횟수',
       chart: slope
-          ? _topSlopeBars(top5.cast<MapEntry<String, double>>(), maxV,
-              fmt: _countBarFmt, valueW: 56)
+          ? _topSlopeBars(
+              top5.cast<MapEntry<String, double>>(),
+              maxV,
+              fmt: _countBarFmt,
+              valueW: 56,
+            )
           : DataLabCategoryBars(
               values: _countByWeekday(),
               labels: _weekdayLabels,
@@ -1453,13 +1498,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         onChanged: (v) => setState(() => _timeMode = v),
         showMore: slope,
         onMore: () => _openSlopeRankDialog(
-            '슬로프별 라이딩 시간', _slopeAgg(_trkSec), _timeBarFmt,
-            valueW: 72),
+          '슬로프별 라이딩 시간',
+          _slopeAgg(_trkSec),
+          _timeBarFmt,
+          valueW: 72,
+        ),
       ),
       caption: slope ? null : '시간대별 라이딩 횟수',
       chart: slope
-          ? _topSlopeBars(top5.cast<MapEntry<String, double>>(), maxV,
-              fmt: _timeBarFmt, valueW: 72)
+          ? _topSlopeBars(
+              top5.cast<MapEntry<String, double>>(),
+              maxV,
+              fmt: _timeBarFmt,
+              valueW: 72,
+            )
           : DataLabHourClock(
               hours: _durByHour(),
               gradient: const [Color(0xFF8B5CF6), Color(0xFF5736B7)],
@@ -1495,33 +1547,52 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     bool showMore = false,
     VoidCallback? onMore,
   }) {
-    return Row(
-      children: [
-        if (options != null && onChanged != null)
-          _statModeDropdown(options, value, onChanged)
-        else if (subLabel != null)
-          Flexible(
-            child: Text(
-              subLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 11,
-                color: SDSColor.snowliveWhite.withOpacity(0.5),
+    // 값(24) 바로 아래 줄이다. 드롭다운은 칩 자체가 패딩을 갖고 있지 않아
+    // 값과 붙어 보여 8을 주고, 맨글은 글상자 여유가 있어 2면 충분하다.
+    final dropdown = options != null && onChanged != null;
+    return Padding(
+      padding: EdgeInsets.only(top: dropdown ? 8 : 2),
+      child: Row(
+        children: [
+          if (dropdown) ...[
+            _statModeDropdown(options, value, onChanged),
+            const Spacer(),
+          ] else if (subLabel != null)
+            // Flexible과 Spacer를 같이 두면 남는 폭을 **반씩 나눠 가져**,
+            // 글이 안 쓴 몫이 줄 끝에 남아 더보기가 오른쪽 끝에 안 붙는다.
+            // Expanded로 글이 남는 폭을 다 먹게 해야 칩이 끝에 붙는다.
+            Expanded(
+              child: Text(
+                subLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: SDSTextStyle.regular.copyWith(
+                  fontSize: 12,
+                  color: SDSColor.snowliveWhite.withOpacity(0.5),
+                ),
               ),
+            )
+          else
+            const Spacer(),
+          if (showMore && onMore != null)
+            _smallChip(
+              '더보기',
+              onMore,
+              fontSize: 13,
+              vertical: 7,
+              background: DataLabStyle.chipBg,
             ),
-          ),
-        const Spacer(),
-        if (showMore && onMore != null)
-          _smallChip('더보기', onMore,
-              fontSize: 11, vertical: 5, background: DataLabStyle.chipBg),
-      ],
+        ],
+      ),
     );
   }
 
   /// 집계 카드 보기 드롭다운(요일별/슬로프별 등).
   Widget _statModeDropdown(
-      List<String> options, int value, ValueChanged<int> onChanged) {
+    List<String> options,
+    int value,
+    ValueChanged<int> onChanged,
+  ) {
     return PopupMenuButton<int>(
       initialValue: value,
       tooltip: '',
@@ -1544,7 +1615,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           ),
       ],
       child: Container(
-        padding: const EdgeInsets.only(left: 10, right: 4, top: 5, bottom: 5),
+        // 셰브론은 글리프 양옆에 자체 여백이 있어, 오른쪽을 왼쪽과 같이 주면
+        // 눈으로는 더 벌어져 보인다 → 오른쪽만 줄인다.
+        padding: const EdgeInsets.only(left: 10, right: 6, top: 5, bottom: 5),
         decoration: BoxDecoration(
           color: DataLabStyle.chipBg,
           borderRadius: BorderRadius.circular(999),
@@ -1555,12 +1628,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             Text(
               options[value],
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 11,
+                fontSize: 12,
                 color: SDSColor.snowliveWhite.withOpacity(0.8),
               ),
             ),
-            Icon(Icons.arrow_drop_down,
-                size: 16, color: SDSColor.snowliveWhite.withOpacity(0.6)),
+            // 화살표·간격은 상단 필터 칩([DataLabDropChip])과 같은 값.
+            const SizedBox(width: 1),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: SDSColor.snowliveWhite,
+            ),
           ],
         ),
       ),
@@ -1568,15 +1646,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 슬로프 랭킹 막대 한 줄([이름 · 가로 막대 · 값]).
-  Widget _slopeBarRow(String name, double value, double maxV,
-      String Function(double) fmt, double valueW) {
+  Widget _slopeBarRow(
+    String name,
+    double value,
+    double maxV,
+    String Function(double) fmt,
+    double valueW,
+  ) {
     const barGrad = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
       colors: [Color(0xFF0B6E54), Color(0xFF2BE8B6)],
     );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      // 값 글자를 13으로 키우면서 5줄이 카드 높이를 넘어섰다 —
+      // 줄 간격에서 1씩 돌려받는다(5줄 × 위아래 = 10).
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
           SizedBox(
@@ -1585,27 +1670,41 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              // 바로 위 보조 문구('슬로프별 누적 거리 TOP 5')와 같은 크기·농도.
+              // 글줄 16 고정 — 폰트 메트릭에 맡기면 줄 높이가 들쭉날쭉해
+              // 5줄이 카드 높이를 넘는다(슬로프별로 바꾸면 자리가 더 좁다).
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 11,
-                color: SDSColor.snowliveWhite.withOpacity(0.75),
+                fontSize: 12,
+                height: 16 / 12,
+                color: SDSColor.snowliveWhite.withOpacity(0.5),
               ),
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(kDataLabBarRadius),
               child: Container(
-                height: 8,
-                color: SDSColor.snowliveWhite.withOpacity(0.06),
+                // 굵기·라운드는 세로 막대와 같은 상수 — 한 화면에 같이 보여서
+                // 값이 따로 놀면 바로 티가 난다.
+                height: kDataLabBarW,
+                // 안 채운 구간 — 속도 계기판 트랙과 같은 토큰.
+                // 흰색을 얹으면 카드보다 밝아져 빈 구간이 떠 보인다.
+                color: DataLabStyle.tableLine,
                 child: FractionallySizedBox(
                   alignment: Alignment.centerLeft,
-                  widthFactor:
-                      (maxV <= 0 ? 0.0 : (value / maxV)).clamp(0.04, 1.0),
+                  widthFactor: (maxV <= 0 ? 0.0 : (value / maxV)).clamp(
+                    0.04,
+                    1.0,
+                  ),
+                  // 세로 막대가 바닥(축)에서 각지고 끝만 둥근 것과 같은 규칙 —
+                  // 가로는 왼쪽이 축이라 **오른쪽 끝만** 둥글다.
                   child: const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: barGrad,
-                      borderRadius: BorderRadius.all(Radius.circular(4)),
+                      borderRadius: BorderRadius.horizontal(
+                        right: Radius.circular(kDataLabBarRadius),
+                      ),
                     ),
                   ),
                 ),
@@ -1618,8 +1717,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             child: Text(
               fmt(value),
               textAlign: TextAlign.right,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 11,
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 13,
+                height: 16 / 13,
                 color: SDSColor.snowliveWhite,
               ),
             ),
@@ -1630,8 +1730,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 슬로프별 TOP5 — [이름 · 가로 막대 · 값] 5줄.
-  Widget _topSlopeBars(List<MapEntry<String, double>> items, double maxV,
-      {String Function(double)? fmt, double valueW = 52}) {
+  Widget _topSlopeBars(
+    List<MapEntry<String, double>> items,
+    double maxV, {
+    String Function(double)? fmt,
+    double valueW = 52,
+  }) {
     if (items.isEmpty) {
       return Center(child: Text('아직 기록이 없어요.', style: _axisLabelStyle));
     }
@@ -1659,8 +1763,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         final size = MediaQuery.of(ctx).size;
         return CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape):
-                () => Navigator.of(ctx).maybePop(),
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                Navigator.of(ctx).maybePop(),
           },
           child: Focus(
             autofocus: true,
@@ -1710,14 +1814,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                       Flexible(
                         child: items.isEmpty
                             ? Center(
-                                child: Text('아직 기록이 없어요.',
-                                    style: _axisLabelStyle))
+                                child: Text(
+                                  '아직 기록이 없어요.',
+                                  style: _axisLabelStyle,
+                                ),
+                              )
                             : SingleChildScrollView(
                                 child: Column(
                                   children: [
                                     for (final e in items)
                                       _slopeBarRow(
-                                          e.key, e.value, maxV, fmt, valueW),
+                                        e.key,
+                                        e.value,
+                                        maxV,
+                                        fmt,
+                                        valueW,
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1733,18 +1845,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// 1행 — 목업은 290×174지만, 축 라벨을 12로 키우면서 아래가 눌려
-  /// 카드 높이를 200으로 올렸다.
-  /// 1행(PC/타블렛) — 슬로프 횟수 | 라이딩 시간(한 행 2단).
+  /// 1행(PC/타블렛) — 라이딩 종합 스탯 | 슬로프 횟수.
+  ///
+  /// 이 행만 높다 — 육각형이 값·캡션과 한 카드에 들어가면서 260으로는
+  /// 그림이 지금보다 작아진다.
   Widget _statRow1() {
     final s = _summary;
     return SizedBox(
-      height: 240,
+      height: _kWideRowH,
       child: Row(
         children: [
-          Expanded(child: _countCard(s)),
+          Expanded(child: _scoreCard(s)),
           const SizedBox(width: 15),
-          Expanded(child: _timeCard(s)),
+          Expanded(child: _countCard(s)),
         ],
       ),
     );
@@ -1759,7 +1872,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       builder: (context, c) {
         // 횟수·시간은 2열이라 한 카드 폭 = (전체폭-간격)/2.
         // 그 폭을 **정사각 높이**로 쓰고, 나머지 전 카드 높이도 이 값에 맞춘다.
-        final sq = ((c.maxWidth - _kMobileCardGap) / 2)
+        final sq =
+            ((c.maxWidth - _kMobileCardGap) / 2)
                 .clamp(140.0, 260.0)
                 .toDouble() *
             1.2; // 모든 카드 세로 20% 증가(사용자 요청).
@@ -1788,8 +1902,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             gap,
             SizedBox(
               height: sq,
-              child:
-                  _speedCard(avg: s['avg'] as double, max: s['max'] as double),
+              child: _speedCard(
+                avg: s['avg'] as double,
+                max: s['max'] as double,
+              ),
             ),
             gap,
             // 4.6.33엔 없던 턴 카드(재이식) — 한 행에 2열(2단)로 나란히.
@@ -1809,49 +1925,72 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// 2행(PC/타블렛) — 라이딩 거리 | 평균속도(한 행 2단).
+  /// 2행(PC/타블렛) — 라이딩 시간 | 라이딩 거리.
   Widget _statRow2() {
     final s = _summary;
     return SizedBox(
-      height: 240,
+      height: _kWideRowH,
       child: Row(
         children: [
-          Expanded(child: _distCard(s)),
+          Expanded(child: _timeCard(s)),
           const SizedBox(width: 15),
-          Expanded(
-            child: _speedCard(avg: s['avg'] as double, max: s['max'] as double),
-          ),
+          Expanded(child: _distCard(s)),
         ],
       ),
     );
   }
 
-  /// 3행 — 4.6.33엔 없던 **턴 밸런스 / 턴 평균 반경** 카드(변경버전 재이식).
-  /// 데이터는 ride-stats(_stats). 지금 디자인(다크 카드) 톤으로 맞춤.
-  Widget _statRow3() => SizedBox(
-    height: 240,
-    child: Row(
-      children: [
-        Expanded(child: _turnBalanceCard()),
-        const SizedBox(width: 15),
-        Expanded(child: _turnRadiusCard()),
-      ],
-    ),
-  );
+  /// 3행 — 속도 | 턴 밸런스 | 턴 평균 반경. 여기만 3단이다.
+  Widget _statRow3() {
+    final s = _summary;
+    return SizedBox(
+      height: _kTurnRowH,
+      child: Row(
+        children: [
+          Expanded(
+            child: _speedCard(avg: s['avg'] as double, max: s['max'] as double),
+          ),
+          const SizedBox(width: 15),
+          Expanded(child: _turnBalanceCard()),
+          const SizedBox(width: 15),
+          Expanded(child: _turnRadiusCard()),
+        ],
+      ),
+    );
+  }
 
-  /// 턴 밸런스 — 좌우 턴 균형(%). 전체유저 분포를 **디폴트로** 그리고(토글 없음),
-  /// 상위% 칩은 다른 카드처럼 우상단에. 분포는 속도처럼 촘촘한 막대로.
   Widget _turnBalanceCard() {
     final d = _distFor('turnBalance');
     // 값은 현재 필터에 걸린 라이딩 평균(필터 반응). 없으면 서버 집계로 폴백.
     final v = _avgField('turn_symmetry') ?? d?.myValue;
     final c = _distColors['turnBalance'] ?? SDSColor.snowliveBlue;
+
+    // 반경 분포의 재료 — **이미 받아둔 라이딩 행**만 쓴다(좌표·추가 API 없음).
+    final items = <({double radius, int turns, double sym, int id})>[];
+    for (final t in _filteredTracks) {
+      final rad = (t['turn_radius_avg'] as num?)?.toDouble();
+      if (rad == null || rad <= 0) continue;
+      items.add((
+        radius: rad,
+        turns: _turnNum(t['turn_count']),
+        sym: (t['turn_symmetry'] as num?)?.toDouble() ?? 100,
+        id: (t['riding_track_id'] as num?)?.toInt() ?? 0,
+      ));
+    }
+
     return _statCard(
       label: '턴 밸런스',
-      value: '',
-      hideValue: true, // 흰색 % 값 숨김 — 그래픽 숫자로 대체.
+      value: v == null ? '-' : '${v.toStringAsFixed(0)}%',
+      topPctKey: 'turnBalance',
       labelTip: '좌·우 턴의 깊이(반경)가 턴마다 얼마나 고르게 닮았는지(0~100%).',
       chartFill: true,
+      // 이 카드만 반원이라 아래 여백을 줄여 그림을 키운다. 그만큼 기준선이
+      // 내려와 왼쪽 속도 계기판의 기준선과 높이가 맞는다.
+      //
+      // 축 글줄을 아래로 띄우면 기준선이 다시 올라가므로, 차트 위 여백을
+      // 없애 그만큼 되찾는다(합이 0이어야 정렬이 유지된다).
+      captionGap: 6,
+      chartTopGap: 0,
       caption: () {
         final peer = _stats?.turnBalancePeer;
         final label = _stats?.peerLabel ?? '전체';
@@ -1859,39 +1998,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             ? '$label 전체 평균 ${peer.toStringAsFixed(0)}%'
             : '좌우 턴 대칭도';
       }(),
-      // 검증된 Center(ShaderMask) 숫자 위젯은 그대로 두고, 그 위에 상위% 칩만
-      // Stack으로 얹는다(Column으로 감싸면 렌더가 비는 문제 회피).
-      chart: (v == null)
+      chart: items.isEmpty
           ? null
-          : Stack(
-              children: [
-                Center(
-                  child: ShaderMask(
-                    shaderCallback: (rect) => LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Color.lerp(c, Colors.black, 0.45)!,
-                        c,
-                      ],
-                    ).createShader(rect),
-                    blendMode: BlendMode.srcIn,
-                    child: Text(
-                      '${v.toStringAsFixed(0)}%',
-                      style: SDSTextStyle.bold.copyWith(
-                        fontSize: _tablet ? 44 : 52,
-                        color: Colors.white,
-                        height: 1.0,
-                      ),
-                    ),
-                  ),
-                ),
-                // 상위% 칩 — 숫자 위(상단 가운데).
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: _topPctChip('turnBalance'),
-                ),
-              ],
+          : CustomPaint(
+              size: Size.infinite,
+              painter: _TurnFanPainter(
+                items: items,
+                weighted: true,
+                mockSplit: true,
+                color: c,
+                axisH: _kFanAxisGap + _kFanAxisLineH,
+              ),
             ),
     );
   }
@@ -1905,7 +2022,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final r = _stats?.turnBalRight;
     final avg = tr?.avg ?? 0; // 전체 유저 평균 반경(참고).
     // 내 평균 턴반경 — 현재 필터에 걸린 라이딩 평균(필터 반응). 없으면 서버 폴백.
-    final double? myMean = _avgField('turn_radius_avg') ??
+    final double? myMean =
+        _avgField('turn_radius_avg') ??
         ((l != null && r != null) ? (l + r) / 2 : tr?.my);
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1917,19 +2035,25 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('턴 평균 반경',
-              style: SDSTextStyle.regular.copyWith(
-                  fontSize: _tablet ? 12 : 14,
-                  color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText))),
+          Text(
+            '턴 평균 반경',
+            style: SDSTextStyle.regular.copyWith(
+              fontSize: _tablet ? 12 : 14,
+              color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(myMean == null ? '-' : '${myMean.toStringAsFixed(1)}m',
-              style: SDSTextStyle.bold.copyWith(
-                  fontSize: _statValueFont, color: SDSColor.snowliveWhite)),
+          Text(
+            myMean == null ? '-' : '${myMean.toStringAsFixed(1)}m',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: _statValueFont,
+              color: SDSColor.snowliveWhite,
+            ),
+          ),
           // 좌/우 평균 턴반경 S자(위 호=좌, 아래 호=우).
           Expanded(
             child: (l == null && r == null)
-                ? Center(
-                    child: Text('턴 데이터가 아직 없어요', style: _axisLabelStyle))
+                ? Center(child: Text('턴 데이터가 아직 없어요', style: _axisLabelStyle))
                 : CustomPaint(
                     size: Size.infinite,
                     painter: _TurnBalanceSPainter(
@@ -1941,18 +2065,27 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   ),
           ),
           const SizedBox(height: 6),
-          Builder(builder: (_) {
-            final peer = _stats?.turnRadiusPeer;
-            final label = _stats?.peerLabel ?? '전체';
-            return Text(
-              peer != null
-                  ? '$label 전체 평균 ${peer.toStringAsFixed(1)}m'
-                  : (avg > 0 ? '전체 평균 ${avg.toStringAsFixed(1)}m' : ''),
-              style: SDSTextStyle.regular.copyWith(
-                  fontSize: 11,
-                  color: SDSColor.snowliveWhite.withOpacity(0.55)),
-            );
-          }),
+          // 이 카드는 _statCard를 안 쓰지만 캡션은 다른 카드와 같아야 한다 —
+          // 가운데 정렬 · 11 · 흰색 30%.
+          Builder(
+            builder: (_) {
+              final peer = _stats?.turnRadiusPeer;
+              final label = _stats?.peerLabel ?? '전체';
+              return SizedBox(
+                width: double.infinity,
+                child: Text(
+                  peer != null
+                      ? '$label 전체 평균 ${peer.toStringAsFixed(1)}m'
+                      : (avg > 0 ? '전체 평균 ${avg.toStringAsFixed(1)}m' : ''),
+                  textAlign: TextAlign.center,
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 11,
+                    color: SDSColor.snowliveWhite.withOpacity(0.3),
+                  ),
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -1960,10 +2093,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 범례 표식 — 실선(나) / 점선(전체평균)을 16px 가로선으로.
   Widget _legendLine(Color c, {bool dashed = false}) => SizedBox(
-        width: 16,
-        height: 8,
-        child: CustomPaint(painter: _LegendLinePainter(c, dashed: dashed)),
-      );
+    width: 16,
+    height: 8,
+    child: CustomPaint(painter: _LegendLinePainter(c, dashed: dashed)),
+  );
 
   /// 속도 카드 — 상단에 **평균/최고 탭**. 선택한 속도의 값 + (분포 토글 시
   /// 그 속도의 전체유저 분포/상위%)를 보여준다. 분포 버튼은 다른 카드와 동일 크기.
@@ -1988,7 +2121,16 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           Row(
             children: [
               _speedTabBtn('평균 속도', 0),
-              const SizedBox(width: 6),
+              // 목업 선은 검정 불투명도지만, 카드(#222) 위에서는 **어두워지기만**
+              // 해서 선이 거의 안 보인다. 같은 농도를 흰색으로 올려 #3A3A3A쯤에
+              // 맞춘다 — 필터칩 테두리(#444)보다는 한 단계 약하다.
+              // 글자(|)가 아니라 선이라 폰트에 따라 굵기·높이가 안 흔들린다.
+              Container(
+                width: 1,
+                height: _tablet ? 10 : 12,
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                color: SDSColor.snowliveWhite.withOpacity(0.12),
+              ),
               _speedTabBtn('최고 속도', 1),
               const Spacer(),
               _topPctChip(key),
@@ -2086,81 +2228,38 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final topPct = _stats?.radarTopPct;
     final values = axes.map((a) => a.value.clamp(0.0, 1.0)).toList();
     final labels = axes.map((a) => a.label).toList();
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: DataLabStyle.cardBg,
-        borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
-        boxShadow: DataLabStyle.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 제목은 다른 카드처럼 상단 좌측에.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '라이딩 종합 스탯',
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: _tablet ? 12 : 14,
-                  color: SDSColor.snowliveWhite.withOpacity(
-                    DataLabStyle.subText,
+    return _statCard(
+      label: '라이딩 종합 스탯',
+      labelTip: '거리 : 슬로프 순 활강 거리\n시간 : 슬로프 순 활강 시간\n'
+          '횟수 : 슬로프 라이딩 횟수\n밸런스 : 좌우 턴 균형\n'
+          '경사 : 평균 경사도\n속도 : 평균 속도',
+      value: topPct == null ? '종합 상위 --%' : '종합 ${topPctLabel(topPct)}',
+      chartFill: true,
+      // 축 라벨이 그림 안쪽 여백을 이미 품고 있어 위 여백은 안 쓴다.
+      chartTopGap: 0,
+      captionGap: 6,
+      caption: '6개 지표 상위 백분위의 평균이에요',
+      chart: axes.isEmpty
+          ? null
+          : LayoutBuilder(
+              builder: (context, c) {
+                // 육각형을 카드 **가운데**에 두고 남은 높이를 꽉 채운다.
+                // 반지름을 못 박으면 카드 높이가 바뀔 때 잘리거나 떠 버린다.
+                final pad = _tablet ? 22.0 : 26.0;
+                final r = (math.min(c.maxHeight, c.maxWidth) / 2 - pad)
+                    .clamp(28.0, 120.0)
+                    .toDouble();
+                return Center(
+                  child: DataLabRadarChart(
+                    values: values,
+                    labels: labels,
+                    radius: r,
+                    labelPad: pad,
+                    labelSize: 10, // 목업 값
                   ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              _statInfoDot(
-                  '거리 : 슬로프 순 활강 거리\n시간 : 슬로프 순 활강 시간\n'
-                  '횟수 : 슬로프 라이딩 횟수\n밸런스 : 좌우 턴 균형\n'
-                  '경사 : 평균 경사도\n속도 : 평균 속도'),
-            ],
-          ),
-          Expanded(
-            child: Row(
-              children: [
-                // 육각형(레이더)을 좌측에.
-                Align(
-                  alignment: Alignment.center,
-                  child: axes.isEmpty
-                      ? Center(
-                          child:
-                              Text('비교 데이터가 아직 없어요', style: _axisLabelStyle))
-                      : DataLabRadarChart(
-                          values: values,
-                          labels: labels,
-                          radius: _tablet ? 44 : 56,
-                          labelPad: _tablet ? 24 : 30,
-                          labelSize: _tablet ? 10 : 12,
-                        ),
-                ),
-                const SizedBox(width: 12),
-                // 멘트(종합 상위%·설명)를 우측에 세로 가운데 정렬.
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        topPct == null
-                            ? '종합 상위 --%'
-                            : '종합 ${topPctLabel(topPct)}',
-                        style: SDSTextStyle.bold.copyWith(
-                          fontSize: 15,
-                          color: const Color(0xFF5EC8FF),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text('6개 지표 상위 백분위의 평균이에요',
-                          style: _axisLabelStyle),
-                    ],
-                  ),
-                ),
-              ],
+                );
+              },
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -2189,6 +2288,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     bool chartFill = false,
     // 그래프 맨 아래 가운데에 다는 그래프 제목(예: '요일별 라이딩 횟수').
     String? caption,
+    double captionGap = 14,
+    double chartTopGap = 10,
     // 캡션 옆에 붙이는 i 버튼 툴팁(지표 설명). 있으면 캡션 오른쪽에 i 표시.
     String? captionTip,
     // 라벨(제목) 옆에 붙이는 i 버튼 툴팁.
@@ -2210,6 +2311,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         ? labelText
         : Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Flexible(child: labelText),
               const SizedBox(width: 5),
@@ -2257,7 +2359,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             )
           else ...[
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: labelWidget),
                 if (distKey != null)
@@ -2269,10 +2371,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             if (!hideValue) const SizedBox(height: 4),
             if (!hideValue) valueWidget,
           ],
-          if (controlRow != null) ...[
-            const SizedBox(height: 8),
-            controlRow,
-          ],
+          // 값과의 간격은 컨트롤 줄이 직접 품는다([_aggControlRow]) —
+          // 드롭다운 칩이냐 글이냐에 따라 필요한 여백이 다르다.
+          if (controlRow != null) controlRow,
           // 분포 보기가 켜진 카드는 차트 자리를 전체유저 분포로 교체한다.
           if (showDist)
             Expanded(
@@ -2285,7 +2386,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             // 축 라벨 없이 남은 공간을 꽉 채우는 차트(슬로프 Top5 등).
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(top: 10),
+                padding: EdgeInsets.only(top: chartTopGap),
                 child: chart,
               ),
             )
@@ -2300,9 +2401,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   children: [
                     for (final l in axisLabels)
                       Expanded(
-                        child: Center(
-                          child: Text(l, style: _axisLabelStyle),
-                        ),
+                        child: Center(child: Text(l, style: _axisLabelStyle)),
                       ),
                   ],
                 )
@@ -2311,7 +2410,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: axisLabels != null
                       // 시간대(00/06/12/18/24)는 양끝·중간 눈금만 분산 표기.
-                      ? [for (final l in axisLabels) Text(l, style: _axisLabelStyle)]
+                      ? [
+                          for (final l in axisLabels)
+                            Text(l, style: _axisLabelStyle),
+                        ]
                       // 기본(날짜축)은 양끝 기간 라벨.
                       : [
                           Text(_rangeStartLabel, style: _axisLabelStyle),
@@ -2333,15 +2435,18 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             ],
           ],
           if (caption != null) ...[
-            const SizedBox(height: 6),
+            // 차트 축 라벨(월~일)과 붙지 않게 넉넉히 띄운다 —
+            // 가까우면 축의 일부로 읽힌다.
+            SizedBox(height: captionGap),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
                   caption,
                   style: SDSTextStyle.regular.copyWith(
                     fontSize: 11,
-                    color: SDSColor.snowliveWhite.withOpacity(0.45),
+                    color: SDSColor.snowliveWhite.withOpacity(0.3),
                   ),
                 ),
                 if (captionTip != null) ...[
@@ -2364,48 +2469,87 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   // ───────────────────────── 내 라이딩 ─────────────────────────
 
-  /// 그리드 열 정의(왼→오, 사용자 확정 순서). 앞 5열(번호·슬로프·시간·스키장·
-  /// 총점)은 가로 스크롤 때 왼쪽에 **고정**된다(열고정=총점까지). '경로'부터
-  /// 오른쪽은 가로로 스크롤된다. [key]가 있는 열만 '데이터' 필드 필터로 끌 수
+  /// 그리드 열 정의(왼→오, 사용자 확정 순서). 앞 3열(번호·슬로프·시간)은
+  /// 가로 스크롤 때 왼쪽에 **고정**된다. 나머지는 가로로 스크롤된다. [key]가 있는 열만 '데이터' 필드 필터로 끌 수
   /// 있고, 번호·슬로프·시간·스키장은 '제목열'이라 항상 보인다.
   List<_GridCol> get _cols => [
-        _GridCol('번호', null, _noColW,
-            pinned: true, text: (t) => '${t['_seq'] ?? ''}'),
-        _GridCol('슬로프', 'slope', _slopeColW,
-            text: (t) => '${t['slope'] ?? '-'}'),
-        _GridCol('시간', null, _timeColW, text: (t) => _hm(_when(t))),
-        _GridCol('스키장', 'resort_name', _resortColW,
-            text: (t) => '${t['resort_name'] ?? '-'}'),
-        _GridCol('총점', 'score', 60,
-            strong: true, text: (t) => '${t['score'] ?? 0}'),
-        _GridCol('경로', null, _routeColW, route: true),
-        _GridCol('거리(m)', 'distance', 76, text: (t) => '${t['distance'] ?? 0}'),
-        _GridCol('최고속도', 'max_speed', 92,
-            text: (t) => '${t['max_speed'] ?? 0}km/h'),
-        _GridCol('평균속도', 'avg_speed', 92,
-            text: (t) => '${t['avg_speed'] ?? 0}km/h'),
-        _GridCol('경사도', 'gradient', 66, text: (t) => '${t['gradient'] ?? 0}%'),
-        _GridCol('진행률', 'coverage', 66, text: (t) {
-          final c = t['coverage'];
-          return c == null ? '-' : '$c%';
-        }),
-        _GridCol('거리점수', 'score_dist', 76,
-            text: (t) => _numStr(t['score_dist'])),
-        _GridCol('경사점수', 'score_grad', 76,
-            text: (t) => _numStr(t['score_grad'])),
-        _GridCol('속도점수', 'score_speed', 76,
-            text: (t) => _numStr(t['score_speed'])),
-        _GridCol('턴', 'turn_count', 56, text: (t) => _turnBeon(t['turn_count'])),
-        _GridCol('숏턴', 'turn_short', 56,
-            text: (t) => _turnBeon(t['turn_short'])),
-        _GridCol('미들턴', 'turn_medium', 62,
-            text: (t) => _turnBeon(t['turn_medium'])),
-        _GridCol('롱턴', 'turn_long', 56, text: (t) => _turnBeon(t['turn_long'])),
-        _GridCol('평균반경', 'turn_radius_avg', 82,
-            text: (t) => _radiusStr(t['turn_radius_avg'])),
-        _GridCol('턴밸런스', 'turn_symmetry', 82,
-            text: (t) => _turnBalStr(t['turn_symmetry'])),
-      ];
+    _GridCol(
+      '번호',
+      null,
+      _noColW,
+      pinned: true,
+      text: (t) => '${t['_seq'] ?? ''}',
+    ),
+    _GridCol(
+      '슬로프',
+      'slope',
+      _slopeColW,
+      pinned: true,
+      text: (t) => '${t['slope'] ?? '-'}',
+    ),
+    _GridCol('시간', null, _timeColW, pinned: true, text: (t) => _hm(_when(t))),
+    _GridCol(
+      '스키장',
+      'resort_name',
+      _resortColW,
+      text: (t) => '${t['resort_name'] ?? '-'}',
+    ),
+    _GridCol(
+      '총점',
+      'score',
+      60,
+      strong: true,
+      text: (t) => '${t['score'] ?? 0}',
+    ),
+    _GridCol('경로', null, _routeColW, route: true),
+    _GridCol('거리(m)', 'distance', 76, text: (t) => '${t['distance'] ?? 0}'),
+    _GridCol(
+      '최고속도',
+      'max_speed',
+      92,
+      text: (t) => '${t['max_speed'] ?? 0}km/h',
+    ),
+    _GridCol(
+      '평균속도',
+      'avg_speed',
+      92,
+      text: (t) => '${t['avg_speed'] ?? 0}km/h',
+    ),
+    _GridCol('경사도', 'gradient', 66, text: (t) => '${t['gradient'] ?? 0}%'),
+    _GridCol(
+      '진행률',
+      'coverage',
+      66,
+      text: (t) {
+        final c = t['coverage'];
+        return c == null ? '-' : '$c%';
+      },
+    ),
+    _GridCol('거리점수', 'score_dist', 76, text: (t) => _numStr(t['score_dist'])),
+    _GridCol('경사점수', 'score_grad', 76, text: (t) => _numStr(t['score_grad'])),
+    _GridCol('속도점수', 'score_speed', 76, text: (t) => _numStr(t['score_speed'])),
+    _GridCol('턴', 'turn_count', 56, text: (t) => _turnBeon(t['turn_count'])),
+    _GridCol('숏턴', 'turn_short', 56, text: (t) => _turnBeon(t['turn_short'])),
+    _GridCol(
+      '미들턴',
+      'turn_medium',
+      62,
+      text: (t) => _turnBeon(t['turn_medium']),
+    ),
+    _GridCol('롱턴', 'turn_long', 56, text: (t) => _turnBeon(t['turn_long'])),
+    _GridCol(
+      '평균반경',
+      'turn_radius_avg',
+      82,
+      text: (t) => _radiusStr(t['turn_radius_avg']),
+    ),
+    _GridCol(
+      '턴밸런스',
+      'turn_symmetry',
+      82,
+      text: (t) => _turnBalStr(t['turn_symmetry']),
+    ),
+  ];
 
   /// 번호 열 폭 — "번호" 머리글과 가장 큰 번호가 모두 안 잘리게 글자 폭을
   /// 실측해 자동으로 맞춘다(말줄임 방지).
@@ -2425,6 +2569,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       )..layout();
       return tp.width;
     }
+
     final content = math.max(textW('번호'), textW('$maxSeq'));
     // 셀 좌우 패딩(_gHeadCell/_gDataCell = 10*2) + 약간의 여유.
     final w = content + 20 + 6;
@@ -2439,15 +2584,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 숨김 필드를 뺀, 실제로 그릴 열.
   List<_GridCol> get _visibleCols => [
-        for (final c in _cols)
-          if (c.key == null || !_hiddenFields.contains(c.key)) c
-      ];
+    for (final c in _cols)
+      if (c.key == null || !_hiddenFields.contains(c.key)) c,
+  ];
 
   /// 왼쪽 고정 열(번호~총점) / 가로 스크롤 열(경로~).
-  List<_GridCol> get _pinnedCols =>
-      [for (final c in _visibleCols) if (c.pinned) c];
-  List<_GridCol> get _scrollCols =>
-      [for (final c in _visibleCols) if (!c.pinned) c];
+  List<_GridCol> get _pinnedCols => [
+    for (final c in _visibleCols)
+      if (c.pinned) c,
+  ];
+  List<_GridCol> get _scrollCols => [
+    for (final c in _visibleCols)
+      if (!c.pinned) c,
+  ];
 
   double _sumW(List<_GridCol> cs) => cs.fold<double>(0, (a, x) => a + x.width);
 
@@ -2548,8 +2697,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               ),
             ),
             _fieldChip(),
-            const SizedBox(width: 8),
-            _smallChip('여러 경로 한 번에 보기', _openMultiRoute),
+            const SizedBox(width: 16),
+            _smallChip('여러 경로 한 번에 보기', _openMultiRoute, fontSize: 14),
           ],
         ),
         const SizedBox(height: 20),
@@ -2619,7 +2768,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     const inTitle = {'resort_name', 'slope', 'score'};
     final listCols = [
       for (final c in _visibleCols)
-        if (!c.route && c.text != null && c.key != null && !inTitle.contains(c.key))
+        if (!c.route &&
+            c.text != null &&
+            c.key != null &&
+            !inTitle.contains(c.key))
           c,
     ];
     return Container(
@@ -2703,7 +2855,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 모바일 카드 본문 줄 목록 — 턴 4열은 '턴 횟수(숏/미들/롱)' 한 줄로 합치고,
   /// 반경/밸런스 라벨은 띄어쓰기해서 보여준다.
   List<Widget> _mobileRideRows(
-      Map<String, dynamic> t, List<_GridCol> listCols) {
+    Map<String, dynamic> t,
+    List<_GridCol> listCols,
+  ) {
     final rows = <Widget>[];
     for (final c in listCols) {
       // 숏/미들/롱 턴은 '턴 횟수' 줄에 합쳐지므로 개별 줄은 건너뛴다.
@@ -2723,8 +2877,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       final label = c.key == 'turn_radius_avg'
           ? '턴 평균반경'
           : c.key == 'turn_symmetry'
-              ? '턴 밸런스'
-              : c.label;
+          ? '턴 밸런스'
+          : c.label;
       rows.add(_mobileRideRow(label, c.text!(t)));
     }
     return rows;
@@ -2804,79 +2958,136 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               ),
               _tableHeader(),
               for (var i = 0; i < groups[gi].value.length; i++)
-                _tableRow(groups[gi].value[i],
-                    last: i == groups[gi].value.length - 1),
+                _tableRow(
+                  groups[gi].value[i],
+                  last: i == groups[gi].value.length - 1,
+                ),
               const SizedBox(height: _kGroupGap),
             ],
           ],
         );
       }
-      // 좁으면 가로로 스크롤하되 **경로·시간 두 열은 왼쪽에 고정**한다.
-      // 고정 열을 Stack 위에 올려야 스크롤 내용이 그 뒤로 지나간다.
+      // 좁으면 가로로 스크롤하되 고정 열은 왼쪽에 붙여 둔다.
+      // 스크롤은 **날짜 묶음마다 따로** 돈다.
       _tableIsHScroll = true;
       final groups = _byDate;
-      return Stack(
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.only(left: _stickyContentW),
-            child: ScrollConfiguration(
-              // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
-              behavior: const _TableScrollBehavior(),
-              child: SingleChildScrollView(
-                controller: _hScrollCtrl,
-                scrollDirection: Axis.horizontal,
-                // 끝에서 튕기지 않고 딱 멈춘다 — macOS/iOS 기본은 Bouncing이라
-                // 오른쪽 끝을 지나쳤다 되돌아온다.
-                physics: const ClampingScrollPhysics(),
-                child: SizedBox(
-                  width: full - _stickyContentW,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final g in groups) ...[
-                        const SizedBox(height: _kDateHeadH),
-                        _tableHeader(skipSticky: true),
-                        for (var i = 0; i < g.value.length; i++)
-                          _tableRow(
-                            g.value[i],
-                            skipSticky: true,
-                            last: i == g.value.length - 1,
-                          ),
-                        const SizedBox(height: _kGroupGap),
-                      ],
-                    ],
-                  ),
+          for (var gi = 0; gi < groups.length; gi++)
+            KeyedSubtree(
+              key: _groupKey(gi),
+              child: _groupTable(gi, groups[gi], full),
+            ),
+        ],
+      );
+    },
+  );
+
+  /// 날짜 묶음 하나 = [고정 열 | 가로 스크롤 열] 한 덩어리.
+  /// 고정 열을 Stack 위에 올려야 스크롤 내용이 그 뒤로 지나간다.
+  Widget _groupTable(
+    int gi,
+    MapEntry<String, List<Map<String, dynamic>>> g,
+    double full,
+  ) {
+    final ctrl = _hCtrl(gi);
+    final rows = g.value;
+    return Stack(
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: _stickyContentW),
+          child: ScrollConfiguration(
+            // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
+            behavior: const _TableScrollBehavior(),
+            child: SingleChildScrollView(
+              controller: ctrl,
+              scrollDirection: Axis.horizontal,
+              // 끝에서 튕기지 않고 딱 멈춘다 — macOS/iOS 기본은 Bouncing이라
+              // 오른쪽 끝을 지나쳤다 되돌아온다.
+              physics: const ClampingScrollPhysics(),
+              child: SizedBox(
+                width: full - _stickyContentW,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: _kDateHeadH),
+                    _tableHeader(skipSticky: true),
+                    for (var i = 0; i < rows.length; i++)
+                      _tableRow(
+                        rows[i],
+                        skipSticky: true,
+                        last: i == rows.length - 1,
+                      ),
+                    const SizedBox(height: _kGroupGap),
+                  ],
                 ),
               ),
             ),
           ),
-          SizedBox(
-            width: _stickyContentW + _kStickyFadeW,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var gi = 0; gi < groups.length; gi++) ...[
-                  KeyedSubtree(
-                    key: _groupKey(gi),
-                    child: _dateHead(groups[gi].key, pinned: true),
-                  ),
-                  _stickyCell(header: true),
-                  for (var i = 0; i < groups[gi].value.length; i++)
-                    _stickyCell(
-                      track: groups[gi].value[i],
-                      last: i == groups[gi].value.length - 1,
-                    ),
-                  const ColoredBox(
-                    color: DataLabStyle.cardBg,
-                    child: SizedBox(height: _kGroupGap, width: double.infinity),
-                  ),
-                ],
-              ],
-            ),
+        ),
+        SizedBox(
+          width: _stickyContentW + _kStickyFadeW,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _dateHead(g.key, pinned: true),
+              _stickyCell(header: true),
+              for (var i = 0; i < rows.length; i++)
+                _stickyCell(track: rows[i], last: i == rows.length - 1),
+              const ColoredBox(
+                color: DataLabStyle.cardBg,
+                child: SizedBox(height: _kGroupGap, width: double.infinity),
+              ),
+            ],
           ),
-        ],
-      );
-    },
+        ),
+        _endFade(ctrl),
+      ],
+    );
+  }
+
+  /// 오른쪽 끝 페이드 — "이쪽에 더 있다"를 알린다. **끝까지 밀면 사라진다**
+  /// — 남아 있으면 더 있는 줄 알고 계속 밀게 된다.
+  Widget _endFade(ScrollController ctrl) => Positioned(
+    top: 0,
+    bottom: _kGroupGap, // 묶음 사이 빈칸까지 덮지 않는다
+    right: 0,
+    child: IgnorePointer(
+      child: AnimatedBuilder(
+        animation: ctrl,
+        builder: (context, _) {
+          // 첫 프레임엔 컨트롤러가 아직 안 붙었다 — 그때 '남은 거리 1px'로
+          // 두면 페이드가 거의 투명하게 계산돼 안 보인다.
+          final left = ctrl.hasClients
+              ? ctrl.position.maxScrollExtent - ctrl.offset
+              : _kEndFadeW;
+          // 끝 _kEndFadeW 구간에서 서서히 걷힌다(뚝 끊기지 않게).
+          final t = (left / _kEndFadeW).clamp(0.0, 1.0);
+          if (t <= 0) return const SizedBox.shrink();
+          return Opacity(
+            opacity: t,
+            child: Container(
+              width: _kEndFadeW,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  // 끝 1/4은 완전히 덮는다 — 거기까지 반투명이면 마지막
+                  // 글자가 어중간하게 비쳐 더 지저분하다.
+                  stops: const [0, 0.75, 1],
+                  colors: [
+                    DataLabStyle.cardBg.withOpacity(0),
+                    DataLabStyle.cardBg,
+                    DataLabStyle.cardBg,
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
   );
 
   /// 고정 열(번호~총점)이 글자를 그리는 폭. 표 왼쪽 여백은 타블렛 10 / PC 20이라
@@ -2890,6 +3101,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 고정 열 오른쪽에 덧대는 페이드 — 스크롤되는 글자가 경계에서 뚝 잘리지
   /// 않고 흐려지며 뒤로 들어가게 한다.
   static const double _kStickyFadeW = 16;
+
+  /// 표 오른쪽 끝 페이드 폭. 끝까지 민 뒤에는 걷힌다.
+  /// 40으로는 글자 한 칸도 못 덮어 "잘렸다"로 보인다 — 열 하나는 가릴 폭.
+  static const double _kEndFadeW = 72;
 
   /// 날짜 머리글 한 덩어리(글줄 18 + 아래 간격)와 그룹 사이 간격.
   static const double _kDateHeadH = 45;
@@ -2971,23 +3186,23 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 열 머리글 셀 — 고정폭, 좌측 정렬(사용자 확정).
   Widget _gHeadCell(_GridCol c) => SizedBox(
-        width: c.width,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              c.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: _cellFont,
-                color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
-              ),
-            ),
+    width: c.width,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          c.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: _cellFont,
+            color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// 데이터 셀 하나 — '경로'는 버튼, 나머지는 텍스트(총점은 진하게).
   Widget _gDataCell(_GridCol c, Map<String, dynamic> t) {
@@ -3036,9 +3251,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// PC는 좌 20 / 우 10(버튼이 끝에 붙게). 타블렛은 폭이 빠듯해 좌우 10이다.
   EdgeInsets get _tableInset => _mobile
       ? const EdgeInsets.symmetric(horizontal: 8)
-      : (_tablet
-            ? const EdgeInsets.symmetric(horizontal: 10)
-            : const EdgeInsets.only(left: 20, right: 10));
+      : const EdgeInsets.symmetric(horizontal: 10);
 
   /// 표 행·헤더 높이와 글자 — PC 54/14, 타블렛 41/13(목업).
   /// 목업 타블렛은 41이지만 좁은 화면에서 답답해 48로 키웠다(사용자 확정).
@@ -3093,16 +3306,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 턴 셀 포맷(변경버전 재이식). 값 없으면 '-'.
   String _turnBeon(dynamic v) => v == null ? '-' : '$v번';
-  String _radiusStr(dynamic v) =>
-      (v is num) ? '${v.toStringAsFixed(1)}m' : '-';
+  String _radiusStr(dynamic v) => (v is num) ? '${v.toStringAsFixed(1)}m' : '-';
   String _turnBalStr(dynamic v) => v == null ? '-' : '$v%';
 
   /// 보조 알약 버튼(여러 경로 보기 · 경로 보기).
+  /// 네모 버튼. 높이 = 글줄 16 + 위아래 [vertical] → 기본 36으로
+  /// 필터 칩([_kChipHeight])과 같다.
   Widget _smallChip(
     String label,
     VoidCallback onTap, {
     double fontSize = 15,
-    double vertical = 10,
+    double vertical = (_kChipHeight - 16) / 2,
     Color background = SDSColor.gray900,
   }) => DataLabHover(
     builder: (hovered) => InkWell(
@@ -3264,7 +3478,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           height: _kPcTopBarH,
           color: SDSColor.gray900,
           padding: EdgeInsets.symmetric(
-              horizontal: _blockSideGap(avail), vertical: _kPcTopBarPadV),
+            horizontal: _blockSideGap(avail),
+            vertical: _kPcTopBarPadV,
+          ),
           alignment: Alignment.centerRight,
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -3296,15 +3512,42 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// '데이터' 알약필터(변경버전 재이식) — 그리드·모바일 카드에서 어떤 필드를
   /// 보여줄지 체크로 고른다. 번호·시간·스키장·슬로프는 항상 보이는 열이라 빠진다.
-  /// '데이터' 필드 토글 — 옆의 '여러 경로 보기' 버튼과 똑같은 사각형 박스(_smallChip).
-  Widget _fieldChip({double fontSize = 15}) =>
-      _smallChip('데이터', _openFieldMenu, fontSize: fontSize);
+  /// '데이터' 필드 토글 — 하는 일이 상단 스키장·슬로프 필터와 같아서
+  /// 생김새도 같은 알약으로 간다(왼쪽에 필터 아이콘). 전용 에셋이 없어
+  /// 구글 Material 아이콘을 쓴다.
+  Widget _fieldChip({double fontSize = 15}) => dataLabChipShell(
+    onTap: _openFieldMenu,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    shadow: false,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 아래로 갈수록 짧아지는 3줄 — 전용 에셋이 없어 Material 아이콘.
+        // (에셋 `icon_datalab_view_list`는 길이가 같은 3줄이라 '리스트 보기'다)
+        const Icon(
+          Icons.filter_list_rounded,
+          size: 16,
+          color: SDSColor.snowliveWhite,
+        ),
+        const SizedBox(width: 5),
+        Text(_fieldChipLabel, style: dataLabChipTextStyle),
+      ],
+    ),
+  );
+
+  /// 끈 항목이 없으면 '전체 데이터', 있으면 켜진 개수를 센다 —
+  /// 항목 이름을 다 늘어놓으면 칩이 표보다 길어진다.
+  String get _fieldChipLabel {
+    final total = _toggleFields.length;
+    final on = total - _hiddenFields.length;
+    return on >= total ? '전체 데이터' : '데이터 $on개';
+  }
 
   /// 토글 가능한 필드(키가 있는 열). 번호·시간·스키장·슬로프는 키가 없어 제외.
   List<MapEntry<String, String>> get _toggleFields => [
-        for (final c in _cols)
-          if (c.key != null) MapEntry(c.key!, c.label),
-      ];
+    for (final c in _cols)
+      if (c.key != null) MapEntry(c.key!, c.label),
+  ];
 
   Future<void> _openFieldMenu() async {
     await showWebOverlayModal<void>(
@@ -3335,49 +3578,51 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         for (final f in _toggleFields)
-                          Builder(builder: (_) {
-                            final shown = !_hiddenFields.contains(f.key);
-                            return InkWell(
-                              onTap: () {
-                                setLocal(() {
-                                  if (!_hiddenFields.remove(f.key)) {
-                                    _hiddenFields.add(f.key);
-                                  }
-                                });
-                                setState(() {});
-                                _persistToggles();
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      shown
-                                          ? Icons.check_box_rounded
-                                          : Icons
-                                                .check_box_outline_blank_rounded,
-                                      size: 20,
-                                      color: shown
-                                          ? SDSColor.snowliveBlue
-                                          : SDSColor.gray500,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      f.value,
-                                      style: SDSTextStyle.regular.copyWith(
-                                        fontSize: 14,
-                                        color: SDSColor.snowliveWhite
-                                            .withOpacity(shown ? 1.0 : 0.45),
+                          Builder(
+                            builder: (_) {
+                              final shown = !_hiddenFields.contains(f.key);
+                              return InkWell(
+                                onTap: () {
+                                  setLocal(() {
+                                    if (!_hiddenFields.remove(f.key)) {
+                                      _hiddenFields.add(f.key);
+                                    }
+                                  });
+                                  setState(() {});
+                                  _persistToggles();
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        shown
+                                            ? Icons.check_box_rounded
+                                            : Icons
+                                                  .check_box_outline_blank_rounded,
+                                        size: 20,
+                                        color: shown
+                                            ? SDSColor.snowliveBlue
+                                            : SDSColor.gray500,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        f.value,
+                                        style: SDSTextStyle.regular.copyWith(
+                                          fontSize: 14,
+                                          color: SDSColor.snowliveWhite
+                                              .withOpacity(shown ? 1.0 : 0.45),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          }),
+                              );
+                            },
+                          ),
                       ],
                     ),
                   ),
@@ -3534,6 +3779,9 @@ Widget dataLabChipShell({
   required Widget child,
   required VoidCallback? onTap,
   EdgeInsets padding = const EdgeInsets.only(left: 14, right: 9),
+  /// 상단 필터 바는 콘텐츠 위에 떠 있어 그림자가 필요하다.
+  /// 카드 안에 있는 칩은 띄울 이유가 없어 끈다.
+  bool shadow = true,
 }) => DataLabHover(
   builder: (hovered) => GestureDetector(
     behavior: HitTestBehavior.opaque,
@@ -3546,13 +3794,15 @@ Widget dataLabChipShell({
         color: SDSColor.gray900,
         border: Border.all(color: DataLabStyle.chipBorder),
         borderRadius: BorderRadius.circular(29),
-        boxShadow: [
-          BoxShadow(
-            color: SDSColor.snowliveBlack.withOpacity(0.12),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        boxShadow: shadow
+            ? [
+                BoxShadow(
+                  color: SDSColor.snowliveBlack.withOpacity(0.12),
+                  blurRadius: 16,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       // 바탕이 #111이라 더 어두워질 수 없다 → 내용을 죽여 hover를 표시한다.
       child: Opacity(
@@ -3610,8 +3860,8 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 오른쪽 화살표(1+16)와 대칭 폭을 왼쪽에 둬 라벨을 알약 가운데로.
-          const SizedBox(width: 17),
+          // 라벨을 알약 가운데에 두려고 오른쪽 화살표만큼 왼쪽을 비웠었는데,
+          // 왼쪽에 빈 공간이 생겨 보여 없앴다 — 라벨은 좌측 패딩에 붙는다.
           Text(widget.label, style: dataLabChipTextStyle),
           const SizedBox(width: 1),
           const Icon(
@@ -3662,10 +3912,9 @@ class _BalanceMirrorPainter extends CustomPainter {
 
     // 원 반지름 — 폭/높이에 맞춰. 최대 벌어짐은 반지름의 1.25배.
     final maxGap = 1.25;
-    final r = math.min(
-      (size.width - 12) / (2 + maxGap),
-      (size.height - 26) / 2,
-    ).clamp(16.0, size.width);
+    final r = math
+        .min((size.width - 12) / (2 + maxGap), (size.height - 26) / 2)
+        .clamp(16.0, size.width);
 
     // 대칭도가 높을수록 두 원이 포개진다(gap: 1→0, 0→1.25r).
     final gap = r * maxGap * (1 - frac);
@@ -3730,27 +3979,327 @@ class _BalanceMirrorPainter extends CustomPainter {
 
 /// 자동차 계기판(반원 게이지) — 0~scaleMax 눈금을 반원으로 그리고,
 /// 내 값(value)을 바늘로 가리킨다. 채운 호는 왼쪽 어둡게→오른쪽 밝게.
+/// 기준선 ↔ 축 글줄 간격과 그 글줄 높이.
+/// 글상자 높이를 못 박아야 '0 5m 10m'(숫자)과 '154런 · 3481턴'(한글)이
+/// 폰트 메트릭 차이로 어긋나지 않는다.
+const double _kFanAxisGap = 7;
+const double _kFanAxisLineH = 14;
+
+/// 두께가 꽉 차는(8) 기준 턴 개수. 한 시즌쯤 타면 중심 칸이 여기에 닿도록
+/// 잡았다 — 이 값이 작으면 몇 런만으로도 꽉 차 보여 표본 차이가 안 드러난다.
+const double _kFanSatTurns = 300;
+
+/// 턴 반경 분포 — 중심에서 멀어질수록 턴이 깊다. 0.5m 칸마다 **턴 개수**를
+/// 모아 농도로 칠해, 어느 깊이의 턴을 주로 도는지 보여준다.
+///
+/// ⚠️ 좌/우 분기는 **아직 목업**이다. 라이딩별 좌·우 반경이 안 내려와서
+/// [mockSplit]이 그 런의 대칭도로 벌어짐을 흉내 낸다. 서버가
+/// `turn_balance_lr`을 라이딩 행에 얹어주면 그 값으로 바꾼다.
+class _TurnFanPainter extends CustomPainter {
+  final List<({double radius, int turns, double sym, int id})> items;
+
+  /// true면 0.5m 칸으로 묶고 **턴 개수로 가중**(안 B),
+  /// false면 런마다 가는 선 하나를 같은 무게로 겹친다(안 A).
+  final bool weighted;
+
+  /// ⚠️ 목업 — 라이딩별 좌/우 반경은 실제로 안 내려온다. 그 런의 대칭도로
+  /// 벌어짐 폭을 잡고(대칭도가 낮을수록 크게), id로 치우치는 쪽을 정해
+  /// "좌우가 갈릴 때 어떻게 보이는지"만 흉내 낸다.
+  final bool mockSplit;
+  final Color color;
+
+  /// 기준선을 그림 바닥에서 얼마나 띄울지. 왼쪽 속도 계기판의 기준선과
+  /// 높이를 맞추려고 쓴다 — 이 카드만 아래에 캡션이 있어 그만큼 다르다.
+  final double axisH;
+  const _TurnFanPainter({
+    required this.items,
+    required this.weighted,
+    required this.color,
+    this.mockSplit = false,
+    this.axisH = _kFanAxisGap + _kFanAxisLineH,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height - axisH;
+    final rPx = math.min(cx - 2, cy);
+    if (rPx <= 0) return;
+
+    // 미터 축 — **95백분위**를 2m 단위로 올린다. 최댓값에 맞추면 이상치
+    // 하나에 축이 끌려가 분포가 안쪽에 뭉치고 바깥이 텅 빈다.
+    // 넘치는 값은 아래 clamp로 마지막 칸에 들어간다.
+    final sorted = items.map((e) => e.radius).toList()..sort();
+    final p95 = sorted[((sorted.length - 1) * 0.95).round()];
+    final maxM = math.max(2.0, (p95 / 2).ceil() * 2.0);
+    double toPx(double m) => m / maxM * rPx;
+    Rect ring(double m) => Rect.fromCircle(center: Offset(cx, cy), radius: m);
+    const start = math.pi, sweep = math.pi;
+
+    if (weighted) {
+      // 0.5m 칸마다 턴 개수를 모아 **농도**로 칠한다.
+      const binM = 0.5;
+      final n = (maxM / binM).ceil();
+      final wl = List<double>.filled(n, 0); // 왼쪽 절반
+      final wr = List<double>.filled(n, 0); // 오른쪽 절반
+      for (final e in items) {
+        final cnt = e.turns > 0 ? e.turns.toDouble() : 1;
+        double lv = e.radius, rv = e.radius;
+        if (mockSplit) {
+          // 대칭도가 낮을수록 좌·우가 크게 벌어진다.
+          final spread = e.radius * (1 - (e.sym / 100).clamp(0.0, 1.0));
+          // 한쪽으로 치우치게(목업) — 65%는 왼쪽이 더 깊다고 본다.
+          final leanLeft = e.id % 100 < 65;
+          lv = e.radius + (leanLeft ? spread : -spread) / 2;
+          rv = e.radius - (leanLeft ? spread : -spread) / 2;
+        }
+        wl[(lv / binM).floor().clamp(0, n - 1)] += cnt;
+        wr[(rv / binM).floor().clamp(0, n - 1)] += cnt;
+      }
+      final maxW = math.max(wl.reduce(math.max), wr.reduce(math.max));
+      if (maxW <= 0) return;
+      void band(List<double> w, double from, double span) {
+        for (var i = 0; i < n; i++) {
+          if (w[i] <= 0) continue;
+          // 농도는 **상대값** — 기간이 짧아도 분포 모양은 읽혀야 한다.
+          // 가장 많은 칸을 0.95로 두고 선형으로 내린다. 아주 적은 칸도
+          // 0.08은 남겨 "여기에도 있다"가 보이게.
+          final a = 0.08 + 0.87 * (w[i] / maxW);
+          // 두께는 **절대 턴 개수** — 여기까지 상대값으로 두면 1런짜리도
+          // 자기가 최댓값이라 가장 두껍게 나와, 표본이 적다는 게 안 보인다.
+          final t = (w[i] / _kFanSatTurns * kDataLabBarW)
+              .clamp(1.5, kDataLabBarW)
+              .toDouble();
+          canvas.drawArc(
+            ring(toPx(i * binM + binM / 2)),
+            from,
+            span,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = t
+              ..color = color.withOpacity(a),
+          );
+        }
+      }
+
+      if (mockSplit) {
+        band(wl, start, sweep / 2); // 왼쪽 90°
+        band(wr, start + sweep / 2, sweep / 2); // 오른쪽 90°
+        // 좌·우를 가르는 12시 기준선.
+        canvas.drawLine(
+          Offset(cx, cy - rPx),
+          Offset(cx, cy - toPx(0)),
+          Paint()
+            ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+            ..strokeWidth = 1,
+        );
+        void sideLabel(String t, bool right_) {
+          final tp = TextPainter(
+            text: TextSpan(
+              text: t,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 10,
+                color: SDSColor.snowliveWhite.withOpacity(0.6),
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          tp.paint(
+            canvas,
+            Offset(right_ ? cx + 6 : cx - 6 - tp.width, cy - rPx - 2),
+          );
+        }
+
+        sideLabel('좌 턴', false);
+        sideLabel('우 턴', true);
+      } else {
+        band(wl, start, sweep);
+      }
+    } else {
+      // 런마다 가는 호 하나. 겹친 만큼 알파가 쌓여 진해진다.
+      for (final e in items) {
+        canvas.drawArc(
+          ring(toPx(e.radius)),
+          start,
+          sweep,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = color.withOpacity(0.10),
+        );
+      }
+    }
+
+    // 표본 수 — 그림만으로는 1런인지 155런인지 알 수 없어 숫자로 밝힌다.
+    final totalTurns = items.fold<int>(0, (p, e) => p + math.max(e.turns, 1));
+    final nTp = TextPainter(
+      text: TextSpan(
+        text: '${items.length}런 · $totalTurns턴',
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: 10,
+          height: _kFanAxisLineH / 10,
+          color: SDSColor.snowliveWhite.withOpacity(0.35),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    nTp.paint(canvas, Offset(cx - rPx, cy + _kFanAxisGap));
+
+    // 바닥 눈금 — 0 / 중간 / 최대(m).
+    // 선 농도는 옆 '턴 평균 반경' 카드의 가운데 선과 같은 값(흰색 12%).
+    final tickPaint = Paint()
+      ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(cx - rPx, cy), Offset(cx + rPx, cy), tickPaint);
+    for (final m in [0.0, maxM / 2, maxM]) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: m == 0 ? '0' : '${m.toStringAsFixed(0)}m',
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 10,
+            height: _kFanAxisLineH / 10,
+            color: SDSColor.snowliveWhite.withOpacity(0.5),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(cx + toPx(m) - tp.width / 2, cy + _kFanAxisGap));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TurnFanPainter old) =>
+      old.items != items ||
+      old.weighted != weighted ||
+      old.color != color ||
+      old.axisH != axisH;
+}
+
+class _TurnBalanceBarsPainter extends CustomPainter {
+  final double? left;
+  final double? right;
+  final Color color;
+  const _TurnBalanceBarsPainter({
+    required this.left,
+    required this.right,
+    required this.color,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final l = left ?? 0, r = right ?? 0;
+    // 양쪽을 **같은 자로** 잰다 — 각자 최대에 맞추면 길이 차가 사라져
+    // 불균형이 안 보인다.
+    final maxV = math.max(l, r);
+    if (maxV <= 0) return;
+
+    const gap = 6.0; // 기준선 좌우 여백
+    const labelH = 16.0; // 좌 n.nm / 우 n.nm 글줄
+    const labelGap = 6.0;
+    final cx = size.width / 2;
+    final half = cx - gap;
+    final by = (size.height - labelH - labelGap) / 2; // 막대 중심 y
+    final top = by - kDataLabBarW / 2;
+
+    void bar(bool right_) {
+      final v = right_ ? r : l;
+      final w = (v / maxV).clamp(0.0, 1.0) * half;
+      // 트랙(빈 구간) → 채움 순. 바깥쪽 끝만 둥글다(가로 막대와 같은 규칙).
+      final trackRect = right_
+          ? Rect.fromLTWH(cx + gap, top, half, kDataLabBarW)
+          : Rect.fromLTWH(cx - gap - half, top, half, kDataLabBarW);
+      final fillRect = right_
+          ? Rect.fromLTWH(cx + gap, top, w, kDataLabBarW)
+          : Rect.fromLTWH(cx - gap - w, top, w, kDataLabBarW);
+      const radius = Radius.circular(kDataLabBarRadius);
+      BorderRadius br(bool rightSide) => rightSide
+          ? const BorderRadius.horizontal(right: radius)
+          : const BorderRadius.horizontal(left: radius);
+      canvas.drawRRect(
+        br(right_).toRRect(trackRect),
+        Paint()..color = DataLabStyle.tableLine,
+      );
+      if (w <= 0) return;
+      canvas.drawRRect(
+        br(right_).toRRect(fillRect),
+        Paint()
+          ..shader = LinearGradient(
+            begin: right_ ? Alignment.centerLeft : Alignment.centerRight,
+            end: right_ ? Alignment.centerRight : Alignment.centerLeft,
+            colors: [Color.lerp(color, Colors.black, 0.45)!, color],
+          ).createShader(fillRect),
+      );
+    }
+
+    bar(false);
+    bar(true);
+
+    // 기준선 — 좌·우가 갈리는 가운데. 막대보다 살짝 길게 빼 축처럼 보이게.
+    canvas.drawLine(
+      Offset(cx, top - 4),
+      Offset(cx, top + kDataLabBarW + 4),
+      Paint()
+        ..color = SDSColor.snowliveWhite.withOpacity(0.22)
+        ..strokeWidth = 1,
+    );
+
+    // 값 라벨 — 막대 아래 바깥쪽 끝에 붙인다.
+    void label(String t, bool right_) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: t,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 11,
+            height: labelH / 11,
+            color: SDSColor.snowliveWhite.withOpacity(0.5),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final y = top + kDataLabBarW + labelGap;
+      tp.paint(canvas, Offset(right_ ? cx + gap : cx - gap - tp.width, y));
+    }
+
+    label('좌 ${l.toStringAsFixed(1)}m', false);
+    label('우 ${r.toStringAsFixed(1)}m', true);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TurnBalanceBarsPainter old) =>
+      old.left != left || old.right != right || old.color != color;
+}
+
 class _SpeedGaugePainter extends CustomPainter {
   final double value; // 현재 값(km/h)
   final double scaleMax; // 눈금 최대
   final Color color;
-  const _SpeedGaugePainter(
-      {required this.value, required this.scaleMax, required this.color});
+  const _SpeedGaugePainter({
+    required this.value,
+    required this.scaleMax,
+    required this.color,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final frac = (scaleMax <= 0 ? 0.0 : value / scaleMax).clamp(0.0, 1.0);
-    // 반원 반지름 — 폭/높이에 맞춤(아래 라벨 공간 확보).
-    final r =
-        math.min(size.width / 2 - 20, size.height - 34).clamp(36.0, size.width);
+    const sw = 8.0; // 호 두께 — 막대 굵기와 같다.
+    const tickTextGap = 4.0; // 눈금 ↔ 눈금 값
+    const tickGap = 4.0; // 호 안쪽 끝 ↔ 눈금
+    const tickLen = 7.0;
+    // 반원 반지름 — 눈금 값이 호 **안쪽**에 들어가 바깥은 여유가 필요 없다.
+    final r = math
+        .min(size.width / 2 - 20, size.height - 34)
+        .clamp(36.0, size.width);
     final cx = size.width / 2;
     final cy = r + 10; // 바늘 피벗(반원 하단 중심)
     final rect = Rect.fromCircle(center: Offset(cx, cy), radius: r);
     const start = math.pi; // 왼쪽
     const sweep = math.pi; // 반원(위로 돌아 오른쪽)
-    const sw = 12.0;
 
-    // 바탕 트랙.
+    // 바탕 트랙 — 흰색을 얹으면 카드보다 **밝아져** 안 채운 쪽이 떠 보인다.
+    // 검정을 깔아 카드 아래로 파인 홈처럼 보이게 한다(표 구분선과 같은 토큰).
     canvas.drawArc(
       rect,
       start,
@@ -3759,8 +4308,8 @@ class _SpeedGaugePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = sw
-        ..strokeCap = StrokeCap.round
-        ..color = SDSColor.snowliveWhite.withOpacity(0.10),
+        ..strokeCap = StrokeCap.butt
+        ..color = DataLabStyle.tableLine,
     );
     // 채운 호(0→내 값).
     canvas.drawArc(
@@ -3771,7 +4320,9 @@ class _SpeedGaugePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = sw
-        ..strokeCap = StrokeCap.round
+        // 막대 끝과 같은 각진 마감. round는 반지름이 두께의 절반(4)이라
+        // 막대(2)보다 훨씬 둥글어 따로 논다.
+        ..strokeCap = StrokeCap.butt
         ..shader = SweepGradient(
           startAngle: start,
           endAngle: start + sweep,
@@ -3780,63 +4331,90 @@ class _SpeedGaugePainter extends CustomPainter {
     );
 
     // 눈금(5등분) + 끝 라벨.
+    // 눈금 — 흰색 계열로 두되 농도를 낮춘다. 트랙과 같은 검정으로 두면
+    // 트랙 위(안 채운 구간)의 눈금이 같은 색에 묻혀 안 보인다.
     final tickPaint = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.35)
+      ..color = SDSColor.snowliveWhite.withOpacity(0.22)
       ..strokeWidth = 2;
+    Offset? zeroRight; // 눈금 '0'의 오른쪽 끝(세로 가운데)
     for (var i = 0; i <= 5; i++) {
       final a = start + sweep * (i / 5);
       final dir = Offset(math.cos(a), math.sin(a));
-      final p1 = Offset(cx, cy) + dir * (r - sw / 2 - 2);
-      final p2 = Offset(cx, cy) + dir * (r - sw / 2 - 9);
-      canvas.drawLine(p1, p2, tickPaint);
-    }
-    // 0 / max 라벨(양 끝 아래).
-    void endLabel(String t, double a) {
-      final dir = Offset(math.cos(a), math.sin(a));
-      final pos = Offset(cx, cy) + dir * (r + 4);
+      final tickOuter = r - sw / 2 - tickGap;
+      // 양 끝 눈금은 가로로 눕는다 — 두께 2의 절반이 기준선(cy) 아래로
+      // 삐져나와 트랙 끝면과 밑선이 어긋난다. 호·허브와 같이 cy에서 자른다.
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, size.width, cy));
+      canvas.drawLine(
+        Offset(cx, cy) + dir * tickOuter,
+        Offset(cx, cy) + dir * (tickOuter - tickLen),
+        tickPaint,
+      );
+      canvas.restore();
+
+      // 눈금 값 — 가로로 세운다(돌리면 양 끝 숫자가 누워 읽기 어렵다).
       final tp = TextPainter(
         text: TextSpan(
-          text: t,
+          text: (scaleMax * i / 5).round().toString(),
+          // 같은 카드의 km/h와 같은 크기.
           style: SDSTextStyle.regular.copyWith(
-              fontSize: 10,
-              color: SDSColor.snowliveWhite.withOpacity(0.5)),
+            fontSize: 10,
+            color: SDSColor.snowliveWhite.withOpacity(0.5),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, pos - Offset(tp.width / 2, 0));
+      final tr = tickOuter - tickLen - tickTextGap - tp.height / 2;
+      final c = Offset(cx, cy) + dir * tr;
+      tp.paint(canvas, c - Offset(tp.width / 2, tp.height / 2));
+      // 단위는 눈금 '0' 바로 옆에 붙인다 — 그 자리를 여기서 잡아 둔다.
+      if (i == 0) zeroRight = Offset(c.dx + tp.width / 2, c.dy);
     }
 
-    endLabel('0', start);
-    endLabel(scaleMax.toStringAsFixed(0), start + sweep);
-
-    // 바늘.
+    // 바늘 — 밑동이 굵고 눈금 쪽으로 갈수록 가늘어진다.
+    //
+    // 양 끝을 **둥글게** 마감한다. 평평한 밑변을 기준선에 걸치면 바늘이
+    // 싹둑 잘린 것처럼 보인다. 대신 밑동 원을 반지름만큼 올려 그 원의
+    // 아래 끝이 기준선(cy)에 **닿게** 해, 잘리지 않으면서 밑선은 맞춘다.
     final na = start + sweep * frac;
     final nd = Offset(math.cos(na), math.sin(na));
-    canvas.drawLine(
-      Offset(cx, cy),
-      Offset(cx, cy) + nd * (r - sw - 2),
-      Paint()
-        ..color = SDSColor.snowliveWhite
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round,
+    const baseHalf = 2.0, tipHalf = 0.75;
+    final np = Offset(-nd.dy, nd.dx); // 바늘에 수직
+    final hub = Offset(cx, cy - baseHalf);
+    final tip = Offset(cx, cy) + nd * (r - sw - 2);
+    final needle = Paint()..color = SDSColor.snowliveWhite;
+    canvas.drawPath(
+      Path()
+        ..moveTo(hub.dx + np.dx * baseHalf, hub.dy + np.dy * baseHalf)
+        ..lineTo(tip.dx + np.dx * tipHalf, tip.dy + np.dy * tipHalf)
+        ..lineTo(tip.dx - np.dx * tipHalf, tip.dy - np.dy * tipHalf)
+        ..lineTo(hub.dx - np.dx * baseHalf, hub.dy - np.dy * baseHalf)
+        ..close(),
+      needle,
     );
-    canvas.drawCircle(Offset(cx, cy), 5, Paint()..color = color);
-    canvas.drawCircle(
-        Offset(cx, cy), 2.4, Paint()..color = SDSColor.snowliveWhite);
+    canvas.drawCircle(hub, baseHalf, needle);
+    canvas.drawCircle(tip, tipHalf, needle);
 
-    // 단위(km/h) — 허브 바로 아래 가운데.
-    final unit = TextPainter(
-      text: TextSpan(
-        text: 'km/h',
-        style: SDSTextStyle.regular.copyWith(
-          fontSize: 10,
-          color: SDSColor.snowliveWhite.withOpacity(0.5),
+    // 단위(km/h) — 눈금 '0' 바로 옆. 허브 아래 가운데에 두면 바늘이
+    // 아래로 내려올 때 글자를 가린다.
+    if (zeroRight != null) {
+      final unit = TextPainter(
+        text: TextSpan(
+          text: 'km/h',
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 10,
+            color: SDSColor.snowliveWhite.withOpacity(0.5),
+          ),
         ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    unit.paint(canvas, Offset(cx - unit.width / 2, cy + 7));
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp2Paint(canvas, unit, zeroRight!);
+    }
   }
+
+  /// '0' 오른쪽에 4px 띄워, 글줄 가운데를 맞춰 찍는다.
+  void tp2Paint(Canvas canvas, TextPainter tp, Offset zeroRight) =>
+      tp.paint(canvas, Offset(zeroRight.dx + 4, zeroRight.dy - tp.height / 2));
 
   @override
   bool shouldRepaint(covariant _SpeedGaugePainter old) =>
@@ -3851,8 +4429,12 @@ class _TurnBalanceSPainter extends CustomPainter {
   final double? left; // 좌회전 평균 반경(m)
   final double? right; // 우회전 평균 반경(m)
   final Color color;
-  const _TurnBalanceSPainter(
-      {required this.value, this.left, this.right, required this.color});
+  const _TurnBalanceSPainter({
+    required this.value,
+    this.left,
+    this.right,
+    required this.color,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3915,7 +4497,8 @@ class _TurnBalanceSPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
+        // 굵기는 다른 그래프와 같은 상수(막대·부채 밴드와 동일).
+        ..strokeWidth = kDataLabBarW
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..shader = LinearGradient(
@@ -3944,7 +4527,10 @@ class _TurnBalanceSPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final dx = toRight ? at.dx + 6 : at.dx - 6 - tp.width;
+      // at은 호의 **중심선**이다. 선이 kDataLabBarW 두께라 좌우로 그 절반씩
+      // 퍼지므로, 눈에 보이는 틈만큼 더 밀어야 한다.
+      const gap = kDataLabBarW / 2 + 8;
+      final dx = toRight ? at.dx + gap : at.dx - gap - tp.width;
       tp.paint(canvas, Offset(dx, at.dy - tp.height / 2));
     }
 
@@ -3985,7 +4571,10 @@ class _LegendLinePainter extends CustomPainter {
     var x = 0.0;
     while (x < size.width) {
       canvas.drawLine(
-          Offset(x, y), Offset(math.min(x + dash, size.width), y), p);
+        Offset(x, y),
+        Offset(math.min(x + dash, size.width), y),
+        p,
+      );
       x += dash + gap;
     }
   }
@@ -4000,11 +4589,12 @@ class _RadiusSemiPainter extends CustomPainter {
   final double avg;
   final Color myColor;
   final double scale;
-  const _RadiusSemiPainter(
-      {required this.my,
-      required this.avg,
-      required this.myColor,
-      this.scale = 1.0});
+  const _RadiusSemiPainter({
+    required this.my,
+    required this.avg,
+    required this.myColor,
+    this.scale = 1.0,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -4110,8 +4700,10 @@ class _InfoDotState extends State<_InfoDot> {
             child: Material(
               color: Colors.transparent,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
                 decoration: BoxDecoration(
                   color: SDSColor.snowliveBlack.withOpacity(0.92),
                   borderRadius: BorderRadius.circular(8),
@@ -4151,13 +4743,18 @@ class _InfoDotState extends State<_InfoDot> {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-              color: SDSColor.snowliveWhite.withOpacity(0.4), width: 1),
+            color: SDSColor.snowliveWhite.withOpacity(0.4),
+            width: 1,
+          ),
         ),
-        child: Text('i',
-            style: SDSTextStyle.bold.copyWith(
-                fontSize: 10,
-                height: 1.0,
-                color: SDSColor.snowliveWhite.withOpacity(0.6))),
+        child: Text(
+          'i',
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 10,
+            height: 1.0,
+            color: SDSColor.snowliveWhite.withOpacity(0.6),
+          ),
+        ),
       ),
     );
   }

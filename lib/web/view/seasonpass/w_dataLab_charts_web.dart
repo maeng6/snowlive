@@ -9,17 +9,34 @@ import 'package:flutter/material.dart';
 /// 왼쪽이 과거 · 오른쪽이 최신이라 들어오면 맨 오른쪽(최신)부터 보인다.
 /// 잘리는 쪽 끝에는 페이드를 깔아 "그쪽에 더 있다"를 알린다.
 
+/// 막대 굵기와 **윗** 모서리 라운드. 가로 막대(슬로프별 TOP5)도 같은 값을
+/// 써야 한 화면 안에서 굵기가 어긋나 보이지 않는다 — 그래서 공개한다.
+const double kDataLabBarW = 8;
+const double kDataLabBarRadius = 2;
+
 /// 막대 한 칸의 폭과 칸 사이 간격(목업은 폭 3 · 피치 7).
-/// 다크 배경에서 3은 가늘어 보여 4로 올렸다 — 간격은 그대로라 피치는 8.
-const double _kBarW = 4;
+/// 다크 배경에서 3은 가늘어 보여 8로 올렸다 — 간격은 그대로라 피치는 12.
+/// 요일별·시간대별 차트도 이 폭을 쓴다([_paintThinBars]).
+const double _kBarW = kDataLabBarW;
 const double _kBarGap = 4;
 const double _kBarMaxH = 53;
 
+/// 막대 **윗** 모서리 라운드. 폭의 절반(=알약)이면 끝이 동그래 보여
+/// 막대 느낌이 흐려진다 — 살짝만 깎는다. 아랫모서리는 각지게 둔다.
+const double _kBarRadius = kDataLabBarRadius;
+
 /// 값이 0인 날은 막대 대신 바닥에 깔리는 점(막대와 같은 폭).
-const double _kDotSize = 4;
+const double _kDotSize = _kBarW;
 
 /// 잘리는 끝을 덮는 페이드 폭.
 const double _kFadeW = 26;
+
+/// 막대 바닥 ↔ 축 라벨(월~일 · 0/6/12/18/24) 사이 간격과 라벨 글줄 높이.
+/// 둘을 합친 만큼을 차트 아래에서 떼어 둔다.
+const double _kAxisLabelGap = 8;
+const double _kAxisLabelH = 14;
+const double _kAxisLabelFont = 10;
+const double _kAxisLabelOpacity = 0.3;
 
 class DataLabBarChart extends StatefulWidget {
   /// 과거 → 최신 순서의 날짜별 값.
@@ -531,7 +548,7 @@ class DataLabRadarChart extends StatelessWidget {
     required this.labels,
     this.radius = _radius,
     this.labelPad = _labelPad,
-    this.labelSize = 12,
+    this.labelSize = 10,
   });
 
   /// 기본값(PC) — 목업은 46이지만 카드가 넓어져 여백이 남아 조금 키웠다.
@@ -573,7 +590,7 @@ class DataLabRadarChart extends StatelessWidget {
       style: SDSTextStyle.regular.copyWith(
         fontSize: labelSize,
         height: 16 / labelSize,
-        color: SDSColor.snowliveWhite.withOpacity(0.4),
+        color: SDSColor.snowliveWhite.withOpacity(0.3),
       ),
     );
     if (toRight) {
@@ -592,7 +609,7 @@ class DataLabRadarChart extends StatelessWidget {
         style: SDSTextStyle.regular.copyWith(
           fontSize: labelSize,
           height: 16 / labelSize,
-          color: SDSColor.snowliveWhite.withOpacity(0.4),
+          color: SDSColor.snowliveWhite.withOpacity(0.3),
         ),
       ),
     );
@@ -617,24 +634,34 @@ class _RadarPainter extends CustomPainter {
       return c + Offset(math.cos(a), math.sin(a)) * (r * v.clamp(0.06, 1.0));
     }
 
-    // 배경 격자 — 바깥 오각형 + 중심에서 각 축으로 뻗는 선.
+    // 배경 격자 — 목업(197:59622 / Group 1096) 그대로.
+    // 그룹에 opacity 0.2가 걸린 **검정** 선인데, 다크 카드에서 더 보이게
+    // 0.3으로 올렸다.
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      // 다크 카드에서 검정 격자는 안 보여 흰색으로(사용자 요청).
-      ..color = SDSColor.snowliveWhite.withOpacity(0.35);
-    final outer = Path();
-    for (var i = 0; i < n; i++) {
-      final p = pt(i, 1);
-      if (i == 0) {
-        outer.moveTo(p.dx, p.dy);
-      } else {
-        outer.lineTo(p.dx, p.dy);
+      ..color = SDSColor.snowliveBlack.withOpacity(0.3);
+
+    // 바깥 테두리 + **안쪽 링 하나**(목업은 바깥의 0.5 자리) + 중심에서
+    // 각 축으로 뻗는 살.
+    Path ringAt(double k) {
+      final path = Path();
+      for (var i = 0; i < n; i++) {
+        final p = pt(i, k);
+        if (i == 0) {
+          path.moveTo(p.dx, p.dy);
+        } else {
+          path.lineTo(p.dx, p.dy);
+        }
       }
-      canvas.drawLine(c, p, grid);
+      return path..close();
     }
-    outer.close();
-    canvas.drawPath(outer, grid);
+
+    for (var i = 0; i < n; i++) {
+      canvas.drawLine(c, pt(i, 1), grid);
+    }
+    canvas.drawPath(ringAt(0.5), grid);
+    canvas.drawPath(ringAt(1), grid);
 
     final path = Path();
     for (var i = 0; i < n; i++) {
@@ -647,20 +674,23 @@ class _RadarPainter extends CustomPainter {
     }
     path.close();
 
-    // 내부 파란 채움은 더 투명하게(사용자 요청).
-    canvas.drawPath(path, Paint()..color = SDSColor.snowliveBlue.withOpacity(0.22));
+    // 값 면 — 목업은 #3D83ED 50% 채움 + 같은 색 1px 테두리.
+    canvas.drawPath(
+      path,
+      Paint()..color = SDSColor.snowliveBlue.withOpacity(0.5),
+    );
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
+        ..strokeWidth = 1
         ..strokeJoin = StrokeJoin.round
         ..color = SDSColor.snowliveBlue,
     );
     for (var i = 0; i < n; i++) {
       canvas.drawCircle(
         pt(i, values[i]),
-        1.5,
+        2.5,
         Paint()..color = SDSColor.snowliveBlue,
       );
     }
@@ -697,6 +727,46 @@ class DataLabHourClock extends StatelessWidget {
   }
 }
 
+/// 목업(197:59509) 막대 스타일 — **얇은 알약 막대**, 축 바닥선 없음.
+/// 요일별·시간대별이 같은 모양을 쓰도록 한곳에 모았다.
+///
+/// 칸 폭(slot)이 아무리 넓어도 막대는 굵어지지 않는다 — 목업이 절대 두께
+/// ([_kBarW])로 잡혀 있고, 칸 수에 따라 굵기가 달라지면 두 카드가 서로
+/// 달라 보인다.
+void _paintThinBars(
+  Canvas canvas, {
+  required List<double> values,
+  required double baseY,
+  required double chartH,
+  required double slot,
+  required List<Color> gradient,
+}) {
+  final maxV = values.fold<double>(0, (p, v) => v > p ? v : p);
+  for (var i = 0; i < values.length; i++) {
+    final v = values[i];
+    // 값이 0인 칸(그 요일·시간대에 안 탐)은 비워 둔다 —
+    // 점을 찍으면 조금이라도 탄 것처럼 보인다.
+    if (v <= 0 || maxV <= 0) continue;
+    final bh = (v / maxV * chartH).clamp(_kDotSize, chartH);
+    final cx = slot * i + slot / 2;
+    final rect = Rect.fromLTWH(cx - _kBarW / 2, baseY - bh, _kBarW, bh);
+    canvas.drawRRect(
+      // 위만 둥글게 — 바닥은 축에 맞물려야 해서 각지게 둔다.
+      RRect.fromRectAndCorners(
+        rect,
+        topLeft: const Radius.circular(_kBarRadius),
+        topRight: const Radius.circular(_kBarRadius),
+      ),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: gradient,
+        ).createShader(rect),
+    );
+  }
+}
+
 class _HourBarsPainter extends CustomPainter {
   final List<double> hours;
   final List<Color> gradient;
@@ -706,40 +776,21 @@ class _HourBarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final vals = List<double>.generate(
         24, (i) => i < hours.length ? hours[i] : 0.0);
-    final maxV = vals.fold<double>(0, (p, v) => v > p ? v : p);
 
-    const labelH = 14.0; // 바닥 시각 라벨 영역.
+    const labelH = _kAxisLabelGap + _kAxisLabelH; // 바닥 시각 라벨 영역.
     const topPad = 4.0;
     final baseY = size.height - labelH;
     final chartH = (baseY - topPad).clamp(1.0, size.height);
     final slot = size.width / 24; // 한 시간 한 칸.
-    final bw = (slot * 0.62).clamp(2.0, 10.0);
 
-    // 바닥선(옅게).
-    final axis = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.12)
-      ..strokeWidth = 1;
-    canvas.drawLine(Offset(0, baseY), Offset(size.width, baseY), axis);
-
-    // 각 시간대 막대 — 값 0은 안 그린다(그 시간엔 안 탐).
-    for (var h = 0; h < 24; h++) {
-      final v = vals[h];
-      if (v <= 0) continue;
-      final frac = maxV > 0 ? (v / maxV).clamp(0.0, 1.0) : 0.0;
-      final bh = (frac * chartH).clamp(2.0, chartH);
-      final cx = slot * h + slot / 2;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh),
-        const Radius.circular(2),
-      );
-      final fill = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: gradient,
-        ).createShader(Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh));
-      canvas.drawRRect(rect, fill);
-    }
+    _paintThinBars(
+      canvas,
+      values: vals,
+      baseY: baseY,
+      chartH: chartH,
+      slot: slot,
+      gradient: gradient,
+    );
 
     // 바닥 시각 라벨 0·6·12·18·24.
     for (final h in [0, 6, 12, 18, 24]) {
@@ -747,15 +798,18 @@ class _HourBarsPainter extends CustomPainter {
         text: TextSpan(
           text: '$h',
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 9,
-            color: SDSColor.snowliveWhite.withOpacity(0.45),
+            fontSize: _kAxisLabelFont,
+            color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      var x = (slot * h) - tp.width / 2;
+      // 막대는 칸 가운데에 선다 — 라벨을 칸 경계(slot * h)에 찍으면
+      // 반 칸(slot/2)만큼 왼쪽으로 밀려 막대와 어긋나 보인다.
+      // 24는 막대가 없는 '하루 끝'이라 clamp로 오른쪽 끝에 붙는다.
+      var x = slot * h + slot / 2 - tp.width / 2;
       x = x.clamp(0.0, size.width - tp.width);
-      tp.paint(canvas, Offset(x, baseY + 2));
+      tp.paint(canvas, Offset(x, baseY + _kAxisLabelGap));
     }
   }
 
@@ -800,55 +854,37 @@ class _CategoryBarsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final n = values.length;
     if (n == 0) return;
-    final maxV = values.fold<double>(0, (p, v) => v > p ? v : p);
 
-    const labelH = 14.0; // 시간대 막대와 동일한 바닥 라벨 영역.
+    const labelH = _kAxisLabelGap + _kAxisLabelH; // 시간대 막대와 동일.
     const topPad = 4.0;
     final baseY = size.height - labelH;
     final chartH = (baseY - topPad).clamp(1.0, size.height);
     final slot = size.width / n;
-    final bw = (slot * 0.5).clamp(3.0, 18.0);
 
-    // x축 바닥선.
-    canvas.drawLine(
-      Offset(0, baseY),
-      Offset(size.width, baseY),
-      Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.12)
-        ..strokeWidth = 1,
+    _paintThinBars(
+      canvas,
+      values: values,
+      baseY: baseY,
+      chartH: chartH,
+      slot: slot,
+      gradient: gradient,
     );
 
     for (var i = 0; i < n; i++) {
       final cx = slot * i + slot / 2;
-      final v = values[i];
-      if (v > 0) {
-        final frac = maxV > 0 ? (v / maxV).clamp(0.0, 1.0) : 0.0;
-        final bh = (frac * chartH).clamp(2.0, chartH);
-        final rect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh),
-          const Radius.circular(2),
-        );
-        final fill = Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: gradient,
-          ).createShader(Rect.fromLTWH(cx - bw / 2, baseY - bh, bw, bh));
-        canvas.drawRRect(rect, fill);
-      }
       // 칸마다 라벨(가운데).
       if (i < labels.length) {
         final tp = TextPainter(
           text: TextSpan(
             text: labels[i],
             style: SDSTextStyle.regular.copyWith(
-              fontSize: 9,
-              color: SDSColor.snowliveWhite.withOpacity(0.45),
+              fontSize: _kAxisLabelFont,
+              color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
             ),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, Offset(cx - tp.width / 2, baseY + 2));
+        tp.paint(canvas, Offset(cx - tp.width / 2, baseY + _kAxisLabelGap));
       }
     }
   }
