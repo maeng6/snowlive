@@ -324,11 +324,13 @@ class _ResortHomeViewState extends State<ResortHomeView> with
   );
 
   /// 서버 그림의 **폭 상한**. 높이만 잡아 두면 가로로 긴 그림이 제목을 덮는다.
+  /// 내장 에셋에는 안 건다 — 비율을 우리가 알고 골랐다.
   ///
-  /// 내장 에셋에는 안 건다 — 비율을 우리가 알고 골랐다. 어드민에서 아무
-  /// 비율이나 올라올 수 있는 쪽에만 건다. 값은 **가장 좁은 카드**(화면 375 →
-  /// 폭 166)에서 제목(우측 끝 ≈ 102)과 안 겹치는 선.
-  static const double _kEntryNetImageMaxW = 64;
+  /// 값은 **지금 배지(정사각)가 그려지는 폭**과 같다. 더 좁히면 같은 그림을
+  /// 서버로 바꿨을 뿐인데 작아져 버린다. 정사각 그림은 둘레 투명 여백 덕에
+  /// 이 폭에서도 제목과 안 겹친다 — 대신 **가로로 긴 그림은 덮으므로**
+  /// 어드민에는 정사각/세로형으로 올리도록 안내한다.
+  static const double _kEntryNetImageMaxW = _kEntryImageBandH * 0.88; // 95
 
   Widget _entryImage({
     required String asset,
