@@ -105,21 +105,23 @@ struct LiveOnLockScreenView: View {
             }
             .padding(.horizontal, 26)
 
-            // 눈송이 하단 2단(좌우) 표시: [황금 아이콘 갯수] | [하얀 아이콘 갯수]
+            // 눈송이 줄: [눈송이 현황]  [황금]  [하얀] — 통째로 가운데 정렬.
             if context.state.snowballCount >= 0 {
-                HStack(spacing: 0) {
-                    Spacer()
-                    snowballCell(image: "img_liveactivity_snowball_gold",
-                                 count: goldSnowballCount)
-                    Spacer()
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.25))
-                        .frame(width: 1, height: 18)
-                    Spacer()
-                    snowballCell(image: "img_liveactivity_snowball_white",
-                                 count: whiteSnowballCount)
-                    Spacer()
+                HStack(spacing: 12) {
+                    // 위 '오늘 총 라이딩'과 같은 스타일.
+                    Text("눈송이 현황")
+                        .font(.system(size: 12))
+                        .opacity(0.7)
+                        .lineLimit(1)
+
+                    HStack(spacing: 12) {
+                        snowballCell(image: "img_liveactivity_snowball_gold",
+                                     count: goldSnowballCount)
+                        snowballCell(image: "img_liveactivity_snowball_white",
+                                     count: whiteSnowballCount)
+                    }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 26)
             }
         }
@@ -141,9 +143,9 @@ struct LiveOnLockScreenView: View {
             Image(image)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 20, height: 20)
+                .frame(width: 16, height: 16)
             Text("\(count)")
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
         }
     }
 
