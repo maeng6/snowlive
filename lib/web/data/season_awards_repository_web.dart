@@ -9,14 +9,14 @@ abstract class SeasonAwardsRepository {
   Future<SeasonAwardsHome> fetchHome();
   Future<AwardsRoundDetail> fetchRound(String roundId);
 
-  /// 완성한 슬로프 도감으로 응모. 성공하면 갱신된 회차 상세를 돌려준다.
+  /// 5회 완주한 슬로프로 응모. 성공하면 갱신된 회차 상세를 돌려준다.
   Future<AwardsRoundDetail> applySlope({
     required String roundId,
     required String slopeId,
     required AwardsApplyInfo info,
   });
 
-  /// 완성한 크루 눈사람으로 응모(대표자 정보 입력).
+  /// 크루 완주 100회 달성 후 응모(대표자 정보 입력).
   Future<AwardsRoundDetail> applyCrew({
     required String roundId,
     required AwardsApplyInfo info,
@@ -34,7 +34,7 @@ extension AwardsDemoPresetX on AwardsDemoPreset {
       case AwardsDemoPreset.collecting:
         return '수집 중';
       case AwardsDemoPreset.ready:
-        return '도감 완성 · 응모 대기';
+        return '5회 완주 · 응모 대기';
       case AwardsDemoPreset.partly:
         return '일부 응모 완료';
       case AwardsDemoPreset.max:
@@ -49,15 +49,15 @@ extension AwardsDemoPresetX on AwardsDemoPreset {
   String get description {
     switch (this) {
       case AwardsDemoPreset.fresh:
-        return '눈송이 0개, 크루 시작 전';
+        return '완주 0회, 크루 시작 전';
       case AwardsDemoPreset.collecting:
-        return '도감 진행 중, 완성 없음';
+        return '완주 진행 중, 5회 채운 슬로프 없음';
       case AwardsDemoPreset.ready:
         return '호크·펭귄 완성, 미응모';
       case AwardsDemoPreset.partly:
         return '2장 응모, 1개 응모 대기';
       case AwardsDemoPreset.max:
-        return '5번째 도감은 응모 불가';
+        return '5번째 슬로프는 응모 불가';
       case AwardsDemoPreset.closed:
         return '이의 신청 기간';
       case AwardsDemoPreset.drawn:
@@ -160,7 +160,7 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
     if (r == null || r.crew == null) return Future.error(Exception('크루가 없어요'));
     if (!r.isLive) return Future.error(Exception('응모 기간이 끝났어요'));
     final crew = r.crew!;
-    if (!crew.isComplete) return Future.error(Exception('눈사람이 아직 완성되지 않았어요'));
+    if (!crew.isComplete) return Future.error(Exception('크루 완주가 아직 100회가 안 됐어요'));
     final next = r.copyWith(crew: crew.copyWith(entered: true), applyInfo: info);
     _rounds[roundId] = next.copyWith(crewApplicants: _withMyCrew(next));
     return _delay(_rounds[roundId]!);
@@ -179,7 +179,8 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
     ('환타지아', AwardsSlopeLevel.advanced),
   ];
 
-  static const _resortNames = ['휘닉스파크', '하이원', '용평', '비발디파크', '곤지암', '웰리힐리'];
+  /// 시즌 어워즈는 휘닉스파크에서만 열린다(서버 계약은 목록이지만 원소는 하나).
+  static const _resortNames = ['휘닉스파크'];
 
   static const _crewMemberNames = <(String, bool)>[
     ('보드타는곰', true),
@@ -286,8 +287,7 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
         AwardsResort(
           id: 'resort-$i',
           name: _resortNames[i],
-          // 목업에서는 휘닉스파크만 채워 두었다.
-          slopes: i == 0 ? slopes : const [],
+          slopes: slopes,
         ),
     ];
     final crewCounts = _crewCounts[crewKey]!;

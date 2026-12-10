@@ -3,7 +3,7 @@ import 'package:com.snowlive/web/data/season_awards_repository_web.dart';
 import 'package:get/get.dart';
 
 /// 시즌 어워즈 상단 탭.
-enum AwardsTab { solo, crew, list, guide }
+enum AwardsTab { solo, crew, list }
 
 extension AwardsTabX on AwardsTab {
   String get label {
@@ -14,8 +14,6 @@ extension AwardsTabX on AwardsTab {
         return '크루전';
       case AwardsTab.list:
         return '응모자 명단';
-      case AwardsTab.guide:
-        return '안내';
     }
   }
 }
@@ -41,7 +39,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
   final RxBool _hasError = false.obs;
   final RxString _roundId = ''.obs;
   final Rx<AwardsTab> _tab = AwardsTab.solo.obs;
-  final RxInt _resortIndex = 0.obs;
   final Rx<AwardsListTab> _listTab = AwardsListTab.solo.obs;
   final RxString _query = ''.obs;
 
@@ -51,7 +48,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
   bool get hasError => _hasError.value;
   String get roundId => _roundId.value;
   AwardsTab get tab => _tab.value;
-  int get resortIndex => _resortIndex.value;
   AwardsListTab get listTab => _listTab.value;
   String get query => _query.value;
 
@@ -148,7 +144,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
     _query.value = '';
   }
 
-  void selectResort(int i) => _resortIndex.value = i;
 
   void selectListTab(AwardsListTab t) {
     _listTab.value = t;

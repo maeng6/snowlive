@@ -204,9 +204,17 @@ class LiveActivityService : Service() {
 
     private fun cancelBackgroundGeolocationNotification() {
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // 현재 활성화된 모든 알림 중 우리 알림(9999)을 제외한 알림 취소
+        // 우리 알림(9999)과 "진행중 포그라운드 서비스" 알림은 건드리지 않고, 일반(스테일) 알림만 취소.
+        //  ⚠️ flutter_background_geolocation(라이딩 중 실제 GPS를 담당하는 백업 트래커)이 자체
+        //     포그라운드 서비스를 상시 알림으로 띄운다. 이 알림을 취소하면 그 FG 서비스가 무효
+        //     상태가 돼 OS가 회수(kill)할 수 있어, 백그라운드 생존(라이딩 기록)이 깨진다.
+        //     → FLAG_FOREGROUND_SERVICE가 붙은 알림은 전부 보존한다(버전 무관 안전).
         notificationManager.activeNotifications.forEach { statusBarNotification ->
-            if (statusBarNotification.id != NOTIFICATION_ID && statusBarNotification.packageName == packageName) {
+            val isForegroundService =
+                (statusBarNotification.notification.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+            if (statusBarNotification.id != NOTIFICATION_ID &&
+                statusBarNotification.packageName == packageName &&
+                !isForegroundService) {
                 notificationManager.cancel(statusBarNotification.id)
             }
         }

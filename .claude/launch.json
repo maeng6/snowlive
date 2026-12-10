@@ -28,6 +28,20 @@
         "lib/main_web.dart"
       ],
       "port": 8766
+    },
+    {
+      "name": "route3d-demo",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8787",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "/Users/yundongmin/Desktop/snowlive_route3d/demo3d"
+      ],
+      "port": 8787
     }
   ]
 }

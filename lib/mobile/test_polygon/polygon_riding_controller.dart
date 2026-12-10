@@ -6,6 +6,7 @@ import 'polygon_session_machine.dart';
 import 'package:com.snowlive/mobile/service/gyro_turn_detector.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
+import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
 
 /// 폴리곤 라이딩 통합 컨트롤러 (Phase 3).
 /// check-wb 응답으로 폴리곤/노브를 초기화하고, GPS 점을 세션머신에 흘려
@@ -168,6 +169,19 @@ class PolygonRidingController {
 
   Future<void> _handleCommit(CommitEvent ev) async {
     if (!writePolygon) return;
+    // 🧾 세션 신원을 업로드 로그에 남긴다(중복/겹침 커밋 원인추적용). 세션당 1줄·배열덤프 없음.
+    //   예) [Session] commit slope=48 dist=143m prog=0.793→0.995 at=14:32:17→14:58:33
+    try {
+      String _hms(DateTime t) {
+        final l = t.toLocal();
+        String two(int v) => v.toString().padLeft(2, '0');
+        return '${two(l.hour)}:${two(l.minute)}:${two(l.second)}';
+      }
+      RideLogRecorder.instance.log(
+          '[Session] commit slope=${ev.slopeId} dist=${ev.distanceM.toStringAsFixed(0)}m '
+          'prog=${ev.entryProgress.toStringAsFixed(3)}→${ev.exitProgress.toStringAsFixed(3)} '
+          'at=${_hms(ev.startedAt)}→${_hms(ev.at)}');
+    } catch (_) {}
     final session = <String, dynamic>{
       'slope_id': ev.slopeId,
       'distance': ev.distanceM,
@@ -200,6 +214,10 @@ class PolygonRidingController {
     // 1) 즉시 전송 — 네트워크 일시장애(산 위 음영/와이파이 전환)엔 몇 번 백오프 재시도.
     final sent = await _sendSessions([session], deviceId, ev: ev);
     if (sent != null) {
+      try {
+        RideLogRecorder.instance.log(
+            '[Session] commit OK slope=${ev.slopeId} inserted=${sent['inserted_count'] ?? 0}');
+      } catch (_) {}
       onCommitted?.call(ev, sent);
       onLog?.call('☁ commit-ride ${ev.name} (${ev.distanceM.toStringAsFixed(0)}m) '
           '→ ${sent['inserted_count'] ?? 0}');
@@ -210,6 +228,10 @@ class PolygonRidingController {
     // 2) 끝내 실패 → 영구 큐에 적재(앱 재시작·다음 라이딩/재진입 때 재전송).
     //    서버 commit-ride에 재전송 중복가드가 있어 중복 적재돼도 안전하다.
     await _enqueue(session);
+    try {
+      RideLogRecorder.instance.log(
+          '[Session] commit QUEUED(전송실패) slope=${ev.slopeId} dist=${ev.distanceM.toStringAsFixed(0)}m');
+    } catch (_) {}
     onError?.call('poly_commit_error',
         'commit-ride 전송 실패 → 재시도 큐 적재 (slope=${ev.slopeId}, dist=${ev.distanceM.toStringAsFixed(0)}m)');
     onLog?.call('commit-ride 실패 → 큐에 저장(나중에 자동 재전송)');

@@ -192,14 +192,18 @@ class _ResortHomeViewState extends State<ResortHomeView> with
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.paused) {
-      // 백그라운드 전환 시 알람 스트림 중지
+      // 백그라운드 전환 시 알람 스트림 중지(메모리/네트워크 절감 — 백그라운드 jetsam 완화).
+      // 커뮤니티 알람은 community/community 문서의 viewer 배열(읽은 유저가 누적돼 시즌 내내
+      // 커짐)을 스냅샷마다 내려받아 들고 있어, 백그라운드에서 특히 메모리를 먹는다. 반드시 끈다.
       _openChatAlarmViewModel.stopListening();
       _eventAlarmViewModel.stopListening();
+      _communityAlarmViewModel.stopListening();
       print('⏸️ 백그라운드 전환: 알람 스트림 중지');
     } else if (state == AppLifecycleState.resumed) {
-      // 포어그라운드 복귀 시 알람 스트림 재시작
+      // 포어그라운드 복귀 시 알람 스트림 재시작(뱃지는 복귀 시 재동기화됨)
       _openChatAlarmViewModel.resumeListening();
       _eventAlarmViewModel.resumeListening();
+      _communityAlarmViewModel.resumeListening();
       print('▶️ 포어그라운드 복귀: 알람 스트림 재시작');
 
       // 🛡️ iOS 이미지 캐시 복구: 백그라운드에서 메모리 해제된 이미지 다시 로드

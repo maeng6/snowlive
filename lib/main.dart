@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:kakao_flutter_sdk_user/kakao_flutter_sdk_user.dart';
 import 'package:com.snowlive/firebase_options.dart';
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
+import 'package:com.snowlive/mobile/util/image_cache_tuner.dart';
 import 'package:com.snowlive/core/util/pushNoitification.dart';
 import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
@@ -182,9 +183,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     print('⚠️ 메모리 경고 - 캐시 전체 정리');
     _clearImageCaches();
 
-    // 메모리 경고 시 캐시 크기 임시 축소
-    PaintingBinding.instance.imageCache.maximumSize = 30;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 20 << 20; // 20MB
+    // 메모리 경고 뒤 상한 복원 — 라이딩 중이면 축소값(8MB)으로, 아니면 평소값(20MB)으로.
+    // (기존엔 무조건 20MB로 되돌려 라이딩 중에도 도로 부풀었다.)
+    ImageCacheTuner.applyPressureFloor();
   }
 
   /// 이미지 캐시 정리 (공통)

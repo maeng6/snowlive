@@ -48,6 +48,8 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: true,       // 아래로 밀어서 닫기
+      isDismissible: true,    // 바깥 탭으로도 닫기
       backgroundColor: Colors.transparent,
       builder: (context) {
         return Container(
@@ -62,27 +64,34 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
           ),
           child: SafeArea(
             top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(top: 12, bottom: 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    height: 4,
-                    width: 36,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.3),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 핸들·제목은 스크롤 밖에 둬서 아래로 밀면 바텀시트가 닫히게 한다
+                // (스크롤뷰 안에 있으면 드래그가 스크롤에 먹혀 닫히지 않음).
+                const SizedBox(height: 12),
+                Container(
+                  height: 4,
+                  width: 36,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.3),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(height: 20),
-                  Text('눈송이 상점 참여 방법',
-                    style: SDSTextStyle.bold.copyWith(
-                      color: const Color(0xFFFFFFFF),
-                      fontSize: 18,
-                    ),
+                ),
+                const SizedBox(height: 20),
+                Text('눈송이 상점 참여 방법',
+                  style: SDSTextStyle.bold.copyWith(
+                    color: const Color(0xFFFFFFFF),
+                    fontSize: 18,
                   ),
-                  const SizedBox(height: 20),
+                ),
+                const SizedBox(height: 20),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                   Container(
                       width: _size.width - 48, // 박스는 좌우 24씩 여백
                       decoration: BoxDecoration(
@@ -189,8 +198,11 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                         ),
                       )
                   ),
-                ],
-              ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -1510,8 +1522,12 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                         },
                                         child: Column(
                                           children: [
-                                            Container(
-                                              height: 120,
+                                            // 고정 120 + 텍스트가 셀 높이(0.9*너비)와 2px 안팎으로
+                                            // 빠듯해 bottom overflow가 나던 자리 → 이미지를 Expanded로
+                                            // 남는 공간에 맞춘다(셀 높이에 정확히 들어맞음).
+                                            Expanded(
+                                              child: Container(
+                                              width: double.infinity,
                                               decoration: BoxDecoration(
                                                 color: Color(0xFF141F30),
                                                 borderRadius: BorderRadius.circular(4),
@@ -1543,15 +1559,19 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                                 ),
                                               ),
                                             ),
+                                            ),
                                             const SizedBox(height: 6),
-                                            Text(
-                                              sponsor.name ?? '브랜드 이름',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.regular.copyWith(
-                                                fontSize: 14,
-                                                color: SDSColor.snowliveWhite,
+                                            Flexible(
+                                              child: Text(
+                                                sponsor.name ?? '브랜드 이름',
+                                                textAlign: TextAlign.center,
+                                                style: SDSTextStyle.regular.copyWith(
+                                                  fontSize: 14,
+                                                  color: SDSColor.snowliveWhite,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
-                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ],
                                         ),

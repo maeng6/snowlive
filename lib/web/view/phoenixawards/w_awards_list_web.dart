@@ -2,9 +2,12 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
 import 'package:com.snowlive/web/viewmodel/awards/vm_seasonAwards_web.dart';
+import 'package:com.snowlive/web/widget/w_web_search_field_web.dart';
+import 'package:com.snowlive/web/widget/w_web_stats_bar_web.dart';
+import 'package:com.snowlive/web/widget/w_web_text_tabs_web.dart';
 import 'package:flutter/material.dart';
 
-/// 응모자 명단 탭: 당첨자(추첨 후) → 이의 신청 안내(마감 중) → 개인/크루 세그먼트 →
+/// 응모자 명단 탭: 당첨자(추첨 후) → 이의 신청 안내(마감 중) → 개인/크루 탭 →
 /// 요약 두 칸 → 검색 → 목록 → 개인정보 안내.
 class AwardsListSection extends StatefulWidget {
   final AwardsRoundDetail detail;
@@ -36,6 +39,17 @@ class _AwardsListSectionState extends State<AwardsListSection> {
   late final TextEditingController _search = TextEditingController(text: widget.query);
 
   @override
+  void initState() {
+    super.initState();
+    // 공용 검색창은 onSubmitted만 있어 글자 입력마다 걸러지도록 컨트롤러를 듣는다.
+    _search.addListener(_onSearchChanged);
+  }
+
+  void _onSearchChanged() {
+    if (_search.text != widget.query) widget.onQuery(_search.text);
+  }
+
+  @override
   void didUpdateWidget(covariant AwardsListSection old) {
     super.didUpdateWidget(old);
     // 탭을 바꾸면 뷰모델이 검색어를 비운다 — 입력창도 따라 비운다.
@@ -44,6 +58,7 @@ class _AwardsListSectionState extends State<AwardsListSection> {
 
   @override
   void dispose() {
+    _search.removeListener(_onSearchChanged);
     _search.dispose();
     super.dispose();
   }
@@ -71,7 +86,7 @@ class _AwardsListSectionState extends State<AwardsListSection> {
             text: TextSpan(children: [
               TextSpan(
                 text: '이의 신청 ${d.objectionPeriodLabel}',
-                style: SDSTextStyle.bold.copyWith(fontSize: 12.5, color: SDSColor.gray900),
+                style: SDSTextStyle.bold.copyWith(color: SDSColor.gray900),
               ),
               TextSpan(
                 text: ' · 누락이나 오류가 있으면 고객센터로 알려주세요. 명단 확정 후 ${d.drawDateLabel} 인스타그램 라이브로 추첨해요.',
@@ -80,60 +95,33 @@ class _AwardsListSectionState extends State<AwardsListSection> {
           ),
           const SizedBox(height: 12),
         ],
-        _Segment(
-          left: '개인 $soloCount',
-          right: '크루 $crewCount',
-          leftOn: solo,
-          onLeft: () => widget.onListTab(AwardsListTab.solo),
-          onRight: () => widget.onListTab(AwardsListTab.crew),
+        WebTextTabs<AwardsListTab>(
+          values: AwardsListTab.values,
+          selected: widget.listTab,
+          labelOf: (t) => t == AwardsListTab.solo ? '개인 $soloCount' : '크루 $crewCount',
+          onSelected: widget.onListTab,
+          fontSize: 16,
+          inactiveBold: true,
+          inactiveColor: SDSColor.gray200,
+          lineDivider: true,
+          dividerGap: 10,
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _SumBox(
-                label: solo ? '응모자' : '응모 크루',
-                value: solo ? '$soloCount명' : '$crewCount팀',
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _SumBox(
-                label: solo ? '전체 응모권' : '추첨 인원',
-                value: solo ? '${widget.totalTickets}장' : '1팀',
-              ),
+        WebStatsBar(
+          items: [
+            WebStatItem(label: solo ? '응모자' : '응모 크루', value: solo ? '$soloCount명' : '$crewCount팀'),
+            WebStatItem(
+              label: solo ? '전체 응모권' : '추첨',
+              value: solo ? '${widget.totalTickets}장' : '1팀',
             ),
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: SDSColor.snowliveWhite,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: SDSColor.gray100),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.search, size: 18, color: SDSColor.gray500),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _search,
-                  onChanged: widget.onQuery,
-                  style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray900),
-                  cursorHeight: 16,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    hintText: solo ? '닉네임 검색' : '크루명 검색',
-                    hintStyle: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray400),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        WebSearchField(
+          controller: _search,
+          hint: solo ? '닉네임 검색' : '크루명 검색',
+          onSubmitted: widget.onQuery,
+          borderRadius: 8,
         ),
         const SizedBox(height: 10),
         AwardsCard(
@@ -156,7 +144,7 @@ class _AwardsListSectionState extends State<AwardsListSection> {
                           isMe: widget.applicants[i].isMe,
                           name: widget.applicants[i].nickname,
                           sub: '응모권 ${widget.applicants[i].tickets}장',
-                          trailing: _TicketBars(
+                          trailing: AwardsDots(
                             count: widget.applicants[i].tickets,
                             max: d.maxTickets,
                           ),
@@ -168,12 +156,8 @@ class _AwardsListSectionState extends State<AwardsListSection> {
                           index: _indexLabel(widget.crewApplicants, i, (a) => a.isMe),
                           isMe: widget.crewApplicants[i].isMe,
                           name: widget.crewApplicants[i].name,
-                          sub: '크루원 ${widget.crewApplicants[i].memberCount}명 · 눈사람 완성',
-                          trailing: const AwardsFlakeIcon(
-                            AwardsFlakeKind.fern,
-                            size: 22,
-                            color: kAwardsBlue,
-                          ),
+                          sub: '크루원 ${widget.crewApplicants[i].memberCount}명 · 100회 달성',
+                          trailing: Text('응모권 1장', style: awardsTiny(color: SDSColor.gray700)),
                           isLast: i == widget.crewApplicants.length - 1,
                         ),
                   ],
@@ -199,85 +183,6 @@ class _AwardsListSectionState extends State<AwardsListSection> {
   }
 }
 
-class _Segment extends StatelessWidget {
-  final String left;
-  final String right;
-  final bool leftOn;
-  final VoidCallback onLeft;
-  final VoidCallback onRight;
-  const _Segment({
-    required this.left,
-    required this.right,
-    required this.leftOn,
-    required this.onLeft,
-    required this.onRight,
-  });
-
-  Widget _btn(String label, bool on, VoidCallback onTap) => Expanded(
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: on ? SDSColor.snowliveWhite : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: on
-                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 3, offset: const Offset(0, 1))]
-                    : null,
-              ),
-              child: Text(
-                label,
-                style: SDSTextStyle.bold.copyWith(
-                  fontSize: 14,
-                  color: on ? SDSColor.gray900 : SDSColor.gray700,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: const Color(0xFFE7EBF1),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(children: [_btn(left, leftOn, onLeft), _btn(right, !leftOn, onRight)]),
-      );
-}
-
-class _SumBox extends StatelessWidget {
-  final String label;
-  final String value;
-  const _SumBox({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) => AwardsCard(
-        padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: awardsTiny()),
-            Text(
-              value,
-              style: SDSTextStyle.extraBold.copyWith(
-                fontSize: 21,
-                height: 1.3,
-                color: SDSColor.gray900,
-              ),
-            ),
-          ],
-        ),
-      );
-}
-
 class _Row extends StatelessWidget {
   final String index;
   final bool isMe;
@@ -300,11 +205,9 @@ class _Row extends StatelessWidget {
       margin: isMe ? const EdgeInsets.symmetric(vertical: 2) : null,
       padding: EdgeInsets.symmetric(horizontal: isMe ? 8 : 4, vertical: 12),
       decoration: BoxDecoration(
-        color: isMe ? const Color(0xFFF2F6FF) : null,
-        borderRadius: isMe ? BorderRadius.circular(12) : null,
-        border: isMe || isLast
-            ? null
-            : const Border(bottom: BorderSide(color: Color(0xFFEDF0F4))),
+        color: isMe ? SDSColor.gray50 : null,
+        borderRadius: isMe ? BorderRadius.circular(8) : null,
+        border: isMe || isLast ? null : const Border(bottom: BorderSide(color: SDSColor.gray100)),
       ),
       child: Row(
         children: [
@@ -324,7 +227,7 @@ class _Row extends StatelessWidget {
                 Text(
                   name,
                   overflow: TextOverflow.ellipsis,
-                  style: SDSTextStyle.bold.copyWith(fontSize: 14.5, height: 1.3, color: SDSColor.gray900),
+                  style: SDSTextStyle.bold.copyWith(fontSize: 14, height: 20 / 14, color: SDSColor.gray900),
                 ),
                 const SizedBox(height: 2),
                 Text(sub, style: awardsTiny()),
@@ -339,87 +242,43 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _TicketBars extends StatelessWidget {
-  final int count;
-  final int max;
-  const _TicketBars({required this.count, required this.max});
-
-  @override
-  Widget build(BuildContext context) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var k = 0; k < max; k++) ...[
-            if (k > 0) const SizedBox(width: 3),
-            Container(
-              width: 9,
-              height: 13,
-              decoration: BoxDecoration(
-                color: k < count ? kAwardsBlue : const Color(0xFFE2E6ED),
-                borderRadius: BorderRadius.circular(2.5),
-              ),
-            ),
-          ],
-        ],
-      );
-}
-
 class _Winners extends StatelessWidget {
   final String title;
   final List<AwardsWinner> winners;
   const _Winners({required this.title, required this.winners});
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(kAwardsRadius),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [kAwardsNavy, Color(0xFF203F84)],
-          ),
-        ),
+  Widget build(BuildContext context) => AwardsCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: SDSTextStyle.extraBold.copyWith(fontSize: 16, color: Colors.white),
-            ),
-            const SizedBox(height: 10),
+            AwardsH2(title),
+            const SizedBox(height: 6),
             for (var i = 0; i < winners.length; i++)
               Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
-                  border: i == 0
-                      ? null
-                      : Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
+                  border: i == 0 ? null : const Border(top: BorderSide(color: SDSColor.gray100)),
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(color: kAwardsGold, shape: BoxShape.circle),
+                    SizedBox(
+                      width: 36,
                       child: Text(
-                        winners[i].rank?.toString() ?? '★',
-                        style: SDSTextStyle.extraBold.copyWith(fontSize: 13, color: SDSColor.gray900),
+                        winners[i].rank == null ? '당첨' : '${winners[i].rank}등',
+                        style: SDSTextStyle.bold.copyWith(fontSize: 13, height: 16 / 13, color: SDSColor.gray500),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         winners[i].name,
-                        style: SDSTextStyle.bold.copyWith(fontSize: 14, color: Colors.white),
+                        style: SDSTextStyle.bold.copyWith(fontSize: 14, height: 20 / 14, color: SDSColor.gray900),
                       ),
                     ),
                     Text(
                       winners[i].prize,
-                      style: SDSTextStyle.regular.copyWith(
-                        fontSize: 12,
-                        color: Colors.white.withValues(alpha: 0.75),
-                      ),
+                      style: SDSTextStyle.regular.copyWith(fontSize: 13, height: 16 / 13, color: SDSColor.gray600),
                     ),
                   ],
                 ),

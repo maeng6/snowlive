@@ -33,6 +33,9 @@ class RideLogRecorder {
 
   final List<String> _pending = <String>[];
   static const int _maxPending = 2000;
+  // 한 줄 최대 길이. 거대한 문자열(스택트레이스·대형 배열 덤프 등)이 그대로 들어오면
+  // 정규식 redaction·파일쓰기·메모리 버퍼를 비대하게 만든다. 넘치면 잘라 메모리/CPU를 bound.
+  static const int _maxLineLen = 1000;
 
   bool get isActive => _enabled;
 
@@ -131,6 +134,10 @@ class RideLogRecorder {
   /// Zone print 후킹에서 호출. 활성 상태일 때만 기록. 좌표는 제외(redact)한다.
   void log(String line) {
     if (!_enabled) return;
+    // 너무 긴 줄은 redaction/파일쓰기 전에 먼저 잘라 CPU·메모리 부담을 bound한다.
+    if (line.length > _maxLineLen) {
+      line = '${line.substring(0, _maxLineLen)}…(+${line.length - _maxLineLen})';
+    }
     final t = DateTime.now();
     final stamped =
         '[${_2(t.hour)}:${_2(t.minute)}:${_2(t.second)}.${_3(t.millisecond)}] ${_redactCoords(line)}';

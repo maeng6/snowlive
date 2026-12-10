@@ -210,42 +210,20 @@ class AlarmCenterViewModel extends GetxController {
   }
 
 
+  /// 이벤트·소식 탭 N뱃지 갱신.
+  ///
+  /// 예전엔 `eventTab_notice/notice`의 `uid:[]` 배열(읽은 유저 누적)을 썼지만, 읽은 사람 수만큼
+  /// 무한정 커지는 문제가 있어 `lastPostAt`(Timestamp) 한 개 모델로 바꿨다. [isNew]=true(새 소식
+  /// 등록)면 lastPostAt를 지금으로 bump해 모든 기기에서 N뱃지가 뜨게 한다. [isNew]=false(읽음)는
+  /// 이제 기기 로컬 기준선(EventAlarmViewModel.markEventTabAsRead)으로 처리하므로 여기선 no-op.
   Future<void> updateEventTabNotice(int uid, bool isNew) async {
+    if (!isNew) return; // 읽음은 로컬 처리(Firestore 쓰기 없음)
     try {
-      // `eventTab_notice` 컬렉션에서 `notice` 문서 가져오기
-      DocumentSnapshot documentSnapshot = await FirebaseFirestore.instance
+      await FirebaseFirestore.instance
           .collection('eventTab_notice')
           .doc('notice')
-          .get();
-
-      if (documentSnapshot.exists) {
-        // `isNew` 값에 따라 동작 분기
-        if (isNew) {
-          // `isNew`가 true일 경우, `uid` 필드 초기화
-          await documentSnapshot.reference.update({'uid': []});
-          print('모든 UID 제거 완료');
-        } else {
-          // `isNew`가 false일 경우, `uid` 필드에 새로운 UID 추가
-          List<dynamic> uidList = documentSnapshot['uid'] ?? [];
-          if (!uidList.contains(uid)) {
-            uidList.add(uid);
-            await documentSnapshot.reference.update({'uid': uidList});
-            print('UID 추가 완료');
-          } else {
-            print('UID가 이미 존재합니다');
-          }
-        }
-      } else {
-        // 문서가 존재하지 않을 경우
-        if (!isNew) {
-          await FirebaseFirestore.instance.collection('eventTab_notice').doc('notice').set({
-            'uid': [uid],
-          });
-          print('새 문서 생성 및 UID 추가 완료');
-        } else {
-          print('문서가 존재하지 않아 초기화 작업을 수행할 수 없습니다');
-        }
-      }
+          .set({'lastPostAt': FieldValue.serverTimestamp()});
+      print('이벤트탭 새 소식 등록(lastPostAt bump) 완료');
     } catch (e) {
       print('이벤트 탭 알림 업데이트 중 오류 발생: $e');
     }

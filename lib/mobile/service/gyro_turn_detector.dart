@@ -189,6 +189,12 @@ class GyroTurnDetector {
         radius = _runPeakSpeedMps / omegaRad;            // m = (m/s)/(rad/s)
       }
       _events.add(TurnEvent(_runPeakAt!, _runSign, _runSumDeg, _runPeakDps, radius));
+      // 🧠 라이브온 1회가 하루종일 이어져도 무한정 자라지 않게 상한. 커밋은 활주 시간순으로
+      //    진행되므로 가장 오래된(=이미 커밋 소비된) 이벤트부터 버린다. 3000개면 하루치 턴에 충분.
+      const int maxEvents = 3000;
+      if (_events.length > maxEvents) {
+        _events.removeRange(0, _events.length - maxEvents);
+      }
     }
     _resetRun();
   }
