@@ -27,6 +27,7 @@ import 'package:com.snowlive/mobile/viewmodel/vm_eventAlarm.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_resortHome.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_setGenderAndCategory.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
+import 'package:com.snowlive/mobile/util/datalab_entry.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 import 'package:com.snowlive/mobile/widget/w_liveOn_animatedGradient.dart';
 import 'package:com.snowlive/mobile/widget/w_selectResort.dart';
@@ -73,9 +74,306 @@ class _ResortHomeViewState extends State<ResortHomeView> with
 
 
 
+  // ── 라이딩 기록 설정 · 데이터랩 진입점 ────────────────────────────────
+  //
+  // 두 칸을 반반으로 나눈다. 데이터랩은 서버 토글(show_paid)로 가려지는데,
+  // 그때 왼쪽만 반쪽으로 남으면 옆이 휑하다 → **혼자일 땐 전체폭**으로 편다.
+
+  /// 카드 높이 — 둘이 나란히 서므로 한 값으로 묶는다.
+  static const double _kEntryCardH = 160;
+  static const double _kEntryGap = 12;
+
+  /// 카드 아래 여백과 버튼 높이 — 그림이 **버튼 윗선**까지만 내려오게
+  /// 하려면 둘을 알아야 해서 못 박아 둔다.
+  static const double _kEntryPadBottom = 16;
+  static const double _kEntryCtaH = 36;
+
+  /// 카드 좌우 여백과, 버튼만 그보다 좁게 쓰는 여백.
+  /// 버튼은 면이라 글자와 같은 선에 두면 안쪽으로 들어가 보인다.
+  static const double _kEntryPadH = 16;
+  static const double _kEntryCtaPadH = 14;
+
+  /// 데이터랩이 꺼져 혼자 나올 때의 전체폭 배너 — 아래 '나의 라이딩 기록
+  /// 카드'·'슬로프크래프트'와 같은 줄에 서므로 그쪽 치수를 따른다.
+  static const double _kWideEntryCardH = 148;
+
+  /// 그림이 설 수 있는 높이 = 카드 높이 − (아래 여백 + 버튼).
+  static const double _kEntryImageBandH =
+      _kEntryCardH - _kEntryPadBottom - _kEntryCtaH;
+
+  Widget _rideSetupAndDataLab() => FutureBuilder<bool>(
+    future: _dataLabVisible,
+    builder: (context, snap) {
+      // 판정 전에는 왼쪽만 전체폭으로 — 깜빡이며 반반으로 줄어드는 것보다 낫다.
+      if (snap.data != true) return _rideSetupCard(half: false);
+      // stretch를 주면 높이가 안 정해진 자리에서 자식에게 무한 높이가 간다.
+      // 카드가 이미 _kEntryCardH를 갖고 있어 늘릴 필요도 없다.
+      return Row(
+        children: [
+          Expanded(child: _rideSetupCard(half: true)),
+          const SizedBox(width: _kEntryGap),
+          Expanded(child: _dataLabCard()),
+        ],
+      );
+    },
+  );
+
+  /// 라이딩 기록 설정 가이드 — 항상 보인다.
+  /// [half]면 옆에 데이터랩이 붙어 폭이 절반이다.
+  Widget _rideSetupCard({required bool half}) => half
+      ? _entryCardHalf(
+          bg: const Color(0xFFF5F2F7),
+          title: '라이딩 기록\n설정 가이드',
+          titleColor: SDSColor.gray900,
+          // 반쪽 카드용 세로 크롭(사람 제외) — 가로형 원본은 제목을 덮는다.
+          image: 'assets/imgs/imgs/img_resortHome_rideSetup_entry.png',
+          cta: '설정하러 가기',
+          // 자리는 오른쪽 데이터랩 배지와 같게. 트로피는 둘레 투명 여백이
+          // 거의 없어 같은 0.88이면 배지보다 커 보인다 → 조금 줄인다.
+          imageScale: 0.62,
+          imageRight: 10,
+          imageBottomGap: 16,
+          onTap: () => Get.toNamed(AppRoutes.rankingGuideMain),
+        )
+      : _rideSetupCardWide();
+
+  /// 데이터랩 — 서버 토글(show_paid)로 켜진 사람에게만. 화면 자체는 웹이라
+  /// 인앱 웹뷰로 연다([openDataLabWeb]).
+  ///
+  /// 배경 이미지·노출은 앞으로 서버에서 갈아끼운다 — 지금은 자리만 잡아 둔다.
+  Widget _dataLabCard() => _entryCardHalf(
+    bg: const Color(0xFF1D1E1F),
+    // 가운데가 살짝 더 밝게 — 단색이면 평평해서, 배지가 떠 보이지 않는다.
+    // 차이를 아주 좁게(#242628 ↔ #171819) 둬야 띠가 안 진다.
+    bgGradient: const RadialGradient(
+      center: Alignment.center,
+      radius: 0.95,
+      colors: [Color(0xFF242628), Color(0xFF171819)],
+    ),
+    title: '내 라이딩\n데이터 분석',
+    titleColor: SDSColor.snowliveWhite,
+    image: 'assets/imgs/datalab/snowlive_pro_badge.webp',
+    cta: '데이터랩 보기',
+    dark: true,
+    imageScale: 0.88,
+    onTap: openDataLabWeb,
+  );
+
+  /// 반쪽 카드 — [제목 / 그림 / 전체폭 버튼]을 세로로 쌓는다.
+  ///
+  /// 그림을 Stack으로 바닥에 깔면 전체폭 버튼에 가려진다 → 제목과 버튼
+  /// 사이 남는 높이를 [Expanded]로 주고 그 안에 맞춰 넣는다. 카드 높이를
+  /// 바꿔도 그림이 알아서 줄고 늘어난다.
+  Widget _entryCardHalf({
+    required Color bg,
+    /// 있으면 [bg] 대신 쓴다 — 단색보다 깊이가 생긴다.
+    Gradient? bgGradient,
+    required String title,
+    required Color titleColor,
+    required String image,
+    required String cta,
+    required VoidCallback onTap,
+    bool dark = false,
+    /// 그림 높이 = 밴드 높이 × 이 값. 1보다 작으면 그만큼 **위가 비어**
+    /// 상단 여백이 된다(그림은 버튼 윗선에 바닥을 맞춘다).
+    double imageScale = 1.0,
+    /// 그림 오른쪽 여백. 그림마다 자체 여백이 달라 한 값으로는 안 맞는다.
+    double imageRight = 0,
+    /// 버튼 윗선에서 더 띄울 거리. 배지 webp는 둘레에 투명 여백이 있어
+    /// 그냥 둬도 떠 보이지만, 트로피 PNG는 밑변이 이미지 끝에 붙어 있어
+    /// 버튼에 닿아 보인다 → 그만큼 띄워 둘을 같은 높이로 맞춘다.
+    double imageBottomGap = 0,
+  }) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      height: _kEntryCardH,
+      // 그림이 카드 밖으로 넘치는 만큼 모서리에서 잘라낸다.
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: bgGradient == null ? bg : null,
+        gradient: bgGradient,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Stack(
+        children: [
+          // 그림은 **카드 높이를 꽉 채워** 오른쪽에 붙는다. 남는 높이에
+          // 맞추면 너무 작아진다 → 제목 뒤로 겹쳐 흐르게 둔다.
+          // 그림은 **버튼 윗선**을 바닥 삼아 위로 꽉 채운다. 카드 바닥까지
+          // 내리면 버튼에 가리고, 남는 높이에만 맞추면 너무 작아진다.
+          Positioned(
+            bottom: _kEntryPadBottom + _kEntryCtaH + imageBottomGap,
+            right: imageRight,
+            child: Image.asset(
+              image,
+              height: _kEntryImageBandH * imageScale,
+              fit: BoxFit.contain,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: _kEntryPadBottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _kEntryPadH,
+                  ),
+                  child: Text(
+                    title,
+                    style: SDSTextStyle.bold.copyWith(
+                      fontSize: 15,
+                      height: 1.35,
+                      color: titleColor,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _kEntryCtaPadH,
+                  ),
+                  child: _entryCta(cta, dark: dark, full: true),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// 데이터랩이 꺼졌을 때의 전체폭 배너 — 예전 '친구들과 즐기는 신나는 랭킹'
+  /// 그대로다(그림이 오른쪽에 크게 들어가는 가로형 구성).
+  Widget _rideSetupCardWide() => GestureDetector(
+    onTap: () => Get.toNamed(AppRoutes.rankingGuideMain),
+    child: Container(
+      // 폭을 못 박는다 — 안 그러면 카드가 **버튼 폭**에 딸려 줄어든다
+      // (Container는 자식에 맞춰 줄어든다).
+      width: double.infinity,
+      height: _kWideEntryCardH,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F2F7),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            bottom: 0,
+            // 아래 카드들보다 그림이 가로로 길어 130으로는 작아 보인다.
+            right: 12,
+            child: Center(
+              child: Image.asset(
+                'assets/imgs/imgs/img_resortHome_ranking_1.png',
+                fit: BoxFit.cover,
+                width: 152,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 16),
+            child: Column(
+              // 버튼이 좌우 끝까지 가야 하므로 stretch.
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 24, right: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '친구들과 즐기는 신나는 랭킹',
+                        style: SDSTextStyle.bold.copyWith(
+                          fontSize: 16,
+                          color: SDSColor.gray900,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '친구들의 라이브 상태도 확인하고\n다른 유저들과 경쟁해보세요!',
+                          style: SDSTextStyle.regular.copyWith(
+                            fontSize: 13,
+                            color: SDSColor.gray600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Spacer(),
+                // 글자는 24, 버튼만 22 — 반쪽 카드와 같은 규칙.
+                // 폭은 **글자만큼**(아래 슬로프크래프트 카드와 동일) —
+                // Align이 없으면 바깥 stretch에 끌려 전체폭이 된다.
+                Padding(
+                  padding: const EdgeInsets.only(left: 22),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _entryCta('필수 설정하러 가기'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// 두 카드가 같이 쓰는 알약 버튼.
+  /// [dark]면 어두운 카드 위 배색, [full]이면 카드 좌우 여백까지 꽉 채운다.
+  Widget _entryCta(String label, {bool dark = false, bool full = false}) =>
+      Container(
+        height: _kEntryCtaH,
+        // alignment를 주면 Container가 폭을 **가능한 만큼 늘린다** — 글자
+        // 폭만큼이어야 하는 전체폭 배너의 버튼까지 같이 늘어난다.
+        // 꺾쇠는 글리프 왼쪽에 자체 여백이 있어, 좌우를 같이 두면 글자보다
+        // 안쪽으로 들어가 보인다 → 오른쪽만 4 줄여 끝까지 민다.
+        padding: const EdgeInsets.only(left: 12, right: 8),
+        decoration: BoxDecoration(
+          color: dark ? SDSColor.gray800 : SDSColor.snowliveWhite,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: dark ? SDSColor.gray700 : SDSColor.gray200,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: full ? MainAxisSize.max : MainAxisSize.min,
+          // 전체폭일 땐 글자는 왼쪽 끝, 화살표는 오른쪽 끝으로 민다.
+          mainAxisAlignment: full
+              ? MainAxisAlignment.spaceBetween
+              : MainAxisAlignment.start,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(right: full ? 0 : 6),
+              child: Text(
+                label,
+                style: SDSTextStyle.extraBold.copyWith(
+                  color: dark ? SDSColor.snowliveWhite : SDSColor.snowliveBlack,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            Image.asset(
+              // 네 카드가 같은 꺾쇠를 쓴다.
+              'assets/imgs/icons/icon_arrow_g.png',
+              fit: BoxFit.cover,
+              width: 18,
+              height: 18,
+            ),
+          ],
+        ),
+      );
+
   //TODO: Dependency Injection**************************************************
   ResortHomeViewModel _resortHomeViewModel = Get.find<ResortHomeViewModel>();
   UserViewModel _userViewModel = Get.find<UserViewModel>();
+
+  /// 데이터랩 진입점 노출 여부. 빌드마다 서버에 다시 묻지 않게 한 번만 만든다.
+  late final Future<bool> _dataLabVisible = dataLabVisible(
+    _userViewModel.user.user_id,
+  );
   // 실시간위치 탭 노출 여부(어드민 출시 토글 OR 테스트대상). 친구 시트 열 때 갱신.
   bool _showPaidLive = false;
   FriendDetailViewModel _friendDetailViewModel = Get.find<FriendDetailViewModel>();
@@ -2213,7 +2511,13 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                             //TODO: 배너
                             Padding(
                               padding: EdgeInsets.only(left: 16, right: 16),
-                              child: Banner_resortHome(),
+                              // 바로 아래 진입점이 붙으므로 기본 20 대신 12.
+                              child: Banner_resortHome(bottomGap: 12),
+                            ),
+                            //TODO: 라이딩 기록 설정 · 데이터랩 진입점
+                            Padding(
+                              padding: EdgeInsets.only(left: 16, right: 16, bottom: 12),
+                              child: _rideSetupAndDataLab(),
                             ),
                             // TODO: 구분선
                             // if((_resortHomeViewModel.resortHomeModel.dailyTotalCount != 0 || _userViewModel.user.within_boundary == true))
@@ -2249,18 +2553,20 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                             Padding(
                               padding: EdgeInsets.only(left: 16, right: 16),
                               child: Container(
-                                height: 160,
+                                height: 148,
                                 decoration: BoxDecoration(
                                   color: Color(0xFFC6D4E6),
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 child: Stack (
                                   children: [
+                                    // 그림은 **세로 가운데**. 바닥 기준으로 두면
+                                    // 카드 높이가 바뀔 때마다 위로 쏠려 보인다.
                                     Positioned(
+                                      top: 0,
                                       bottom: 0,
-                                      right: 0,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(bottom: 10, right: 16),
+                                      right: 16,
+                                      child: Center(
                                         child: Image.asset(
                                           'assets/imgs/imgs/img_summury_banner.png',
                                           fit: BoxFit.cover,
@@ -2271,20 +2577,25 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                     Row(
                                       children: [
                                         Padding(
-                                          padding: const EdgeInsets.only(left: 24, top: 22, right: 24, bottom: 20),
+                                          padding: const EdgeInsets.only(left: 22, top: 18, right: 24, bottom: 16),
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             mainAxisAlignment: MainAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                '나의 라이딩 기록 카드',
-                                                style: SDSTextStyle.bold.copyWith(
-                                                  fontSize: 16,
-                                                  color: SDSColor.gray900,
+                                              // 글자는 24, 버튼만 22 — 면인 버튼을
+                                              // 글자와 같은 선에 두면 안쪽으로 들어가 보인다.
+                                              Padding(
+                                                padding: const EdgeInsets.only(left: 2),
+                                                child: Text(
+                                                  '나의 라이딩 기록 카드',
+                                                  style: SDSTextStyle.bold.copyWith(
+                                                    fontSize: 16,
+                                                    color: SDSColor.gray900,
+                                                  ),
                                                 ),
                                               ),
                                               Padding(
-                                                padding: const EdgeInsets.only(top: 4),
+                                                padding: const EdgeInsets.only(top: 4, left: 2),
                                                 child: Text(
                                                   '나의 라이딩 기록 카드를 확인하고,\n다른 친구들과 공유해보세요!',
                                                   style: SDSTextStyle.regular.copyWith(
@@ -2300,7 +2611,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                     Get.toNamed(AppRoutes.ridingCardList);
                                                   },
                                                   child: Container(
-                                                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                    padding: EdgeInsets.only(left: 12, right: 8, top: 8, bottom: 8),
                                                     decoration: BoxDecoration(
                                                         color: SDSColor.snowliveWhite,
                                                         borderRadius: BorderRadius.circular(20),
@@ -2318,7 +2629,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                           ),
                                                         ),
                                                         Image.asset(
-                                                          'assets/imgs/icons/icon_arrow_round_black.png',
+                                                          'assets/imgs/icons/icon_arrow_g.png',
                                                           fit: BoxFit.cover,
                                                           width: 18,
                                                           height: 18,
@@ -2342,7 +2653,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                             Padding(
                               padding: EdgeInsets.only(left: 16, right: 16),
                               child: Container(
-                                height: 160,
+                                height: 148,
                                 decoration: BoxDecoration(
                                   color: Color(0xFFF1E9FF),
                                   borderRadius: BorderRadius.circular(16),
@@ -2350,10 +2661,10 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                 child: Stack (
                                   children: [
                                     Positioned(
+                                      top: 0,
                                       bottom: 0,
-                                      right: 10,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(bottom: 10, right: 16),
+                                      right: 26,
+                                      child: Center(
                                         child: Image.asset(
                                           'assets/imgs/imgs/img_resorthome_slopecraft_banner.png',
                                           fit: BoxFit.cover,
@@ -2364,20 +2675,25 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                     Row(
                                       children: [
                                         Padding(
-                                          padding: const EdgeInsets.only(left: 24, top: 22, right: 24, bottom: 20),
+                                          padding: const EdgeInsets.only(left: 22, top: 18, right: 24, bottom: 16),
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             mainAxisAlignment: MainAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                '슬로프크래프트',
-                                                style: SDSTextStyle.bold.copyWith(
-                                                  fontSize: 16,
-                                                  color: SDSColor.gray900,
+                                              // 글자는 24, 버튼만 22 — 면인 버튼을
+                                              // 글자와 같은 선에 두면 안쪽으로 들어가 보인다.
+                                              Padding(
+                                                padding: const EdgeInsets.only(left: 2),
+                                                child: Text(
+                                                  '슬로프크래프트',
+                                                  style: SDSTextStyle.bold.copyWith(
+                                                    fontSize: 16,
+                                                    color: SDSColor.gray900,
+                                                  ),
                                                 ),
                                               ),
                                               Padding(
-                                                padding: const EdgeInsets.only(top: 4),
+                                                padding: const EdgeInsets.only(top: 4, left: 2),
                                                 child: Text(
                                                   '크루와 함께 슬로프를 점령해 보세요.\n슬로프의 주인공은 바로 우리!',
                                                   style: SDSTextStyle.regular.copyWith(
@@ -2393,7 +2709,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                     Get.toNamed(AppRoutes.slopeRushHome);
                                                   },
                                                   child: Container(
-                                                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                                    padding: EdgeInsets.only(left: 12, right: 8, top: 8, bottom: 8),
                                                     decoration: BoxDecoration(
                                                         color: SDSColor.snowliveWhite,
                                                         borderRadius: BorderRadius.circular(20),
@@ -2415,7 +2731,7 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                                           ),
                                                         ),
                                                         Image.asset(
-                                                          'assets/imgs/icons/icon_arrow_round_black.png',
+                                                          'assets/imgs/icons/icon_arrow_g.png',
                                                           fit: BoxFit.cover,
                                                           width: 18,
                                                           height: 18,
@@ -2762,99 +3078,6 @@ class _ResortHomeViewState extends State<ResortHomeView> with
                                             ),
                                           ],
                                         ),
-                                      if(_resortHomeViewModel.resortHomeModel.dailyTotalCount == 0 && _userViewModel.user.within_boundary == false)
-                                        Container(
-                                          height: 160,
-                                          decoration: BoxDecoration(
-                                            color: Color(0xFFF5F2F7),
-                                            borderRadius: BorderRadius.circular(16),
-                                          ),
-                                          child: Stack (
-                                            children: [
-                                              Positioned(
-                                                bottom: 0,
-                                                right: 10,
-                                                child: Padding(
-                                                  padding: EdgeInsets.only(bottom: 12),
-                                                  child: Image.asset(
-                                                    'assets/imgs/imgs/img_resortHome_ranking_1.png',
-                                                    fit: BoxFit.cover,
-                                                    width: 156,
-                                                  ),
-                                                ),
-                                              ),
-                                              Row(
-                                                children: [
-                                                  Padding(
-                                                    padding: const EdgeInsets.only(left: 24, top: 22, right: 24, bottom: 20),
-                                                    child: Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      mainAxisAlignment: MainAxisAlignment.start,
-                                                      children: [
-                                                        Text(
-                                                          '친구들과 즐기는 신나는 랭킹',
-                                                          style: SDSTextStyle.bold.copyWith(
-                                                            fontSize: 16,
-                                                            color: SDSColor.gray900,
-                                                          ),
-                                                        ),
-                                                        Padding(
-                                                          padding: const EdgeInsets.only(top: 4),
-                                                          child: Text(
-                                                            '친구들의 라이브 상태도 확인하고\n다른 유저들과 경쟁해보세요!',
-                                                            style: SDSTextStyle.regular.copyWith(
-                                                              fontSize: 13,
-                                                              color: SDSColor.gray600,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        Padding(
-                                                          padding: EdgeInsets.only(top: 12),
-                                                          child: GestureDetector(
-                                                            onTap: () {
-                                                              Get.toNamed(AppRoutes.rankingGuideMain);
-                                                            },
-                                                            child: Container(
-                                                              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                                              decoration: BoxDecoration(
-                                                                  color: SDSColor.snowliveWhite,
-                                                                  borderRadius: BorderRadius.circular(20),
-                                                                  border: Border.all(
-                                                                      color: SDSColor.gray200,
-                                                                      width: 1
-                                                                  )
-                                                              ),
-                                                              child: Row(
-                                                                children: [
-                                                                  Padding(
-                                                                    padding: const EdgeInsets.only(right: 6),
-                                                                    child: Text(
-                                                                      '필수 설정하러 가기',
-                                                                      style: SDSTextStyle.extraBold.copyWith(
-                                                                          color: SDSColor.snowliveBlack,
-                                                                          fontSize: 13
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                  Image.asset(
-                                                                    'assets/imgs/icons/icon_arrow_round_black.png',
-                                                                    fit: BoxFit.cover,
-                                                                    width: 18,
-                                                                    height: 18,
-                                                                  ),
-                                                                ],
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
-                                        )
                                     ],
                                   )
                               ),

@@ -9,6 +9,10 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart'; // url_launcher 패키지 추가
 
 class Banner_resortHome extends StatefulWidget {
+  /// 배너 아래 간격. 바로 뒤에 뭐가 오느냐에 따라 달라서 쓰는 쪽이 정한다.
+  final double bottomGap;
+  const Banner_resortHome({super.key, this.bottomGap = 20});
+
   @override
   _Banner_resortHomeState createState() => _Banner_resortHomeState();
 }
@@ -85,9 +89,7 @@ class _Banner_resortHomeState extends State<Banner_resortHome> {
             bool autoPlay = bannerWidgets.length > 1; // 배너가 1개 이상일 때만 롤링
 
             return Padding(
-              padding: bannerWidgets.length > 0
-                  ? EdgeInsets.only(bottom: 20)
-                  : EdgeInsets.only(bottom: 20),
+              padding: EdgeInsets.only(bottom: widget.bottomGap),
               child: CarouselSlider(
                 items: bannerWidgets,
                 carouselController: _carouselController,
