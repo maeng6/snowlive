@@ -946,17 +946,34 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     );
   }
 
-  /// 라이브액티비티용 눈송이 수(전체). 눈송이 리조트가 아니면 -1(표시 안함).
-  int _snowballCountForLA() {
-    final isSnowballResort = _resort_info.value['snowball'] == true;
-    return isSnowballResort ? _collectedSnowballIds.length : -1;
+  /// 라이브액티비티에 눈송이를 표시할지 판정.
+  /// 상점 공개 게이트(snowball_market: open + to_everyone/크루·유저 화이트리스트)와 동일하게 본다.
+  /// → 상점을 '테스터만' 공개해 놓으면 눈송이 표시도 테스터(화이트리스트)에게만 나간다.
+  bool _snowballVisibleToMe() {
+    final d = _snowballShopViewModel.infoData_snowballShop.value;
+    if (d == null) return false;               // 게이트 데이터 없으면 보수적으로 숨김
+    if (d['open'] != true) return false;
+    if (d['to_everyone'] == true) return true;
+    final crewList = (d['crew_list'] as List?) ?? const [];
+    final userList = (d['user_list'] as List?) ?? const [];
+    final crewId = _userViewModel.user.crew_id;
+    final userId = _userViewModel.user.user_id;
+    return (crewId != null && crewList.contains(crewId)) || userList.contains(userId);
   }
 
-  /// 라이브액티비티용 황금 눈송이 수(set_num>=91). 눈송이 리조트가 아니면 -1.
+  /// 라이브액티비티용 눈송이 수(전체). 눈송이 리조트가 아니거나 공개대상이 아니면 -1(표시 안함).
+  int _snowballCountForLA() {
+    final isSnowballResort = _resort_info.value['snowball'] == true;
+    if (!isSnowballResort || !_snowballVisibleToMe()) return -1;
+    return _collectedSnowballIds.length;
+  }
+
+  /// 라이브액티비티용 황금 눈송이 수(set_num>=91). 눈송이 리조트가 아니거나 공개대상이 아니면 -1.
   /// 하얀 눈송이 수 = 전체 - 황금 (위젯에서 계산).
   int _goldSnowballCountForLA() {
     final isSnowballResort = _resort_info.value['snowball'] == true;
-    return isSnowballResort ? _collectedGoldSnowballIds.length : -1;
+    if (!isSnowballResort || !_snowballVisibleToMe()) return -1;
+    return _collectedGoldSnowballIds.length;
   }
 
   Future<void> _endLiveActivity(String reason) async {
