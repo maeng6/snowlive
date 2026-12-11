@@ -92,11 +92,9 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         child: OverflowBox(
           maxWidth: 140 * DataLabStyle.badgeZoom,
           maxHeight: 140 * DataLabStyle.badgeZoom,
-          child: Image.asset(
-            DataLabStyle.badgeAsset,
+          child: DataLabStyle.badgeImage(
             width: 140 * DataLabStyle.badgeZoom,
             height: 140 * DataLabStyle.badgeZoom,
-            filterQuality: FilterQuality.medium,
           ),
         ),
       ),

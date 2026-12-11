@@ -151,6 +151,8 @@ class _ResortHomeViewState extends State<ResortHomeView>
     title: '내 라이딩\n데이터 분석',
     titleColor: SDSColor.snowliveWhite,
     image: 'assets/imgs/datalab/snowlive_pro_badge.webp',
+    // 어드민에서 갈아끼운 배지가 있으면 그걸, 없으면 위 번들 에셋을 쓴다.
+    imageUrl: _dataLabBadgeUrl,
     cta: '라이브로그 보기',
     dark: true,
     imageScale: 0.88,
@@ -478,6 +480,10 @@ class _ResortHomeViewState extends State<ResortHomeView>
   );
   // 실시간위치 탭 노출 여부(어드민 출시 토글 OR 테스트대상). 친구 시트 열 때 갱신.
   bool _showPaidLive = false;
+
+  /// 어드민이 교체·업로드한 데이터랩 배지 URL(Firestore datalab/config.badge_url).
+  /// 없으면 번들 에셋([_dataLabCard]의 image)으로 폴백한다. 웹 데이터랩과 같은 출처.
+  String? _dataLabBadgeUrl;
   FriendDetailViewModel _friendDetailViewModel =
       Get.find<FriendDetailViewModel>();
   FriendListViewModel _friendListViewModel = Get.find<FriendListViewModel>();
@@ -515,10 +521,27 @@ class _ResortHomeViewState extends State<ResortHomeView>
     }
   }
 
+  /// 데이터랩 진입점 배지 — 어드민이 Firestore에 올린 URL을 한 번 읽어 쓴다.
+  /// 없거나 실패하면 번들 에셋 폴백이라 빈 칸이 생기지 않는다.
+  Future<void> _loadDataLabBadge() async {
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('datalab')
+          .doc('config')
+          .get();
+      final u = snap.data()?['badge_url'];
+      if (u is String && u.isNotEmpty && mounted) {
+        setState(() => _dataLabBadgeUrl = u);
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+
+    _loadDataLabBadge();
 
     print('내 유저아이디 : ${_userViewModel.user.user_id}');
 
