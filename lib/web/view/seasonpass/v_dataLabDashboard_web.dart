@@ -1312,7 +1312,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Widget _header() => Align(
     alignment: Alignment.centerLeft,
     child: Text(
-      '데이터랩',
+      '라이브로그',
       // 웹 공통 목록 홈 타이틀 — extraBold + `webHomeTitleSize`(PC 32 / 24 / 20).
       // 랭킹·라이브톡·라이브크루·중고거래와 같은 조합이다. 목업은 타블렛 20 /
       // 모바일 24로 둘이 뒤집혀 있는데, 공통 가이드를 따른다(사용자 확정).
@@ -3680,7 +3680,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Future<void> _openSeasonPassPopup() async {
     await showWebBoxPopup(
       context: context,
-      title: '스노우라이브 데이터랩',
+      title: '스노우라이브 라이브로그',
       message: '26/27 시즌권 이용중',
       primaryLabel: '확인',
       filledPrimary: false,

@@ -126,7 +126,7 @@ const List<GnbNavItemData> kGnbPrimaryItems = [
 const List<GnbNavItemData> kGnbSecondaryItems = [
   GnbNavItemData(label: '눈송이 상점', routePrefix: WebRoutes.snowballMarket),
   GnbNavItemData(label: '시즌어워즈', routePrefix: WebRoutes.phoenixAwards),
-  GnbNavItemData(label: '데이터랩', routePrefix: WebRoutes.seasonPass),
+  GnbNavItemData(label: '라이브로그', routePrefix: WebRoutes.seasonPass),
   GnbNavItemData(label: '친구', routePrefix: WebRoutes.friend),
   GnbNavItemData(
     label: '알림',

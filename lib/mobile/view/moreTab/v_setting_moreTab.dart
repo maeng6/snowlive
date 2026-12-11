@@ -70,7 +70,7 @@ class Setting_moreTabView extends StatelessWidget {
                       // 최신본을 본다. 해시 라우팅이라 '#/season-pass'.
                       onTap: openDataLabWeb,
                       title: Text(
-                        '데이터랩',
+                        '라이브로그',
                         style: SDSTextStyle.bold.copyWith(
                             fontSize: 15, color: SDSColor.gray900),
                       ),

@@ -104,7 +104,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
   );
 
   Widget _logoTitle() => Text(
-    '데이터랩',
+    '라이브로그',
     textAlign: TextAlign.center,
     style: SDSTextStyle.extraBold.copyWith(
       fontSize: 24,
@@ -310,7 +310,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   ),
                 )
               : Text(
-                  '${dataLabComma(_vm.price.value)}원 데이터랩 프로 멤버십 구매',
+                  '${dataLabComma(_vm.price.value)}원 라이브로그 프로 멤버십 구매',
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
                     height: 20 / 16,
