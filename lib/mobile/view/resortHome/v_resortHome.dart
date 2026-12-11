@@ -323,46 +323,58 @@ class _ResortHomeViewState extends State<ResortHomeView> with
     ),
   );
 
-  /// 서버 그림의 **폭 상한**. 높이만 잡아 두면 가로로 긴 그림이 제목을 덮는다.
-  /// 내장 에셋에는 안 건다 — 비율을 우리가 알고 골랐다.
+  /// 그림 왼쪽에 **비워 둬야 하는 폭**(카드 왼쪽 끝 기준).
   ///
-  /// 값은 **지금 배지(정사각)가 그려지는 폭**과 같다. 더 좁히면 같은 그림을
-  /// 서버로 바꿨을 뿐인데 작아져 버린다. 정사각 그림은 둘레 투명 여백 덕에
-  /// 이 폭에서도 제목과 안 겹친다 — 대신 **가로로 긴 그림은 덮으므로**
-  /// 어드민에는 정사각/세로형으로 올리도록 안내한다.
+  /// 제목은 글자라 화면이 좁아져도 폭이 안 줄어드는데, 그림을 고정 크기로
+  /// 두면 카드가 좁아진 만큼 그대로 제목 쪽으로 밀려들어 간다
+  /// (390: 카드 173 → 23 겹침, 360: 카드 158 → 38 겹침). 둘레 투명 여백이
+  /// 먹어 주는 한계를 넘으면 글자에 닿는다.
+  ///
+  /// 값은 **390에서 지금 배지(95)가 그대로 나오는 선**이다 — 넓은 화면에서는
+  /// 아무것도 안 바뀌고, 좁아질 때만 그림이 따라 줄어든다.
+  static const double _kEntryImageLeftReserve = 78;
+
+  /// 서버 그림이 밴드를 꽉 채웠을 때의 폭 상한(정사각 기준 = 배지와 동일).
+  /// 가로로 긴 그림이 들어와도 이 이상은 안 퍼진다.
   static const double _kEntryNetImageMaxW = _kEntryImageBandH * 0.88; // 95
 
   Widget _entryImage({
     required String asset,
     required String? url,
     required double scale,
-  }) {
-    // 내장 에셋 — 지금까지와 똑같이 높이만 맞춘다.
-    Widget fallback() => Image.asset(
-      asset,
-      height: _kEntryImageBandH * scale,
-      fit: BoxFit.contain,
-    );
-    if (url == null || url.isEmpty) return fallback();
+  }) => LayoutBuilder(
+    builder: (context, c) {
+      // c.maxWidth = 카드 폭 − 오른쪽 여백. 거기서 제목 자리를 뺀 만큼만 쓴다.
+      final maxW = (c.maxWidth - _kEntryImageLeftReserve).clamp(24.0, 1000.0);
 
-    // 서버 그림 — 밴드를 꽉 채우되 폭은 상한까지만.
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        maxHeight: _kEntryImageBandH,
-        maxWidth: _kEntryNetImageMaxW,
-      ),
-      child: ExtendedImage.network(
-        url,
-        cache: true,
-        fit: BoxFit.contain,
-        // 받는 동안·실패해도 비워 두지 않는다 — 다 받으면 조용히 교체된다.
-        loadStateChanged: (state) =>
-            state.extendedImageLoadState == LoadState.completed
-            ? null
-            : fallback(),
-      ),
-    );
-  }
+      Widget fit(Widget child, double maxH) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH, maxWidth: maxW),
+        child: child,
+      );
+
+      // 내장 에셋 — 넓은 화면에선 지금까지와 똑같이 높이만 맞는다.
+      Widget fallback() => fit(
+        Image.asset(asset, fit: BoxFit.contain),
+        _kEntryImageBandH * scale,
+      );
+      if (url == null || url.isEmpty) return fallback();
+
+      // 서버 그림 — 밴드를 꽉 채우되 폭 상한도 함께 본다.
+      return fit(
+        ExtendedImage.network(
+          url,
+          cache: true,
+          fit: BoxFit.contain,
+          // 받는 동안·실패해도 비워 두지 않는다 — 다 받으면 조용히 교체된다.
+          loadStateChanged: (state) =>
+              state.extendedImageLoadState == LoadState.completed
+              ? null
+              : fallback(),
+        ),
+        _kEntryImageBandH,
+      );
+    },
+  );
 
   /// 두 카드가 같이 쓰는 알약 버튼.
   /// [dark]면 어두운 카드 위 배색, [full]이면 카드 좌우 여백까지 꽉 채운다.
