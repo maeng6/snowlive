@@ -41,8 +41,6 @@ class _WebPageState extends State<WebPage> {
 
   @override
   Widget build(BuildContext context) {
-    final double _statusBarSize = MediaQuery.of(context).padding.top;
-
     // ✅ StatusBar 스타일 설정
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
@@ -53,33 +51,41 @@ class _WebPageState extends State<WebPage> {
         statusBarColor: Colors.white,
         statusBarIconBrightness: Brightness.dark,
         statusBarBrightness:
-        Platform.isAndroid ? Brightness.light : Brightness.dark,
+            Platform.isAndroid ? Brightness.light : Brightness.dark,
       ),
     );
 
+    final double statusBarH = MediaQuery.of(context).padding.top;
+
+    // AppBar(+PreferredSize)+SafeArea 조합이 안드로이드에서 뒤로가기 바 아래
+    // 흰 띠(세이프영역 같은 여백)를 만들어, 이를 걷어내고 직접 쌓는다.
+    //   상태바 스페이서(흰색) → 뒤로가기 바(44, 흰색) → 웹뷰(남은 전부)
+    // 웹뷰가 바 바로 아래부터 화면 끝까지 틈 없이 채운다.
     return Scaffold(
       backgroundColor: Colors.white,
-      extendBodyBehindAppBar: true,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(44),
-        child: AppBar(
-          leading: Padding(
-          padding: EdgeInsets.only(left: 8),
-          child: IconButton(
-            onPressed: () => Navigator.pop(context),
-            icon: SvgPicture.asset('assets/imgs/icons/icon_snowLive_back.svg', width: 26, height: 26),
-            highlightColor: Colors.transparent,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(height: statusBarH, color: Colors.white),
+          Container(
+            height: 44,
+            color: Colors.white,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.only(left: 8),
+            child: IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: SvgPicture.asset(
+                'assets/imgs/icons/icon_snowLive_back.svg',
+                width: 26,
+                height: 26,
+              ),
+              highlightColor: Colors.transparent,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+            ),
           ),
-        ),
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0.0,
-          centerTitle: false,
-          titleSpacing: 0,
-        ),
-      ),
-      body: SafeArea(
-        child: WebViewWidget(controller: _controller), // ✅ 핵심 변경!
+          Expanded(child: WebViewWidget(controller: _controller)),
+        ],
       ),
     );
   }

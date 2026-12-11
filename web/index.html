@@ -845,6 +845,45 @@
     // 자기 것(viewport-fit 없음)으로 교체해버려 standalone PWA의 safe-area 인셋이
     // 0으로 꺼진다. 메타가 바뀔 때마다 viewport-fit=cover를 다시 넣어 인셋을 유지한다.
     (function () {
+      // 앱 인앱 웹뷰(URL ?inapp=1)로 열린 경우엔 viewport-fit=cover를 넣지 않고 '제거'한다.
+      // 인앱 웹뷰는 이미 네이티브 SafeArea 안이라 cover를 쓰면 안드로이드에서 상단 인셋이
+      // env(safe-area-inset-top)로 이중 계산돼 헤더가 넓어지고 레이아웃이 밀린다.
+      var INAPP = (location.search.indexOf('inapp=1') !== -1) ||
+                  (location.hash.indexOf('inapp=1') !== -1);
+      if (INAPP) {
+        function strip(m) {
+          if (!m) return;
+          var c = m.getAttribute('content') || '';
+          if (c.indexOf('viewport-fit') !== -1) {
+            m.setAttribute('content', c.replace(/\s*,?\s*viewport-fit\s*=\s*cover/, ''));
+          }
+        }
+        function stripAll() {
+          var list = document.querySelectorAll('meta[name="viewport"]');
+          for (var i = 0; i < list.length; i++) strip(list[i]);
+        }
+        stripAll();
+        try {
+          var moStrip = new MutationObserver(stripAll);
+          moStrip.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+        } catch (e) {}
+        // 안드로이드 WebView는 viewport-fit을 떼도 env(safe-area-inset-top)을
+        // 상태바 높이로 보고한다. #safe-probe를 읽는 Flutter의 MediaQuery.padding.top이
+        // 그만큼 0이 아니게 돼 콘텐츠가 밀리고, 그 자리에 body 흰 배경(#FFFFFF)이
+        // '흰 띠'로 드러난다(iOS WKWebView는 인셋 0이라 안 생김). 인앱 웹뷰는 네이티브가
+        // 이미 SafeArea 안에 띄우므로 → probe 인셋을 0으로 눌러 밀림을 없애고,
+        // 혹시 남는 틈도 흰색이 아니라 데이터랩 바탕색(#111)이 보이게 한다.
+        var killInsets = function () {
+          var p = document.getElementById('safe-probe');
+          if (p) p.setAttribute('style',
+            'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:0');
+          document.documentElement.style.background = '#111111';
+          if (document.body) document.body.style.background = '#111111';
+        };
+        if (document.readyState !== 'loading') killInsets();
+        document.addEventListener('DOMContentLoaded', killInsets);
+        return;
+      }
       function ensureCover(m) {
         if (!m) return;
         var c = m.getAttribute('content') || '';

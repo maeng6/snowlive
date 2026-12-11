@@ -32,6 +32,20 @@ final ValueNotifier<EdgeInsets> _safeInsets = ValueNotifier<EdgeInsets>(EdgeInse
 /// /login으로 잡아 로그인 화면이 떠서 토큰을 소비하게 한다(기본 /home이면 안 뜬다).
 bool _socialRedirectPending = false;
 
+/// 앱 인앱 웹뷰(URL ?inapp=1)로 열렸는지 — 해시 라우팅이라 쿼리가 fragment에
+/// 실릴 수 있어 양쪽 모두 확인한다. 인앱 웹뷰는 네이티브가 이미 SafeArea 안에
+/// 띄우므로 웹에서 safe-area 인셋(상/하)을 또 주면 안 된다(안드로이드 WebView는
+/// env(safe-area-inset-top)을 상태바 높이로 보고해 상단에 흰 띠가 생긴다).
+bool _isInAppWeb() {
+  try {
+    final s = html.window.location.search ?? '';
+    final h = html.window.location.hash ?? '';
+    return s.contains('inapp=1') || h.contains('inapp=1');
+  } catch (_) {
+    return false;
+  }
+}
+
 EdgeInsets _readSafeInsets() {
   try {
     final el = html.document.getElementById('safe-probe');
@@ -229,11 +243,14 @@ class SnowliveWebApp extends StatelessWidget {
               // 엔진이 주는 padding(지원 시)과 probe 인셋을 max로 합친다 — 어느 쪽도
               // 0으로 덮지 않아, 엔진이 이미 safe-area를 주면 그대로 살리고 아니면 probe가 보충.
               final base = MediaQuery.of(context);
+              // 인앱 웹뷰는 네이티브가 이미 SafeArea 안에 띄우므로 상/하 인셋을 0으로
+              // 눌러 뒤로가기 바 아래 흰 띠(안드로이드 WebView의 env 상단 인셋)를 없앤다.
+              final inApp = _isInAppWeb();
               final merged = EdgeInsets.fromLTRB(
                 math.max(base.padding.left, insets.left),
-                math.max(base.padding.top, insets.top),
+                inApp ? 0 : math.max(base.padding.top, insets.top),
                 math.max(base.padding.right, insets.right),
-                math.max(base.padding.bottom, insets.bottom),
+                inApp ? 0 : math.max(base.padding.bottom, insets.bottom),
               );
               return MediaQuery(
                 data: base.copyWith(textScaler: TextScaler.linear(1.0), padding: merged),

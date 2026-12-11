@@ -742,14 +742,22 @@ void _paintThinBars(
   required List<Color> gradient,
 }) {
   final maxV = values.fold<double>(0, (p, v) => v > p ? v : p);
+  // 막대 두께: 목업 절대값([_kBarW])을 상한으로 두되, 칸(slot)보다 두꺼우면
+  // 서로 붙어버린다 → 칸 폭의 60%까지로 줄여 항상 사이 간격이 남게 한다.
+  // 요일별(7칸)은 칸이 넓어 그대로 _kBarW, 시간대별(24칸)처럼 좁으면 얇아진다.
+  final barW = math.min(_kBarW, slot * 0.6);
   for (var i = 0; i < values.length; i++) {
     final v = values[i];
     // 값이 0인 칸(그 요일·시간대에 안 탐)은 비워 둔다 —
     // 점을 찍으면 조금이라도 탄 것처럼 보인다.
     if (v <= 0 || maxV <= 0) continue;
-    final bh = (v / maxV * chartH).clamp(_kDotSize, chartH);
+    // ⚠️ clamp는 lowerLimit > upperLimit면 ArgumentError(lowerLimit)를 던진다.
+    // 좁은 폭(≤385px)에서 카드 제목이 2줄로 줄바꿈되며 chartH가 _kDotSize(8)보다
+    // 작아지면 clamp(8, <8)가 "Invalid argument: 8"로 터져 차트 paint가 실패하고
+    // 그 여파로 대시보드 전체 레이아웃이 깨졌다 → 하한을 chartH로 눌러 역전 방지.
+    final bh = (v / maxV * chartH).clamp(math.min(_kDotSize, chartH), chartH).toDouble();
     final cx = slot * i + slot / 2;
-    final rect = Rect.fromLTWH(cx - _kBarW / 2, baseY - bh, _kBarW, bh);
+    final rect = Rect.fromLTWH(cx - barW / 2, baseY - bh, barW, bh);
     canvas.drawRRect(
       // 위만 둥글게 — 바닥은 축에 맞물려야 해서 각지게 둔다.
       RRect.fromRectAndCorners(
@@ -780,7 +788,7 @@ class _HourBarsPainter extends CustomPainter {
     const labelH = _kAxisLabelGap + _kAxisLabelH; // 바닥 시각 라벨 영역.
     const topPad = 4.0;
     final baseY = size.height - labelH;
-    final chartH = (baseY - topPad).clamp(1.0, size.height);
+    final chartH = (baseY - topPad).clamp(1.0, math.max(1.0, size.height)).toDouble();
     final slot = size.width / 24; // 한 시간 한 칸.
 
     _paintThinBars(
@@ -858,7 +866,7 @@ class _CategoryBarsPainter extends CustomPainter {
     const labelH = _kAxisLabelGap + _kAxisLabelH; // 시간대 막대와 동일.
     const topPad = 4.0;
     final baseY = size.height - labelH;
-    final chartH = (baseY - topPad).clamp(1.0, size.height);
+    final chartH = (baseY - topPad).clamp(1.0, math.max(1.0, size.height)).toDouble();
     final slot = size.width / n;
 
     _paintThinBars(

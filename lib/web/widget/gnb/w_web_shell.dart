@@ -180,6 +180,22 @@ class _WebAppShellState extends State<WebAppShell>
     return Obx(() => _buildShell(context));
   }
 
+  /// 앱 인앱 웹뷰 여부 — 앱이 URL에 붙인 inapp=1로 판정.
+  /// 해시 라우팅이라 쿼리가 fragment에 실릴 수 있어 양쪽 모두 확인한다.
+  bool get _isInApp {
+    try {
+      final b = Uri.base;
+      if (b.queryParameters['inapp'] == '1') return true;
+      final frag = b.fragment;
+      final qi = frag.indexOf('?');
+      if (qi >= 0 &&
+          Uri.splitQueryString(frag.substring(qi + 1))['inapp'] == '1') {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Widget _buildShell(BuildContext context) {
     final screenType = context.screenType;
 
@@ -187,6 +203,14 @@ class _WebAppShellState extends State<WebAppShell>
     // 콘텐츠만 풀블리드로 띄운다.
     if (currentRouteWeb.value == '/phoenix-banner' ||
         currentRouteWeb.value == '/phoenix-strip') {
+      return Scaffold(body: widget.child);
+    }
+
+    // 앱 인앱 웹뷰(URL ?inapp=1)로 열린 경우(데이터랩 등)엔 웹 자체 상단바
+    // (로고·라이브온중인 친구·메뉴버튼)·사이드바·오픈챗을 모두 숨기고 콘텐츠만
+    // 풀블리드로 띄운다. 앱이 네이티브 뒤로가기 바를 이미 제공하므로 웹 크롬은
+    // 중복이고, 상단바가 상/하단에 '세이프영역 같은' 여백을 만든다.
+    if (_isInApp) {
       return Scaffold(body: widget.child);
     }
 
