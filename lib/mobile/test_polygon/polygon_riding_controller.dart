@@ -212,8 +212,8 @@ class PolygonRidingController {
       deviceId = null;
     }
     // 1) 즉시 전송 — 네트워크 일시장애(산 위 음영/와이파이 전환)엔 몇 번 백오프 재시도.
-    final sent = await _sendSessions([session], deviceId, ev: ev);
-    if (sent != null) {
+    final (outcome, sent) = await _sendSessions([session], deviceId, ev: ev);
+    if (outcome == _CommitOutcome.ok && sent != null) {
       try {
         RideLogRecorder.instance.log(
             '[Session] commit OK slope=${ev.slopeId} inserted=${sent['inserted_count'] ?? 0}');
@@ -225,8 +225,19 @@ class PolygonRidingController {
       unawaited(drainQueue(deviceId: deviceId));
       return;
     }
-    // 2) 끝내 실패 → 영구 큐에 적재(앱 재시작·다음 라이딩/재진입 때 재전송).
-    //    서버 commit-ride에 재전송 중복가드가 있어 중복 적재돼도 안전하다.
+    // 2-a) 서버가 '영구 거부'(4xx) = 재전송해도 결과 동일 → 큐에 넣지 않고 폐기한다.
+    //       (잘못된 user 등 기록 불가 세션. 보관하면 매 커밋·라이브온마다 재전송돼 유령 노이즈)
+    if (outcome == _CommitOutcome.rejected) {
+      try {
+        RideLogRecorder.instance.log(
+            '[Session] commit REJECTED(영구거부·폐기) slope=${ev.slopeId} dist=${ev.distanceM.toStringAsFixed(0)}m');
+      } catch (_) {}
+      onLog?.call('commit-ride 서버 거부 → 폐기(재전송 안 함)');
+      onCommitted?.call(ev, null); // UI 흐름 유지
+      return;
+    }
+    // 2-b) 일시장애(네트워크 끊김/서버 5xx) → 영구 큐에 적재(앱 재시작·다음 라이딩/재진입 때 재전송).
+    //       유실 방지. 서버 commit-ride에 재전송 중복가드가 있어 중복 적재돼도 안전하다.
     await _enqueue(session);
     try {
       RideLogRecorder.instance.log(
@@ -238,8 +249,12 @@ class PolygonRidingController {
     onCommitted?.call(ev, null); // UI 흐름 유지(집계는 다음 fetch에 반영)
   }
 
-  /// 세션들을 commit-ride로 전송(백오프 재시도). 성공 시 응답 data, 실패 시 null.
-  Future<Map<String, dynamic>?> _sendSessions(
+  /// 세션들을 commit-ride로 전송(백오프 재시도).
+  /// 반환: (결과, 성공 시 응답 data). 결과는
+  ///  · ok        : 200 성공(data 동봉)
+  ///  · rejected  : 4xx 영구 거부(재전송·보관 무의미 → 호출측이 폐기)
+  ///  · transient : 네트워크 끊김/서버 5xx(일시 오류 → 호출측이 큐 보존 후 재전송)
+  Future<(_CommitOutcome, Map<String, dynamic>?)> _sendSessions(
       List<Map<String, dynamic>> sessions, String? deviceId,
       {CommitEvent? ev}) async {
     const delays = [Duration.zero, Duration(seconds: 2), Duration(seconds: 5)];
@@ -252,29 +267,47 @@ class PolygonRidingController {
           'sessions': sessions,
         });
         if (res.success) {
-          return (res.data as Map<String, dynamic>?) ?? const <String, dynamic>{};
+          return (_CommitOutcome.ok,
+              (res.data as Map<String, dynamic>?) ?? const <String, dynamic>{});
         }
-        // 서버가 명시적으로 거부(4xx 등) = 재시도해도 동일 → 즉시 포기.
-        onError?.call('poly_commit_failed',
-            'commit-ride failed (status, try ${i + 1})');
-        return null;
+        final sc = res.statusCode ?? 0;
+        if (sc >= 400 && sc < 500) {
+          // 서버가 명시적으로 '기록 불가'라고 거부 = 재시도해도 동일 → 영구 거부.
+          onError?.call('poly_commit_failed',
+              'commit-ride rejected (permanent, status=$sc, try ${i + 1})');
+          return (_CommitOutcome.rejected, null);
+        }
+        // 5xx(또는 상태불명) = 서버 일시 오류 → 남은 백오프로 더 재시도.
+        onLog?.call('commit-ride 서버오류(status=$sc) 재시도 ${i + 1}/${delays.length}');
+        continue;
       } catch (e) {
         // 네트워크 예외만 재시도(ClientException/SocketException: timeout·주소할당 실패 등).
         onLog?.call('commit-ride 재시도 ${i + 1}/${delays.length} 예외: $e');
       }
     }
-    return null;
+    // 재시도 소진 = 아직 일시장애(네트워크/5xx) → 보존 대상.
+    return (_CommitOutcome.transient, null);
   }
 
   static const String _qKeyPrefix = 'poly_commit_queue_';
   static const int _qMax = 50; // 과도 적재 방지
+  // 🛡️ 유령 방지 안전상한 — 일시오류(5xx)가 '영구히' 반복되는 병적 세션도 결국 큐에서 비운다.
+  //   네트워크/서버 복구 전에는 유실 없이 재전송하되, 아래 상한을 넘으면 폐기한다.
+  static const int _qMaxAttempts = 240; // 재전송 240회 초과(라이브온·커밋마다 1회면 수십 일분)
+  static const int _qMaxAgeMs = 14 * 24 * 60 * 60 * 1000; // 적재 후 14일 초과
   String get _qKey => '$_qKeyPrefix$userId';
 
+  // 큐 항목은 {'s': 세션, 'a': 재시도횟수, 'ts': 최초적재 epoch ms}로 저장한다.
+  // (구버전은 세션 Map 자체를 저장 — drainQueue가 레거시도 함께 수용)
   Future<void> _enqueue(Map<String, dynamic> session) async {
     try {
       final sp = await SharedPreferences.getInstance();
       final list = sp.getStringList(_qKey) ?? <String>[];
-      list.add(jsonEncode(session));
+      list.add(jsonEncode({
+        's': session,
+        'a': 0,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+      }));
       // 상한 초과 시 오래된 것부터 버린다(가장 최근 세션 우선 보존).
       while (list.length > _qMax) {
         list.removeAt(0);
@@ -285,7 +318,11 @@ class PolygonRidingController {
     }
   }
 
-  /// 영구 큐에 쌓인 실패 세션을 재전송한다(성공분만 큐에서 제거).
+  /// 영구 큐에 쌓인 실패 세션을 재전송한다.
+  ///  · 200 성공            → 큐에서 제거
+  ///  · 4xx 영구 거부       → 폐기(무한 재전송·유령 방지)
+  ///  · 일시오류(네트워크/5xx) → 재시도횟수 올려 보존(유실 방지)
+  ///  · 안전상한(횟수/나이) 초과 → 폐기
   Future<void> drainQueue({String? deviceId}) async {
     try {
       final sp = await SharedPreferences.getInstance();
@@ -299,25 +336,59 @@ class PolygonRidingController {
           dev = null;
         }
       }
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       final remaining = <String>[];
+      int okCount = 0, dropCount = 0;
       for (final raw in list) {
-        Map<String, dynamic>? session;
+        Map<String, dynamic> entry;
         try {
-          session = jsonDecode(raw) as Map<String, dynamic>;
+          entry = jsonDecode(raw) as Map<String, dynamic>;
         } catch (_) {
           continue; // 깨진 항목은 버림
         }
-        final ok = await _sendSessions([session], dev);
-        if (ok == null) {
-          remaining.add(raw); // 아직 실패 → 유지
+        // 신규 래퍼{s,a,ts} / 레거시 bare 세션 모두 수용.
+        Map<String, dynamic> session;
+        int attempts;
+        int ts;
+        if (entry['s'] is Map) {
+          session = (entry['s'] as Map).cast<String, dynamic>();
+          attempts = (entry['a'] is int) ? entry['a'] as int : 0;
+          ts = (entry['ts'] is int) ? entry['ts'] as int : nowMs;
+        } else {
+          session = entry; // 레거시(세션 Map 자체)
+          attempts = 0;
+          ts = nowMs;
         }
+        // 안전상한: 너무 많이 시도했거나 너무 오래된 항목은 폐기(유령 방지).
+        if (attempts >= _qMaxAttempts || (nowMs - ts) >= _qMaxAgeMs) {
+          dropCount++;
+          onError?.call('poly_commit_failed',
+              'commit 큐 항목 폐기(상한초과 attempts=$attempts '
+              'age=${((nowMs - ts) / 86400000).toStringAsFixed(1)}d)');
+          continue;
+        }
+        final (outcome, _) = await _sendSessions([session], dev);
+        if (outcome == _CommitOutcome.ok) {
+          okCount++;
+          continue; // 성공 → 큐에서 제거
+        }
+        if (outcome == _CommitOutcome.rejected) {
+          dropCount++; // 4xx 영구 거부 → 폐기
+          continue;
+        }
+        // transient → 재시도횟수 +1 하여 보존(유실 방지).
+        remaining.add(jsonEncode({'s': session, 'a': attempts + 1, 'ts': ts}));
       }
       await sp.setStringList(_qKey, remaining);
-      if (remaining.length != list.length) {
-        onLog?.call('commit 큐 재전송: ${list.length - remaining.length}건 성공, ${remaining.length}건 대기');
+      if (okCount > 0 || dropCount > 0) {
+        onLog?.call('commit 큐 재전송: $okCount건 성공, $dropCount건 폐기, '
+            '${remaining.length}건 대기');
       }
     } catch (e) {
       onLog?.call('commit 큐 비우기 실패: $e');
     }
   }
 }
+
+/// commit-ride 전송 결과 — 큐가 유실(일시오류 폐기)·유령(영구거부 보관)을 만들지 않도록 구분.
+enum _CommitOutcome { ok, rejected, transient }

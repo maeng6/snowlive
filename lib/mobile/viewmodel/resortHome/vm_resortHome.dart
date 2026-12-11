@@ -183,12 +183,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _bannerSub_ranking;
 
   StreamSubscription<Position>? _positionStreamSubscription;
-  // 🟦 눈송이 수집: 한 세션 안에서 '같은 좌표(snowball_id)' 1회만. 세트 순환으로 새 좌표(다른 id)가
-  // 활성화되면 그건 또 수집 가능. 같은 좌표 왕복은 1개.
-  final Set<int> _collectedSnowballIds = <int>{};
-  // 황금 눈송이(set_num>=91) 전용 집합 — 라이브액티비티 하얀/황금 2단 표시용.
-  final Set<int> _collectedGoldSnowballIds = <int>{};
-  String? _snowballSessionKey;   // = liveOn 시작시각 ms (세션 식별, 서버 dedup 키)
+  // 🟦 눈송이 수집(2026-12 개편): '같은 좌표(snowball_id)' 쿨다운제.
+  //   · 하얀 눈송이: id당 5분에 1개   · 황금 눈송이: id당 하루 1개
+  //   라이브온 세션 1회 제한은 폐지 — 내려올 때마다 쿨다운만 지나면 재획득. 서버가 최종 판정.
+  //   클라는 이 맵(id→다시 수집 가능 시각)으로 쿨다운 중 중복 전송만 막는다.
+  final Map<int, DateTime> _snowballCooldownUntil = <int, DateTime>{};
+  // 이번 라이브(세션) 동안 획득한 눈송이 수(라이브액티비티 표시용). 반복 획득 시 계속 증가.
+  int _snowballEarnedCount = 0;      // 전체(하얀+황금)
+  int _goldSnowballEarnedCount = 0;  // 황금만
+  String? _snowballSessionKey;   // = liveOn 시작시각 ms (세션 식별, 서버 기록 메타)
   String? _deviceId;             // 현재 로그인 기기 식별(눈송이 교차기기 중복수집 방지)
 
   // 로그 버퍼링 관련 변수
@@ -965,7 +968,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   int _snowballCountForLA() {
     final isSnowballResort = _resort_info.value['snowball'] == true;
     if (!isSnowballResort || !_snowballVisibleToMe()) return -1;
-    return _collectedSnowballIds.length;
+    return _snowballEarnedCount;
   }
 
   /// 라이브액티비티용 황금 눈송이 수(set_num>=91). 눈송이 리조트가 아니거나 공개대상이 아니면 -1.
@@ -973,7 +976,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   int _goldSnowballCountForLA() {
     final isSnowballResort = _resort_info.value['snowball'] == true;
     if (!isSnowballResort || !_snowballVisibleToMe()) return -1;
-    return _collectedGoldSnowballIds.length;
+    return _goldSnowballEarnedCount;
+  }
+
+  /// 눈송이 수집 쿨다운 만료시각: 하얀=5분 뒤, 황금=다음날 자정(그날 1회).
+  DateTime _snowballCooldownEnd(DateTime now, bool isGold) {
+    if (isGold) return DateTime(now.year, now.month, now.day).add(const Duration(days: 1));
+    return now.add(const Duration(minutes: 5));
   }
 
   Future<void> _endLiveActivity(String reason) async {
@@ -1388,10 +1397,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                       final int? snowballId = passPointInfo['id'] is int
                           ? passPointInfo['id'] as int
                           : int.tryParse('${passPointInfo['id']}');
-                      // 세션 내 같은 좌표(snowball_id) 1회만. (세트 순환으로 다른 좌표가 뜨면 그건 또 가능)
-                      if (snowballId != null && !_collectedSnowballIds.contains(snowballId)) {
-                        _collectedSnowballIds.add(snowballId); // 중복 호출 방지(먼저 선점)
-                        if (isGoldenSnowball) _collectedGoldSnowballIds.add(snowballId);
+                      // 같은 좌표(snowball_id) 쿨다운: 하얀 5분/황금 당일. 쿨다운 중이면 전송 스킵.
+                      final DateTime _now = DateTime.now();
+                      final DateTime? _cdUntil = _snowballCooldownUntil[snowballId];
+                      if (snowballId != null && (_cdUntil == null || _now.isAfter(_cdUntil))) {
+                        // 먼저 선점(쿨다운 설정)해 같은 틱/중복 호출 방지. 서버가 최종 판정.
+                        _snowballCooldownUntil[snowballId] = _snowballCooldownEnd(_now, isGoldenSnowball);
                         futures.add(() async {
                           try {
                             final response = await SnowballAPI().createSnowballRecord({
@@ -1403,15 +1414,20 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                               if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                             });
                             if (response.success) {
+                              _snowballEarnedCount++;
+                              if (isGoldenSnowball) _goldSnowballEarnedCount++;
                               _dlog('포그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
                               _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                             } else {
+                              // 서버 거절(쿨다운/당일제한 등)이면 쿨다운 유지해 재전송 안 함.
+                              // 일시 오류 대비 20초 뒤 재시도 허용으로만 완화.
                               _dlog('포그라운드 눈송이 기록 실패: ${response.error}');
-                              _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId); // 실패 시 재시도 허용
+                              _snowballCooldownUntil[snowballId] =
+                                  DateTime.now().add(const Duration(seconds: 20));
                             }
                           } catch (e) {
                             _dlog('포그라운드 눈송이 오류: $e');
-                            _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
+                            _snowballCooldownUntil.remove(snowballId); // 네트워크 예외 → 다음 틱 재시도
                           }
                         }());
                       }
@@ -1781,10 +1797,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 final int? snowballId = passPointInfo['id'] is int
                     ? passPointInfo['id'] as int
                     : int.tryParse('${passPointInfo['id']}');
-                // 세션 내 같은 좌표(snowball_id) 1회만.
-                if (snowballId != null && !_collectedSnowballIds.contains(snowballId)) {
-                  _collectedSnowballIds.add(snowballId);
-                  if (isGoldenSnowball) _collectedGoldSnowballIds.add(snowballId);
+                // 같은 좌표(snowball_id) 쿨다운: 하얀 5분/황금 당일.
+                final DateTime _now = DateTime.now();
+                final DateTime? _cdUntil = _snowballCooldownUntil[snowballId];
+                if (snowballId != null && (_cdUntil == null || _now.isAfter(_cdUntil))) {
+                  _snowballCooldownUntil[snowballId] = _snowballCooldownEnd(_now, isGoldenSnowball);
                   futures.add(() async {
                     try {
                       final response = await SnowballAPI().createSnowballRecord({
@@ -1796,15 +1813,18 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                         if (_deviceId != null && _deviceId!.isNotEmpty) "device_id": _deviceId,
                       });
                       if (response.success) {
+                        _snowballEarnedCount++;
+                        if (isGoldenSnowball) _goldSnowballEarnedCount++;
                         _dlog('백그라운드 ${isGoldenSnowball ? "황금" : "하얀"}눈송이 수집 성공(set $setNum)');
                         _updateLiveActivity();  // 라이브액티비티 눈송이 수 갱신
                       } else {
                         _dlog('백그라운드 눈송이 기록 실패: ${response.error}');
-                        _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
+                        _snowballCooldownUntil[snowballId] =
+                            DateTime.now().add(const Duration(seconds: 20));
                       }
                     } catch (e) {
                       _dlog('백그라운드 눈송이 오류: $e');
-                      _collectedSnowballIds.remove(snowballId); _collectedGoldSnowballIds.remove(snowballId);
+                      _snowballCooldownUntil.remove(snowballId);
                     }
                   }());
                 }
@@ -2358,7 +2378,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _sessionRideCount = 0;
         _lastSlopeName = '';
         _lastRideAt = null;
-        _collectedSnowballIds.clear(); _collectedGoldSnowballIds.clear();
+        _snowballCooldownUntil.clear(); _snowballEarnedCount = 0; _goldSnowballEarnedCount = 0;
         _snowballSessionKey = null;
         _previousValidPosition = null;
         _outOfBoundaryCount = 0;
@@ -2491,18 +2511,23 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _lastSlopeName = '';
         _lastRideAt = null;
         _previousValidPosition = null; // GPS 보간용 이전 위치 초기화
-        // 🟦 눈송이 세션키/수집집합 초기화 — 이 세션 동안 좌표별 1회 수집.
+        // 🟦 눈송이 세션키/쿨다운·카운트 초기화 — 세션 1회제 폐지, id별 쿨다운(하얀5분/황금당일).
         _snowballSessionKey = _liveOnStartedAt!.millisecondsSinceEpoch.toString();
-        _collectedSnowballIds.clear(); _collectedGoldSnowballIds.clear();
+        _snowballCooldownUntil.clear(); _snowballEarnedCount = 0; _goldSnowballEarnedCount = 0;
         // 🟦 백그라운드(자동 라이브온) 눈송이 수집 컨텍스트 미러링 — bg는 GetX/Firebase 접근불가.
         await AutoRideOwnership.mirrorSnowballContext(
             eventDate: _snowballShopViewModel.eventDate.value, deviceId: _deviceId);
-        // 🟦 bg가 백그라운드에서 이미 모은 눈송이가 있으면(자동라이브온→앱 복귀 인계) 이어받아 카운트 연속.
+        // 🟦 bg가 백그라운드에서 이미 모은 눈송이가 있으면(자동라이브온→앱 복귀 인계) 카운트 이어받기.
         try {
           final bgSb = await AutoRideOwnership.takeBgCollectedSnowballs();
           if (bgSb.$1.isNotEmpty) {
-            _collectedSnowballIds.addAll(bgSb.$1);
-            _collectedGoldSnowballIds.addAll(bgSb.$2);
+            _snowballEarnedCount += bgSb.$1.length;
+            _goldSnowballEarnedCount += bgSb.$2.length;
+            // 방금 bg가 먹은 id는 쿨다운 걸어 복귀 직후 중복 전송 방지(하얀5분/황금당일 근사).
+            final DateTime _bgnow = DateTime.now();
+            for (final id in bgSb.$1) {
+              _snowballCooldownUntil[id] = _snowballCooldownEnd(_bgnow, bgSb.$2.contains(id));
+            }
             _dlog('🟦 [liveOn] bg 수집 눈송이 인계: ${bgSb.$1.length}개(황금 ${bgSb.$2.length})');
           }
         } catch (_) {}

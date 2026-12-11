@@ -111,10 +111,17 @@ class RankingAPI {
     );
     if (response.statusCode == 200) {
       final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.success(data);
+      return ApiResponse.success(data, statusCode: response.statusCode);
     } else {
-      final data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
-      return ApiResponse.error(data);
+      // statusCode를 실어 보낸다 — 호출측(폴리곤 커밋 큐)이 4xx(영구거부·폐기)와
+      // 5xx(일시오류·보존 후 재전송)를 구분해 유실/유령을 막는다.
+      Map<String, dynamic> data;
+      try {
+        data = json.decode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      } catch (_) {
+        data = <String, dynamic>{};
+      }
+      return ApiResponse.error(data, statusCode: response.statusCode);
     }
   }
 
