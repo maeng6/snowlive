@@ -232,11 +232,11 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         title: '라이딩 경로',
         onBack: _back,
         actions: [
-          if (_slopeName.isNotEmpty)
+          if (_slopeFullName.isNotEmpty)
             Text(
-              _slopeName,
+              _slopeFullName,
               style: SDSTextStyle.bold.copyWith(
-                fontSize: 14,
+                fontSize: 15,
                 color: SDSColor.gray900,
               ),
             ),
@@ -244,6 +244,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       ),
     ),
   );
+
+  /// 주소로 넘어온 이름은 표의 줄임말(nickname)이다 — 상세는 자리가
+  /// 넉넉하므로 서버가 준 풀네임을 쓴다(없으면 넘어온 이름).
+  String get _slopeFullName {
+    final full = _detail?.slope?.fullname?.trim() ?? '';
+    return full.isNotEmpty ? full : _slopeName;
+  }
 
   Widget _canvasArea() {
     if (_loading) {
@@ -289,22 +296,19 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             chartPadding: const EdgeInsets.fromLTRB(20, 60, 20, 72),
           ),
         ),
-        // 지표 칩 — 알약 줄 아래 우측.
+        // 지표 값은 **좌상단**, 버튼 알약은 **우상단**으로 나눠 둔다
+        // (한쪽에 몰면 알약 줄이 길어져 값 칩을 덮는다).
         if (_metrics.isNotEmpty)
           Positioned(
-            top: _kPillTop + _kPillH + 10,
-            right: 12,
+            left: 12,
+            top: _kPillTop,
             child: DataLabMetricOverlay(
               record: _detail!.record,
               metrics: _metrics,
+              alignEnd: false,
             ),
           ),
-        // 알약은 **좌상단 세로 배치**(사용자 확정): 지표·턴·반경·배경 …
-        Positioned(
-          left: 12,
-          top: _kPillTop,
-          child: _pillColumn(),
-        ),
+        Positioned(right: 12, top: _kPillTop, child: _pillColumn()),
         Positioned(
           left: _kBarSide,
           right: _kBarSide,
@@ -326,8 +330,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         if (_speedMenuOpen)
           Positioned(
             // '배속' 알약의 세로 위치 바로 아래로 연다(탭마다 열 구성이 달라 동적 계산).
-            left: 12,
-            top: _kPillTop +
+            right: 12,
+            top:
+                _kPillTop +
                 _speedPillIndex * (_kPillH + _kPillGap) +
                 _kPillH +
                 8,
@@ -343,7 +348,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           ),
         if (_metricMenuOpen)
           Positioned(
-            left: 12,
+            right: 12,
             top: _kPillTop + _kPillH + 8,
             child: DataLabMetricMenu(
               selected: _metrics,
@@ -370,8 +375,11 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     final showSave =
         _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
     final items = <Widget>[
-      _togglePill('지표', _metrics.isNotEmpty,
-          () => setState(() => _metricMenuOpen = !_metricMenuOpen)),
+      _togglePill(
+        '지표',
+        _metrics.isNotEmpty,
+        () => setState(() => _metricMenuOpen = !_metricMenuOpen),
+      ),
       if (_turnToggleVisible) ...[
         _togglePill('턴', _showTurns, () {
           setState(() => _showTurns = !_showTurns);
@@ -382,11 +390,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
         }),
       ],
-      // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정).
-      // 흰 음영 조절 '배경' 버튼은 맵 스타일 탭에서 지도 위 JS 오버레이로 뜬다 —
-      // 반경 바로 밑(index 3)에 떠서, 여기 같은 자리에 빈칸을 둬 아래 알약(저장·배속)이
-      // 한 칸 밀리게 한다. 안 그러면 저장 알약이 '배경' 버튼을 덮어 가려진다.
-      if (_tab == DataLabRouteTab.map) const SizedBox(height: _kPillH),
+      // 흰 음영 조절 '배경' 버튼(맵 스타일 탭, 지도 위 JS 오버레이)은
+      // 왼쪽에 뜬다 — 알약 줄이 오른쪽으로 옮겨져 더는 겹치지 않는다.
       if (showSave)
         _pill(
           _saving ? '저장 중…' : (_videoMode ? '영상 저장' : '이미지 저장'),
@@ -399,7 +404,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         for (var i = 0; i < items.length; i++) ...[
           if (i > 0) const SizedBox(height: _kPillGap),
@@ -411,26 +416,26 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
 
   /// 켜짐이 또렷한 토글 알약(턴·반경·지표). 켜지면 검정 채움 + 흰 글자.
   Widget _togglePill(String label, bool on, VoidCallback onTap) => Material(
-        color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
-        borderRadius: BorderRadius.circular(_kPillH / 2),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(_kPillH / 2),
-          child: Container(
-            height: _kPillH,
-            padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: _kPillFont,
-                height: _kPillLineH / _kPillFont,
-                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-              ),
-            ),
+    color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+    borderRadius: BorderRadius.circular(_kPillH / 2),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(_kPillH / 2),
+      child: Container(
+        height: _kPillH,
+        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: _kPillFont,
+            height: _kPillLineH / _kPillFont,
+            color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// [leading]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
   Widget _pill(String label, VoidCallback onTap, {Widget? leading}) => Material(
@@ -452,7 +457,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             ],
             Text(
               label,
-              style: SDSTextStyle.regular.copyWith(
+              // 지표·턴·반경 토글과 같은 bold.
+              style: SDSTextStyle.bold.copyWith(
                 fontSize: _kPillFont,
                 height: _kPillLineH / _kPillFont,
                 color: SDSColor.gray900,
@@ -621,22 +627,31 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             try {
               bytes = await captureRouteMapGif();
             } catch (_) {
-              bytes = await captureSingleRouteGif(d,
-                  showTurns: _showTurns, showRadius: _showRadius);
+              bytes = await captureSingleRouteGif(
+                d,
+                showTurns: _showTurns,
+                showRadius: _showRadius,
+              );
             }
           }
         } else {
           try {
             bytes = await captureRouteMapPng();
           } catch (_) {
-            bytes = await captureSingleRoutePng(d,
-                showTurns: _showTurns, showRadius: _showRadius);
+            bytes = await captureSingleRoutePng(
+              d,
+              showTurns: _showTurns,
+              showRadius: _showRadius,
+            );
           }
         }
         if (!mounted) return;
         final fn = 'snowlive_route_$stamp.$ext';
-        final result =
-            await saveWebBytesToDevice(bytes: bytes, filename: fn, mime: mime);
+        final result = await saveWebBytesToDevice(
+          bytes: bytes,
+          filename: fn,
+          mime: mime,
+        );
         // 아이폰: 캡쳐가 길어 Safari가 공유 시트를 막은 경우(needsUserTap) —
         // 이미 만들어둔 파일로 '저장' 한 번 더 탭.
         if (result == WebImageSaveResult.needsUserTap && mounted) {
@@ -651,15 +666,27 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           }
         }
       } else if (_videoMode) {
-        final bytes = await captureSingleRouteGif(d,
-            showTurns: _showTurns, showRadius: _showRadius);
+        final bytes = await captureSingleRouteGif(
+          d,
+          showTurns: _showTurns,
+          showRadius: _showRadius,
+        );
         await saveWebBytesToDevice(
-            bytes: bytes, filename: 'snowlive_route_$stamp.gif', mime: 'image/gif');
+          bytes: bytes,
+          filename: 'snowlive_route_$stamp.gif',
+          mime: 'image/gif',
+        );
       } else {
-        final bytes = await captureSingleRoutePng(d,
-            showTurns: _showTurns, showRadius: _showRadius);
+        final bytes = await captureSingleRoutePng(
+          d,
+          showTurns: _showTurns,
+          showRadius: _showRadius,
+        );
         await saveWebBytesToDevice(
-            bytes: bytes, filename: 'snowlive_route_$stamp.png', mime: 'image/png');
+          bytes: bytes,
+          filename: 'snowlive_route_$stamp.png',
+          mime: 'image/png',
+        );
       }
     } catch (e) {
       if (mounted) {

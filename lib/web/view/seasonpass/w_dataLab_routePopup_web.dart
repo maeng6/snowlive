@@ -215,7 +215,8 @@ class _RoutePopupState extends State<_RoutePopup> {
 
   // ───────────────────────── 캔버스 ─────────────────────────
 
-  /// 타블렛은 제목이 **캔버스 좌상단**에 올라간다(목업 24, 24.5).
+  /// 타블렛은 하단바에 제목 자리가 없어(탭+액션으로 꽉 찬다) **캔버스
+  /// 좌상단**에 올린다(목업 24, 24.5). PC는 하단바 왼쪽에 둔다.
   Widget _canvas() => _tablet
       ? Stack(
           children: [
@@ -240,7 +241,7 @@ class _RoutePopupState extends State<_RoutePopup> {
           bgMap: _bgMap,
           onBgMapChanged: (v) => setState(() => _bgMap = v),
           // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
-          showSlopeChip: !_tablet,
+          showSlopeChip: false,
         ),
       ),
       // 지표 칩 — 어두운 캔버스 위, 우상단(타블렛 제목이 좌상단이라 겹치지 않게).
@@ -267,6 +268,8 @@ class _RoutePopupState extends State<_RoutePopup> {
         height: _barH,
         color: SDSColor.snowliveWhite,
         padding: const EdgeInsets.symmetric(horizontal: 24),
+        // 제목은 캔버스 좌상단에 있다(목업) → 여기는 탭(좌측)과
+        // 액션(우측 끝)만 둔다.
         child: Row(children: [_tabs(), const Spacer(), ..._barActions()]),
       );
     }
@@ -299,8 +302,12 @@ class _RoutePopupState extends State<_RoutePopup> {
     );
   }
 
-  /// 하단바 오른쪽 — 이미지 저장(2D·이미지일 때) · 배속 · 가이드.
+  /// 하단바 오른쪽 — 배속 · 턴/반경 · 지표 · 이미지 저장 · 가이드.
+  ///
+  /// 줄은 **우측 정렬**이라 왼쪽에 있는 것이 들락거려야 오른쪽 버튼들의
+  /// 자리가 안 흔들린다 → 탭마다 나타났다 사라지는 배속을 맨 앞에 둔다.
   List<Widget> _barActions() => [
+    if (_speedVisible) ...[_speedDropdown(), const SizedBox(width: 8)],
     // 턴/반경 토글(각각) — 궤적이 보이는 탭에서만.
     if (_turnToggleVisible) ...[
       _togglePill('턴', _showTurns, () {
@@ -317,16 +324,20 @@ class _RoutePopupState extends State<_RoutePopup> {
     // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정). 흰 음영 조절 '배경' 버튼은
     // 맵 스타일 탭에서 지도 위(JS)에 뜬다.
     // 지표 표시 선택(모든 탭).
-    _pill('지표', _metrics.isEmpty ? _kPillSoft : SDSColor.snowliveBlack,
-        () => setState(() => _metricMenuOpen = !_metricMenuOpen),
-        textColor: _metrics.isEmpty ? SDSColor.gray900 : SDSColor.snowliveWhite),
+    _pill(
+      '지표',
+      _metrics.isEmpty ? _kPillSoft : SDSColor.snowliveBlack,
+      () => setState(() => _metricMenuOpen = !_metricMenuOpen),
+      textColor: _metrics.isEmpty ? SDSColor.gray900 : SDSColor.snowliveWhite,
+    ),
     const SizedBox(width: 8),
     // 맵 스타일(지도 배경)에서 이미지/영상 저장 버튼 — PC는 눌러도 앱 저장 안내로 간다.
+    // 빈 자리를 남겨 두면 지표와 가이드 사이가 알약 하나만큼 벌어져
+    // 더 어색하다 → 없는 탭에서는 자리도 같이 없앤다.
     if (_tab == DataLabRouteTab.map) ...[
       _pill(_videoMode ? '영상 저장' : '이미지 저장', _kPillSoft, _saveImage),
       const SizedBox(width: 8),
     ],
-    if (_speedVisible) ...[_speedDropdown(), const SizedBox(width: 8)],
     // 가이드(alt+휠/드래그 설명)는 3D·루트추적에서만 — 맵/2D 루트에선 숨긴다.
     if (!_turnToggleVisible) _pill('가이드', _kPillSoft, _openGuide),
   ];
@@ -343,11 +354,11 @@ class _RoutePopupState extends State<_RoutePopup> {
         decoration: BoxDecoration(
           color: on
               ? (hovered
-                  ? DataLabStyle.hovered(SDSColor.snowliveBlack)
-                  : SDSColor.snowliveBlack)
+                    ? DataLabStyle.hovered(SDSColor.snowliveBlack)
+                    : SDSColor.snowliveBlack)
               : (hovered
-                  ? DataLabStyle.hovered(SDSColor.snowliveWhite)
-                  : SDSColor.snowliveWhite),
+                    ? DataLabStyle.hovered(SDSColor.snowliveWhite)
+                    : SDSColor.snowliveWhite),
           border: Border.all(color: on ? SDSColor.snowliveBlack : _kPillBorder),
           borderRadius: BorderRadius.circular(20),
         ),
@@ -366,6 +377,13 @@ class _RoutePopupState extends State<_RoutePopup> {
   /// 제목 `라이딩 궤적 ｜ 슬로프명`.
   /// PC는 흰 하단바 위라 검정 16, 타블렛은 **어두운 캔버스 위**라 흰색이다
   /// (목업 13이지만 같은 바의 탭·알약이 14라 14로 맞췄다).
+  /// 표에서 넘어온 이름은 줄임말(nickname)이다 — 궤적 상세는 자리가
+  /// 넉넉하므로 서버가 준 풀네임을 쓴다.
+  String get _slopeFullName =>
+      widget.detail.slope?.fullname?.trim().isNotEmpty == true
+      ? widget.detail.slope!.fullname!
+      : widget.slopeName;
+
   Widget _title() => Row(
     children: [
       Text(
@@ -382,7 +400,7 @@ class _RoutePopupState extends State<_RoutePopup> {
         color: _kTitleDivider,
       ),
       Text(
-        widget.slopeName,
+        _slopeFullName,
         style: SDSTextStyle.bold.copyWith(
           fontSize: _tablet ? _kBarFont : 16,
           color: _tablet ? SDSColor.snowliveWhite : SDSColor.gray900,
@@ -521,47 +539,49 @@ class _RoutePopupState extends State<_RoutePopup> {
 
   /// 지표 선택 메뉴 — 하단바 '지표' 칩 위쪽에 붙는다.
   Widget _metricMenu() => Positioned(
-        right: _tablet ? 24 : 13,
-        bottom: _barH + 8,
-        child: DataLabMetricMenu(
-          selected: _metrics,
-          onToggle: (k) {
-            setState(() {
-              if (!_metrics.add(k)) _metrics.remove(k);
-            });
-            DataLabTogglePrefs.setMetrics(_metrics);
-          },
-        ),
-      );
+    right: _tablet ? 24 : 13,
+    bottom: _barH + 8,
+    child: DataLabMetricMenu(
+      selected: _metrics,
+      onToggle: (k) {
+        setState(() {
+          if (!_metrics.add(k)) _metrics.remove(k);
+        });
+        DataLabTogglePrefs.setMetrics(_metrics);
+      },
+    ),
+  );
 
-  Widget _pill(String label, Color bg, VoidCallback onTap,
-          {Color textColor = SDSColor.gray900}) =>
-      DataLabHover(
-        builder: (hovered) => InkWell(
-          onTap: onTap,
+  Widget _pill(
+    String label,
+    Color bg,
+    VoidCallback onTap, {
+    Color textColor = SDSColor.gray900,
+  }) => DataLabHover(
+    builder: (hovered) => InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        height: _pillH,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          // 밝은 바탕이라 바탕을 살짝 어둡게 해서 hover를 표시한다.
+          color: hovered ? DataLabStyle.hovered(bg) : bg,
+          border: Border.all(color: hovered ? DataLabStyle.hovered(bg) : bg),
           borderRadius: BorderRadius.circular(20),
-          child: Container(
-            height: _pillH,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              // 밝은 바탕이라 바탕을 살짝 어둡게 해서 hover를 표시한다.
-              color: hovered ? DataLabStyle.hovered(bg) : bg,
-              border:
-                  Border.all(color: hovered ? DataLabStyle.hovered(bg) : bg),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              label,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: _kBarFont,
-                height: 18 / _kBarFont,
-                color: textColor,
-              ),
-            ),
+        ),
+        child: Text(
+          label,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: _kBarFont,
+            height: 18 / _kBarFont,
+            color: textColor,
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// 닫기 — 모달 카드 **바깥**이라 Material 조상이 없다. InkWell을 쓰려면
   /// 자기 Material을 들고 있어야 한다(없으면 "No Material widget found"로 터짐).
@@ -601,14 +621,16 @@ class _RoutePopupState extends State<_RoutePopup> {
     final ok = await showWebBoxPopup(
       context: context,
       title: '모바일 앱에서 저장',
-      message: '보이는 그대로(지도 포함) 저장은 스노우라이브 앱에서 할 수 있어요.\n'
+      message:
+          '보이는 그대로(지도 포함) 저장은 스노우라이브 앱에서 할 수 있어요.\n'
           '앱을 열어 라이딩 경로를 저장해 주세요.',
       primaryLabel: '앱 열기',
       secondaryLabel: '닫기',
     );
     if (ok == true) {
       openAppDeepLink(
-          'https://app.snowlive.kr/open/datalab/ride?track=${widget.detail.ridingTrackId}');
+        'https://app.snowlive.kr/open/datalab/ride?track=${widget.detail.ridingTrackId}',
+      );
     }
   }
 }

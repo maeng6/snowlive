@@ -46,17 +46,23 @@ String? dataLabMetricValue(RideRecord? r, String key) {
   return null;
 }
 
-String _n(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+String _n(double v) =>
+    v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
 /// 어두운 캔버스 위에 떠서 선택된 지표를 보여주는 칩 묶음(세로 쌓기).
 class DataLabMetricOverlay extends StatelessWidget {
   final RideRecord? record;
   final Set<String> metrics;
 
+  /// 칩을 어느 쪽에 맞춰 쌓을지. 우상단에 띄울 때는 오른쪽(기본), 좌상단에
+  /// 둘 때는 왼쪽에 맞춘다.
+  final bool alignEnd;
+
   const DataLabMetricOverlay({
     super.key,
     required this.record,
     required this.metrics,
+    this.alignEnd = true,
   });
 
   @override
@@ -70,7 +76,9 @@ class DataLabMetricOverlay extends StatelessWidget {
     }
     if (rows.isEmpty) return const SizedBox.shrink();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < rows.length; i++) ...[
           if (i > 0) const SizedBox(height: 6),
@@ -81,32 +89,32 @@ class DataLabMetricOverlay extends StatelessWidget {
   }
 
   Widget _chip(String label, String value) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.55),
-          borderRadius: BorderRadius.circular(8),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: Colors.black.withOpacity(0.55),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 12,
+            color: SDSColor.snowliveWhite.withOpacity(0.7),
+          ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                color: SDSColor.snowliveWhite.withOpacity(0.7),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              value,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 12,
-                color: SDSColor.snowliveWhite,
-              ),
-            ),
-          ],
+        const SizedBox(width: 8),
+        Text(
+          value,
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 12,
+            color: SDSColor.snowliveWhite,
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 /// 지표 선택 체크리스트 패널(흰 박스). 단일/멀티 팝업이 공용으로 쓴다.
@@ -122,64 +130,78 @@ class DataLabMetricMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: SDSColor.snowliveWhite,
-      borderRadius: BorderRadius.circular(10),
-      elevation: 6,
-      child: Container(
-        width: 180,
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-              child: Text(
-                '표시 지표',
-                style: SDSTextStyle.bold.copyWith(
-                  fontSize: 13,
-                  color: SDSColor.gray900,
+    // 껍데기는 웹 공통 드롭다운 패널([WebFilterDropdownPanel])과 같은 규격 —
+    // 라운드 6 · gray100 테두리 · 옅은 그림자 · 좌우 16/상하 14 여백.
+    return Container(
+      width: 180,
+      decoration: BoxDecoration(
+        color: SDSColor.snowliveWhite,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: SDSColor.gray100),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      // Material 조상이 없으면 Text에 노란 밑줄이 생긴다(투명 Material로 감싼다).
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 공통 패널 머리말과 같은 12 / gray400.
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '표시 지표',
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 12,
+                    color: SDSColor.gray400,
+                  ),
                 ),
               ),
-            ),
-            for (final (key, label) in kDataLabMetricDefs)
-              Builder(builder: (_) {
-                // 선택된 지표는 **파란 체크 + 옅은 파란 바탕 + 굵은 글씨**로,
-                // 선택 안 된 지표는 빈 네모 + 회색으로 또렷하게 구분한다.
-                final on = selected.contains(key);
-                return InkWell(
-                  onTap: () => onToggle(key),
-                  child: Container(
-                    color: on
-                        ? SDSColor.snowliveBlue.withOpacity(0.08)
-                        : Colors.transparent,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                    child: Row(
-                      children: [
-                        Icon(
-                          on
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 18,
-                          color: on ? SDSColor.snowliveBlue : SDSColor.gray400,
+              for (final (key, label) in kDataLabMetricDefs)
+                Builder(
+                  builder: (_) {
+                    final on = selected.contains(key);
+                    return InkWell(
+                      onTap: () => onToggle(key),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Row(
+                          children: [
+                            // 체크는 앱과 같은 에셋을 쓴다(머티리얼 아이콘 금지).
+                            Image.asset(
+                              on
+                                  ? 'assets/imgs/icons/icon_check_filled.png'
+                                  : 'assets/imgs/icons/icon_check_unfilled.png',
+                              width: 20,
+                              height: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              label,
+                              style: SDSTextStyle.regular.copyWith(
+                                fontSize: 14,
+                                // 꺼진 항목도 글자는 또렷하게 — 상태는
+                                // 체크 아이콘으로만 구분한다.
+                                color: SDSColor.gray900,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Text(
-                          label,
-                          style: (on ? SDSTextStyle.bold : SDSTextStyle.regular)
-                              .copyWith(
-                            fontSize: 13,
-                            color: on ? SDSColor.snowliveBlue : SDSColor.gray600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-          ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
