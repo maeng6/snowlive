@@ -25,6 +25,10 @@ Future<void> showDataLabPaymentInfoPopup(
   );
 }
 
+/// 시즌권별 환불 신청 버튼 — 가격 아래에 작게 붙는다.
+const double _kRefundBtnH = 30;
+const double _kRefundBtnW = 64;
+
 class _PaymentInfoCard extends StatelessWidget {
   final SeasonPassViewModelWeb vm;
   final void Function([void result]) onClose;
@@ -76,14 +80,19 @@ class _PaymentInfoCard extends StatelessWidget {
                         final rows = <Widget>[];
                         for (var i = 0; i < vm.history.length; i++) {
                           if (i > 0) {
-                            rows.add(const Padding(
-                              padding: EdgeInsets.symmetric(
-                                  horizontal: _kRowInset, vertical: 20),
-                              child: Divider(
+                            rows.add(
+                              const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: _kRowInset,
+                                  vertical: 12,
+                                ),
+                                child: Divider(
                                   height: 1,
                                   thickness: 1,
-                                  color: SDSColor.gray100),
-                            ));
+                                  color: SDSColor.gray100,
+                                ),
+                              ),
+                            );
                           }
                           rows.add(_historyBlock(context, vm.history[i]));
                         }
@@ -111,7 +120,8 @@ class _PaymentInfoCard extends StatelessWidget {
   Widget _historyBlock(BuildContext context, Map<String, dynamic> h) {
     final status = h['status']?.toString();
     final refundReq = h['refund_request']?.toString();
-    final refundable = h['refund_status'] == null &&
+    final refundable =
+        h['refund_status'] == null &&
         h['refundable'] == true &&
         refundReq == null;
 
@@ -147,18 +157,30 @@ class _PaymentInfoCard extends StatelessWidget {
             valueBold: true,
           ),
           if (refundable) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
+            // 시즌권 가격 바로 아래 **오른쪽 끝** — 회색 테두리 + 검은 글자.
             Align(
               alignment: Alignment.centerRight,
-              child: InkWell(
-                onTap: () => _requestRefund(
-                    context, h['order_id']?.toString() ?? ''),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    '환불 신청',
-                    style: SDSTextStyle.bold
-                        .copyWith(fontSize: 13, color: SDSColor.red),
+              child: SizedBox(
+                height: _kRefundBtnH,
+                width: _kRefundBtnW,
+                child: InkWell(
+                  onTap: () =>
+                      _requestRefund(context, h['order_id']?.toString() ?? ''),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: SDSColor.gray200),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '환불 신청',
+                      style: SDSTextStyle.bold.copyWith(
+                        fontSize: 12,
+                        color: SDSColor.gray900,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -183,50 +205,49 @@ class _PaymentInfoCard extends StatelessWidget {
     String value, {
     Color? valueColor,
     bool valueBold = false,
-  }) =>
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: SDSTextStyle.regular
-                  .copyWith(fontSize: 14, color: SDSColor.gray600),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value.isEmpty ? '-' : value,
-              textAlign: TextAlign.right,
-              style: (valueBold ? SDSTextStyle.bold : SDSTextStyle.regular)
-                  .copyWith(
-                fontSize: 14,
-                color: valueColor ?? SDSColor.gray900,
-              ),
-            ),
-          ),
-        ],
-      );
-
-  Widget _confirmButton() => SizedBox(
-        height: 48,
-        child: ElevatedButton(
-          onPressed: onClose,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: SDSColor.gray50,
-            elevation: 0,
-            splashFactory: NoSplash.splashFactory,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(5)),
-          ),
-          child: Text(
-            '확인',
-            style: SDSTextStyle.bold
-                .copyWith(fontSize: 16, color: SDSColor.gray900),
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Text(
+          label,
+          style: SDSTextStyle.regular.copyWith(
+            fontSize: 14,
+            color: SDSColor.gray600,
           ),
         ),
-      );
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Text(
+          value.isEmpty ? '-' : value,
+          textAlign: TextAlign.right,
+          style: (valueBold ? SDSTextStyle.bold : SDSTextStyle.regular)
+              .copyWith(fontSize: 14, color: valueColor ?? SDSColor.gray900),
+        ),
+      ),
+    ],
+  );
+
+  Widget _confirmButton() => SizedBox(
+    height: 48,
+    child: ElevatedButton(
+      onPressed: onClose,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: SDSColor.gray50,
+        elevation: 0,
+        splashFactory: NoSplash.splashFactory,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      child: Text(
+        '확인',
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: 16,
+          color: SDSColor.gray900,
+        ),
+      ),
+    ),
+  );
 
   Future<void> _requestRefund(BuildContext context, String orderId) async {
     final ok = await showWebConfirmDialog(
