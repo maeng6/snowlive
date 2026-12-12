@@ -162,8 +162,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 잰 글자 폭 → 실제 열 폭. 셀 좌우 패딩과 측정 오차 여유를 더한다.
   /// 모바일은 패딩이 좁아(8) 여유까지 24를 더하면 슬로프명과 다음 열 사이가
   /// 멀어진다 → 패딩 기준으로 계산한다.
+  // 측정폭(기준폰트 14) → 실제 열 폭. 셀 좌우 패딩 + 측정/폰트스케일 오차 여유.
+  // 모바일은 _colW가 패딩 차이(-4)를 깎아 여유가 0이 되면 글자가 말줄임되므로
+  // 넉넉히 더해 준다(슬로프·스키장명 안 잘리게).
   double _measuredColW(double textW) =>
-      textW * (_cellFont / 14) + _kCellPad * 2 + (_mobile ? 0 : 4);
+      textW * (_cellFont / 14) + _kCellPad * 2 + (_mobile ? 14 : 4);
 
   double get _slopeColW => _measuredColW(_slopeTextW);
 
