@@ -108,8 +108,8 @@ const Duration _kSwitchLoadingMs = Duration(milliseconds: 400);
 
 /// 모바일 오픈채팅 플로팅 버튼(w_web_shell.dart) 규격 — 배지를 그 위에 맞춰
 /// 올리려고 같은 값을 쓴다. 저쪽이 바뀌면 여기도 같이 봐야 한다.
-const double _kOpenChatSize = 53;
-const double _kOpenChatRight = 16;
+const double _kOpenChatSize = 64;
+const double _kOpenChatRight = 10;
 const double _kOpenChatBottom = 16;
 
 /// 내 라이딩 그리드 한 열의 정의(변경버전 재이식). [text]가 셀 문자열을 뽑고,
@@ -154,8 +154,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   double _slopeTextW = 90;
   double _resortTextW = 70;
 
-  /// 잰 글자 폭 → 실제 열 폭. 셀 좌우 패딩(10+10)과 측정 오차 여유를 더한다.
-  double _measuredColW(double textW) => textW * (_cellFont / 14) + 24;
+  /// 잰 글자 폭 → 실제 열 폭. 셀 좌우 패딩과 측정 오차 여유를 더한다.
+  /// 모바일은 패딩이 좁아(8) 여유까지 24를 더하면 슬로프명과 다음 열 사이가
+  /// 멀어진다 → 패딩 기준으로 계산한다.
+  double _measuredColW(double textW) =>
+      textW * (_cellFont / 14) + _kCellPad * 2 + (_mobile ? 0 : 4);
 
   double get _slopeColW => _measuredColW(_slopeTextW);
 
@@ -876,7 +879,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                             offset: Offset(-hOffset, 0),
                             child: SizedBox(
                               width: full - _stickyContentW,
-                              child: _tableHeader(skipSticky: true),
+                              // 본문 줄과 같은 끝 여백(행 바깥).
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: _tableInset.right,
+                                ),
+                                child: _tableHeader(skipSticky: true),
+                              ),
                             ),
                           ),
                         ),
@@ -1155,8 +1164,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                         Expanded(
                           child: _sheetButton(
                             label: '취소',
-                            background: SDSColor.gray300,
-                            textColor: SDSColor.gray900,
+                            background: SDSColor.gray100,
+                            textColor: SDSColor.gray600,
                             onTap: () => close(false),
                           ),
                         ),
@@ -1329,7 +1338,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           width: 18,
           height: height,
           colorFilter: ColorFilter.mode(
-            on ? DataLabStyle.text : DataLabStyle.text.withOpacity(0.15),
+            on ? DataLabStyle.onPage : DataLabStyle.onPage.withOpacity(0.3),
             BlendMode.srcIn,
           ),
         ),
@@ -2757,12 +2766,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     children: [
       for (final g in _byDate) ...[
         const SizedBox(height: _kMobileDateTopGap),
-        // 카드 보기는 날짜가 카드 **밖**에 선다(목업 201:91372).
+        // 카드 보기는 날짜가 카드 **밖**(어두운 페이지 배경)에 선다
+        // (목업 201:91372) → 글자는 흰색이다.
         Text(
           g.key,
           style: SDSTextStyle.bold.copyWith(
             fontSize: 15,
-            color: DataLabStyle.text,
+            color: DataLabStyle.onPage,
           ),
         ),
         const SizedBox(height: 10),
@@ -3163,7 +3173,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 접힌 만큼 좁아진 고정 열 폭.
   double _stickyW(double t) => _stickyContentW - _leadFoldW * t;
   static const double _kTimeColW = 78;
-  static const double _kTimeColWMobile = 58;
+  static const double _kTimeColWMobile = 64;
 
   double get _timeColW => _mobile ? _kTimeColWMobile : _kTimeColW;
 
@@ -3246,22 +3256,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               ],
             ),
           ),
-          // 고정 열 오른쪽 여백 — 행 색 **단색**이다.
-          // 예전에는 투명으로 빠지는 그라데이션이었는데, 그 자리에 스크롤 행
-          // 배경이 깔리지 않아 줄무늬 행에서 흰 띠로 떴다.
-          // 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
+          // 페이드 — 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
+          // 맨 왼쪽(밀기 전)에는 가릴 게 없어 투명하게 둔다.
           Container(
             width: _kStickyFadeW,
             decoration: BoxDecoration(
-              color: bg,
-              border: Border(
-                bottom: header
-                    ? BorderSide.none
-                    : const BorderSide(color: DataLabStyle.tableLine),
-                // 가로로 밀면 여기가 고정 열의 끝이라는 선을 세운다.
-                right: BorderSide(
-                  color: DataLabStyle.tableLine.withOpacity(fade),
-                ),
+              border: header ? null : line,
+              gradient: LinearGradient(
+                colors: [bg.withOpacity(fade), bg.withOpacity(0)],
               ),
             ),
           ),
@@ -3908,7 +3910,6 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       vertical: 12,
       background: DataLabStyle.chipOnPageBg,
       textColor: DataLabStyle.onPage,
-      borderColor: DataLabStyle.chipOnPageBorder,
     ),
   );
 
