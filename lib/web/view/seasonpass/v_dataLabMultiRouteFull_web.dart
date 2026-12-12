@@ -712,11 +712,9 @@ class _Badge extends StatelessWidget {
       child: OverflowBox(
         maxWidth: size * DataLabStyle.badgeZoom,
         maxHeight: size * DataLabStyle.badgeZoom,
-        child: Image.asset(
-          DataLabStyle.badgeAsset,
+        child: DataLabStyle.badgeImage(
           width: size * DataLabStyle.badgeZoom,
           height: size * DataLabStyle.badgeZoom,
-          filterQuality: FilterQuality.medium,
         ),
       ),
     ),

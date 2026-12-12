@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
@@ -112,6 +115,50 @@ class DataLabStyle {
   /// 배지 원본(600 캔버스)은 그림 둘레에 여백이 있다. 피그마도 150.15%로
   /// 확대해 중앙을 잘라 쓰므로 같은 비율로 맞춘다.
   static const double badgeZoom = 1.5015;
+
+  /// 어드민이 교체·업로드한 배지 이미지 URL(Firestore `datalab/config.badge_url`).
+  /// 비어 있으면 번들 에셋([badgeAsset])을 쓴다. 어드민이 바꾸면 실시간 반영된다.
+  static final ValueNotifier<String?> badgeOverride =
+      ValueNotifier<String?>(null);
+  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _badgeSub;
+
+  /// 배지 오버라이드 구독을 한 번만 건다(최초 [badgeImage] 호출 시 자동 시작).
+  static void _ensureBadgeLoaded() {
+    if (_badgeSub != null) return;
+    _badgeSub = FirebaseFirestore.instance
+        .collection('datalab')
+        .doc('config')
+        .snapshots()
+        .listen((snap) {
+      final u = snap.data()?['badge_url'];
+      badgeOverride.value = (u is String && u.isNotEmpty) ? u : null;
+    }, onError: (_) {});
+  }
+
+  /// 배지 이미지 위젯 — 어드민 오버라이드 URL이 있으면 네트워크 이미지, 없거나
+  /// 로딩 실패면 번들 에셋으로 폴백한다. 5개 호출부가 공유한다.
+  static Widget badgeImage({required double width, required double height}) {
+    _ensureBadgeLoaded();
+    Widget assetImg() => Image.asset(
+          badgeAsset,
+          width: width,
+          height: height,
+          filterQuality: FilterQuality.medium,
+        );
+    return ValueListenableBuilder<String?>(
+      valueListenable: badgeOverride,
+      builder: (_, url, __) {
+        if (url == null || url.isEmpty) return assetImg();
+        return Image.network(
+          url,
+          width: width,
+          height: height,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, __, ___) => assetImg(),
+        );
+      },
+    );
+  }
 
   /// 블록을 가운데 두되 **자식이 블록 폭을 꽉 채우게** 한다.
   /// ConstrainedBox만 쓰면 maxWidth만 걸려서 텍스트·버튼이 제 폭으로 줄고
