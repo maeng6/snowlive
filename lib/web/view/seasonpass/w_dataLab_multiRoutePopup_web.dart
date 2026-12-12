@@ -447,8 +447,10 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        _avgChip('선택', '${_cumLines.length}개 평균'),
-        for (final r in rows) ...[const SizedBox(height: 6), r],
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          rows[i],
+        ],
       ],
     );
   }

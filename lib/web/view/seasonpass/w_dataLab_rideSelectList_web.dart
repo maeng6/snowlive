@@ -49,9 +49,7 @@ List<MapEntry<String, List<Map<String, dynamic>>>> dataLabRidesByDate(
 ) {
   final map = <String, List<Map<String, dynamic>>>{};
   for (final t in rows) {
-    map
-        .putIfAbsent(dataLabRideDatePart(dataLabRideWhen(t)), () => [])
-        .add(t);
+    map.putIfAbsent(dataLabRideDatePart(dataLabRideWhen(t)), () => []).add(t);
   }
   final keys = map.keys.toList()..sort((a, b) => b.compareTo(a));
   return [for (final k in keys) MapEntry(k, map[k]!)];
@@ -124,7 +122,7 @@ class DataLabRideSelectGroup extends StatelessWidget {
         SizedBox(height: dateGap),
         _header(rows),
         for (var i = 0; i < rows.length; i++)
-          _row(rows[i], last: i == rows.length - 1),
+          _row(rows[i], index: i, last: i == rows.length - 1),
       ],
     );
   }
@@ -148,7 +146,10 @@ class DataLabRideSelectGroup extends StatelessWidget {
     );
   }
 
-  Widget _row(Map<String, dynamic> t, {required bool last}) {
+  /// 한 줄 걸러 깔리는 바탕 — 바깥 '내 라이딩' 표와 같은 규칙.
+  static final Color _stripe = SDSColor.gray100.withOpacity(0.4);
+
+  Widget _row(Map<String, dynamic> t, {required bool last, int index = 0}) {
     final id = dataLabRideId(t);
     final on = selected.contains(id);
     return InkWell(
@@ -157,6 +158,7 @@ class DataLabRideSelectGroup extends StatelessWidget {
       child: Container(
         height: rowH,
         decoration: BoxDecoration(
+          color: index.isOdd ? _stripe : null,
           border: last
               ? null
               : const Border(bottom: BorderSide(color: SDSColor.gray100)),
@@ -198,7 +200,7 @@ class DataLabRideSelectGroup extends StatelessWidget {
     s,
     style: SDSTextStyle.bold.copyWith(
       fontSize: listFont,
-      color: SDSColor.snowliveBlack.withOpacity(0.6),
+      color: SDSColor.gray500,
     ),
   );
 

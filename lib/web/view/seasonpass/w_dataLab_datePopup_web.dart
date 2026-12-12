@@ -24,13 +24,21 @@ const int _kCalRows = 6;
 const double _kCalH =
     _kCalNavH + _kCalNavGap + _kCalWeekH + _kCalRowH * _kCalRows;
 
-/// 달력 아래 확인 버튼.
+/// 달력 아래 확인 버튼. 좌우·아래 여백은 **바텀시트에서만** 좁다 —
+/// PC·타블렛 팝업은 다른 팝업과 같은 24를 쓴다.
 const double _kConfirmGap = 30;
 const double _kConfirmH = 48;
-const double _kConfirmSide = 10;
-const double _kCardBottom = 10;
-const double _kCardH =
-    _kCalTop + _kCalH + _kConfirmGap + _kConfirmH + _kCardBottom;
+const double _kConfirmSide = 24;
+const double _kSheetConfirmSide = 10;
+const double _kCardBottom = 24;
+const double _kSheetCardBottom = 10;
+
+double _cardHeight(bool sheet) =>
+    (sheet ? _kSheetCalTop : _kCalTop) +
+    _kCalH +
+    _kConfirmGap +
+    _kConfirmH +
+    (sheet ? _kSheetCardBottom : _kCardBottom);
 
 /// 날짜 알약. 칸 폭(카드 390 기준 ≈49)보다 **작아야** 양옆으로 연결 띠가
 /// 드러난다 — 칸을 꽉 채우면 띠가 알약에 다 가려 범위가 안 보인다.
@@ -253,7 +261,7 @@ class _DatePopupState extends State<_DatePopup> {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: sheet ? double.infinity : _kCardW,
-        height: _kCardH,
+        height: _cardHeight(sheet),
         // 가로 좌표는 실제 폭에서 뽑는다 — 시트는 기기 폭(375 등)이라 카드
         // 기준 고정값(390)을 그대로 쓰면 넘친다.
         child: LayoutBuilder(
@@ -318,8 +326,8 @@ class _DatePopupState extends State<_DatePopup> {
                   child: _calendar(),
                 ),
                 Positioned(
-                  left: _kConfirmSide,
-                  right: _kConfirmSide,
+                  left: sheet ? _kSheetConfirmSide : _kConfirmSide,
+                  right: sheet ? _kSheetConfirmSide : _kConfirmSide,
                   top: calTop + _kCalH + _kConfirmGap,
                   height: _kConfirmH,
                   child: _confirmButton(),

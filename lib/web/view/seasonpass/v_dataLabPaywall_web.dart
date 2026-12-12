@@ -306,7 +306,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: DataLabStyle.text,
+                    color: SDSColor.snowliveWhite,
                   ),
                 )
               : Text(
@@ -314,7 +314,9 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
                     height: 20 / 16,
-                    color: DataLabStyle.text.withOpacity(enabled ? 1 : 0.4),
+                    color: SDSColor.snowliveWhite.withOpacity(
+                      enabled ? 1 : 0.4,
+                    ),
                   ),
                 ),
         ),

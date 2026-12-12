@@ -61,16 +61,15 @@ class DataLabStyle {
   static const Color chipOnPageBg = SDSColor.gray900;
   static const Color chipOnPageBorder = SDSColor.gray700;
 
-  /// 상단 바 밑단 선 — 배경(gray800)보다 한 단계 어두운 회색.
-  static const Color barLine = SDSColor.gray900;
+  /// 상단 바 밑단 선 — 배경(gray800)보다 한 단계 **밝은** 회색.
+  /// gray900은 거의 검정이라 선이 아니라 그림자처럼 보였다.
+  static const Color barLine = SDSColor.gray700;
 
   /// 상단 필터칩 테두리.
   static const Color chipBorder = SDSColor.gray200;
 
-  /// 표 행의 '경로 보기' 버튼 — 행마다 반복되므로 면으로 채우지 않고
-  /// 흰 바탕 + 테두리로 윤곽만 잡는다(사용자 확정).
-  static const Color rowButtonBg = SDSColor.snowliveWhite;
-  static const Color rowButtonBorder = SDSColor.gray200;
+  /// 표 행의 '경로 보기' 버튼 — 카드(흰색)보다 한 단계 눌러 둔다.
+  static const Color rowButtonBg = SDSColor.gray100;
 
   /// 궤적 캔버스 바탕 — 궤적 팝업·여러 경로 팝업이 같이 쓴다(목업 #1D1E1F).
   static const Color canvasBg = Color(0xFF1D1E1F);
