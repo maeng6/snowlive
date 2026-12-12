@@ -655,10 +655,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             bytes = v.bytes;
             mime = v.mime;
             ext = v.ext;
-          } catch (_) {
+          } catch (e) {
+            // 사용자가 '취소'를 누른 경우엔 폴백(GIF 생성)으로 넘어가지 않고 중단한다.
+            if (_saveCancelled || '$e'.contains('cancelled')) rethrow;
             try {
               bytes = await captureRouteMapGif();
             } catch (_) {
+              if (_saveCancelled) rethrow;
               bytes = await captureSingleRouteGif(
                 d,
                 showTurns: _showTurns,
