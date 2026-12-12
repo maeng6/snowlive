@@ -64,6 +64,10 @@ class DataLabStyle {
   static const Color chipOnPageBg = SDSColor.gray900;
   static const Color chipOnPageBorder = SDSColor.gray700;
 
+  /// 상단 고정 바 바탕 — 페이지 배경과 같은 색이어야 바가 고정됐을 때
+  /// 경계가 안 보인다(사용자 확정).
+  static const Color barBg = SDSColor.gray800;
+
   /// 상단 바 밑단 선 — 배경(gray800)보다 한 단계 **밝은** 회색.
   /// gray900은 거의 검정이라 선이 아니라 그림자처럼 보였다.
   static const Color barLine = SDSColor.gray700;
@@ -71,8 +75,10 @@ class DataLabStyle {
   /// 상단 필터칩 테두리.
   static const Color chipBorder = SDSColor.gray200;
 
-  /// 표 행의 '경로 보기' 버튼 — 카드(흰색)보다 한 단계 눌러 둔다.
-  static const Color rowButtonBg = SDSColor.gray100;
+  /// 표 행의 '경로 보기' 버튼 — 행마다 반복되므로 면으로 채우지 않고
+  /// 흰 바탕 + 테두리로 윤곽만 잡는다.
+  static const Color rowButtonBg = SDSColor.snowliveWhite;
+  static const Color rowButtonBorder = SDSColor.gray200;
 
   /// 궤적 캔버스 바탕 — 궤적 팝업·여러 경로 팝업이 같이 쓴다(목업 #1D1E1F).
   static const Color canvasBg = Color(0xFF1D1E1F);
@@ -118,8 +124,9 @@ class DataLabStyle {
 
   /// 어드민이 교체·업로드한 배지 이미지 URL(Firestore `datalab/config.badge_url`).
   /// 비어 있으면 번들 에셋([badgeAsset])을 쓴다. 어드민이 바꾸면 실시간 반영된다.
-  static final ValueNotifier<String?> badgeOverride =
-      ValueNotifier<String?>(null);
+  static final ValueNotifier<String?> badgeOverride = ValueNotifier<String?>(
+    null,
+  );
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _badgeSub;
 
   /// 배지 오버라이드 구독을 한 번만 건다(최초 [badgeImage] 호출 시 자동 시작).
@@ -130,9 +137,9 @@ class DataLabStyle {
         .doc('config')
         .snapshots()
         .listen((snap) {
-      final u = snap.data()?['badge_url'];
-      badgeOverride.value = (u is String && u.isNotEmpty) ? u : null;
-    }, onError: (_) {});
+          final u = snap.data()?['badge_url'];
+          badgeOverride.value = (u is String && u.isNotEmpty) ? u : null;
+        }, onError: (_) {});
   }
 
   /// 배지 이미지 위젯 — 어드민 오버라이드 URL이 있으면 네트워크 이미지, 없거나
@@ -140,11 +147,11 @@ class DataLabStyle {
   static Widget badgeImage({required double width, required double height}) {
     _ensureBadgeLoaded();
     Widget assetImg() => Image.asset(
-          badgeAsset,
-          width: width,
-          height: height,
-          filterQuality: FilterQuality.medium,
-        );
+      badgeAsset,
+      width: width,
+      height: height,
+      filterQuality: FilterQuality.medium,
+    );
     return ValueListenableBuilder<String?>(
       valueListenable: badgeOverride,
       builder: (_, url, __) {

@@ -64,6 +64,11 @@ const double _kChartCaptionFont = 12;
 /// '표시할 필드' 팝업 카드 폭 — 항목이 한 줄짜리라 날짜 팝업(390)보다 좁다.
 const double _kFieldMenuW = 320;
 
+/// 카드 머리줄에 서는 알약 높이 — 상위% 배지와 보기 전환 드롭다운이
+/// 같은 줄에 나란히 서므로 **같은 값으로 못 박는다**(패딩으로 맞추면
+/// 글줄·아이콘 크기가 달라 미세하게 어긋난다).
+const double _kHeaderChipH = 27;
+
 const double _kStatLabelFont = 14;
 const double _kLabelValueGap = 1;
 const double _kLabelValueGapMobile = 3;
@@ -443,12 +448,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final d = _distFor(key);
     if (d == null || d.topPct == null) return const SizedBox.shrink();
     return Container(
-      // 세로 5 → 테두리 포함 높이 23(폰트 11 + 5·2 + 테두리 1·2).
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      height: _kHeaderChipH,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: c.withOpacity(0.12),
+        color: c.withOpacity(0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.withOpacity(0.5), width: 1),
+        border: Border.all(color: c.withOpacity(0.15), width: 1),
       ),
       child: Text(
         topPctLabel(d.topPct),
@@ -994,8 +1000,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Container(
-        // 페이지 배경과 같은 색이어야 바가 고정됐을 때 경계가 안 보인다.
-        color: DataLabStyle.pageBg,
+        color: DataLabStyle.barBg,
         // 위쪽 여백을 바가 품는다 — 상단에 고정됐을 때 헤더에 딱 붙지 않게
         // 하면서, 그 틈으로 카드가 비치지 않도록 바탕까지 같이 덮는다.
         // 좌우 여백은 여기서 준다 — 바탕과 밑단 선은 화면 끝까지 가야 한다.
@@ -2344,7 +2349,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 Expanded(child: labelWidget),
                 if (headerControl != null) ...[
                   headerControl,
-                  const SizedBox(width: 8),
+                  if (distKey != null || topPctKey != null)
+                    const SizedBox(width: 8),
                 ],
                 if (distKey != null)
                   _distToggleBtn(distKey)
@@ -3309,6 +3315,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   fontSize: _mobile ? 12 : 14,
                   vertical: _mobile ? 6 : 9,
                   background: DataLabStyle.rowButtonBg,
+                  borderColor: DataLabStyle.rowButtonBorder,
                 )
               : const SizedBox.shrink(),
         ),
@@ -3616,7 +3623,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             child: Container(
               height: _kPcTopBarH,
               decoration: BoxDecoration(
-                color: DataLabStyle.pageBg,
+                color: DataLabStyle.barBg,
                 border: Border(
                   bottom: BorderSide(
                     color: DataLabStyle.barLine.withOpacity(lineOp),
@@ -4075,9 +4082,11 @@ class _DataLabModeChipState extends State<DataLabModeChip> {
       behavior: HitTestBehavior.opaque,
       onTap: _open,
       child: Container(
+        height: _kHeaderChipH,
+        alignment: Alignment.center,
         // 셰브론은 글리프 양옆에 자체 여백이 있어, 오른쪽을 왼쪽과 같이 주면
         // 눈으로는 더 벌어져 보인다 → 오른쪽만 줄인다.
-        padding: const EdgeInsets.only(left: 10, right: 6, top: 5, bottom: 5),
+        padding: const EdgeInsets.only(left: 10, right: 6),
         decoration: BoxDecoration(
           color: DataLabStyle.chipBg,
           borderRadius: BorderRadius.circular(999),
