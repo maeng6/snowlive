@@ -43,6 +43,23 @@ class RideDetailAPI {
     return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
   }
 
+  /// 프로모션(쿠폰) 코드 적용. 성공 시 해당 시즌 유료기능 해금.
+  /// 응답: {ok, message, season, is_paid, ...} 또는 실패 {ok:false, error, message}.
+  Future<ApiResponse> redeemPromotionCode(
+      {required int userId, required String code}) async {
+    final uri = Uri.parse('$baseUrl/redeem-coupon/');
+    final response = await http.post(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({'user_id': userId, 'code': code}),
+    );
+    final decoded = json.decode(utf8.decode(response.bodyBytes));
+    if (response.statusCode == 200) {
+      return ApiResponse.success(decoded);
+    }
+    return ApiResponse.error(decoded);
+  }
+
   /// 데이터랩 대시보드 분포/백분위 통계. resortId가 있으면 그 스키장만.
   /// 응답: slope_count/ride_time/ride_distance/avg_speed/max_speed/score 각
   /// {bins,my_value,my_bin,top_pct,n,min,max} + radar(6축).

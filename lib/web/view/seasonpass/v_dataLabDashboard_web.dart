@@ -2012,7 +2012,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value: myMean == null ? '-' : '${myMean.toStringAsFixed(1)}m',
       chartFill: true,
       headerControl: _statModeDropdown(
-        const ['턴 평균 반경', '턴 밸런스'],
+        const ['턴 평균 반경', '턴 분포도'],
         _turnMode,
         (v) => setState(() => _turnMode = v),
       ),
@@ -3901,6 +3901,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       message: '26/27 시즌권 이용중',
       primaryLabel: '확인',
       filledPrimary: false,
+      extraLabel: '결제 내역',
+      onExtra: () => showDataLabPaymentInfoPopup(context, _vm),
     );
   }
 

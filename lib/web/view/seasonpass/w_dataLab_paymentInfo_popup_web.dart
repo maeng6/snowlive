@@ -121,11 +121,13 @@ class _PaymentInfoCard extends StatelessWidget {
     final status = h['status']?.toString();
     final refundReq = h['refund_request']?.toString();
     final isCoupon = h['is_coupon'] == true;
+    // 환불 거절(REJECTED)이면 다시 신청할 수 있어야 하므로, 아직 환불 자격(7일 이내·
+    // 실결제)이 남아 있으면 '환불 요청' 버튼을 다시 띄운다. 접수중(REQUESTED)·완료만 버튼 숨김.
     final refundable =
         !isCoupon &&
         h['refund_status'] == null &&
         h['refundable'] == true &&
-        refundReq == null;
+        (refundReq == null || refundReq == 'REJECTED');
 
     String statusText;
     Color statusColor;
@@ -173,6 +175,15 @@ class _PaymentInfoCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: _refundButton(context, h['order_id']?.toString() ?? ''),
+            ),
+          ] else if (refundReq == 'REJECTED') ...[
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: _rejectedButton(
+                context,
+                h['refund_admin_note']?.toString() ?? '',
+              ),
             ),
           ],
         ],
@@ -236,6 +247,36 @@ class _PaymentInfoCard extends StatelessWidget {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 12,
             color: SDSColor.gray900,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// 환불 거절됨 — 환불 신청 버튼 자리에 회색으로. 누르면 거절 사유를 다이얼로그로.
+  Widget _rejectedButton(BuildContext context, String reason) => SizedBox(
+    height: _kRefundBtnH,
+    width: 80,
+    child: InkWell(
+      onTap: () => showWebAlertDialog(
+        context: context,
+        title: '환불 거절됨',
+        message: reason.trim().isEmpty
+            ? '환불 요청이 거절되었습니다.\n자세한 내용은 고객센터로 문의해 주세요.'
+            : reason.trim(),
+      ),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: SDSColor.gray200),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          '환불 거절됨',
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 12,
+            color: SDSColor.gray500,
           ),
         ),
       ),

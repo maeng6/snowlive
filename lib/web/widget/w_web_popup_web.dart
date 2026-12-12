@@ -208,6 +208,37 @@ Future<bool> showWebConfirmDialog({
   return result ?? false;
 }
 
+/// 안내 전용 다이얼로그 — 버튼 하나(확인)만. 환불 거절 사유 등 읽기용 메시지에 쓴다.
+Future<void> showWebAlertDialog({
+  required BuildContext context,
+  required String title,
+  String? message,
+  String confirmLabel = '확인',
+}) async {
+  await showWebOverlayModal<bool>(
+    context: context,
+    builder: (_, close) => _WebPopupCard(
+      title: title,
+      message: message,
+      bottomPadding: 24,
+      buttonsGap: 20,
+      buttons: TextButton(
+        onPressed: () => close(true),
+        style: _noSplashStyle(),
+        child: _HoverFade(
+          child: Text(
+            confirmLabel,
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 17,
+              color: SDSColor.snowliveBlue,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// 크루 가입 신청 — 신청 메시지를 입력받는 다이얼로그(앱과 동일한 UX).
 /// 반환: `null`=취소 / 문자열=신청 메시지.
 ///
@@ -461,6 +492,9 @@ Future<bool> showWebBoxPopup({
   String? secondaryLabel,
   bool barrierDismissible = true,
   bool filledPrimary = true,
+  // 확인 버튼 위에 얹는 보조 액션(예: '결제 내역'). 누르면 팝업을 닫고 onExtra 실행.
+  String? extraLabel,
+  VoidCallback? onExtra,
 }) async {
   final result = await showWebOverlayModal<bool>(
     context: context,
@@ -474,6 +508,41 @@ Future<bool> showWebBoxPopup({
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (extraLabel != null) ...[
+            SizedBox(
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () {
+                  close(true);
+                  onExtra?.call();
+                },
+                style: _noSplashStyle().copyWith(
+                  elevation: const WidgetStatePropertyAll(0),
+                  shape: WidgetStatePropertyAll(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                  ),
+                  backgroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.hovered)
+                        ? Color.alphaBlend(
+                            Colors.black.withValues(alpha: 0.1),
+                            SDSColor.snowliveBlue,
+                          )
+                        : SDSColor.snowliveBlue,
+                  ),
+                ),
+                child: Text(
+                  extraLabel,
+                  style: SDSTextStyle.bold.copyWith(
+                    fontSize: 16,
+                    color: SDSColor.snowliveWhite,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           SizedBox(
             height: 48,
             child: filledPrimary

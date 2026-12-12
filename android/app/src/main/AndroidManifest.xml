@@ -39,6 +39,38 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
+        <!-- 토스페이먼츠 결제: 간편결제·카드사 앱을 커스텀 스킴/마켓으로 띄울 때
+             Android 11+ 패키지 가시성 때문에 각 스킴을 선언해야 실행된다. -->
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="market" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="intent" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="supertoss" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="kakaopay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="kakaotalk" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="payco" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="ispmobile" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="hdcardappcardansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="smhyundaiansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="shinhan-sr-ansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="smshinhanansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="kb-acp" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="kb-auth" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="liivbank" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="newliiv" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="nhallonepayansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="nonghyupcardansimclick" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="lottesmartpay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="lotteappcard" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="cloudpay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="hanaskcardmobileportal" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="citispay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="citimobileapp" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="wooripay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="com.wooricard.wpay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="mpocket.online.ar" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="samsungpay" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="tauthlink" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="ktauthexternalcall" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="upluscorporation" /></intent>
     </queries>
 
     <!-- 앱 설정 -->

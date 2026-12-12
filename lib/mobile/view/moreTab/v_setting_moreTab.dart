@@ -3,10 +3,7 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_licenseListPage.dart';
 import 'package:com.snowlive/mobile/view/moreTab/v_notificationSetting_moreTab.dart';
-import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
-import 'package:com.snowlive/mobile/service/field_log.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:com.snowlive/mobile/util/datalab_entry.dart';
+import 'package:com.snowlive/mobile/view/moreTab/v_promotionCode_moreTab.dart';
 import 'package:com.snowlive/mobile/view/v_webPage.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_authcheck.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_login.dart';
@@ -24,11 +21,6 @@ class Setting_moreTabView extends StatelessWidget {
   final AuthCheckViewModel _authCheckViewModel = Get.find<AuthCheckViewModel>();
   final LoginViewModel _loginViewModel = Get.find<LoginViewModel>();
   final UserViewModel _userViewModel = Get.find<UserViewModel>();
-
-  /// 빌드마다 다시 묻지 않게 한 번만 만들어 둔다.
-  late final Future<bool> _dataLabVisible = dataLabVisible(
-    _userViewModel.user.user_id,
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -52,36 +44,15 @@ class Setting_moreTabView extends StatelessWidget {
           child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListView(
+            // ListTile ink/배경은 가장 가까운 Material에 그려진다. 페이지 전환 중
+            // 상위에 들어오는 ColoredBox가 이를 가려 경고가 뜨므로, 리스트를 투명
+            // Material로 감싸 ListTile 바로 위에 Material 조상을 보장한다.
+            Material(
+              type: MaterialType.transparency,
+              child: ListView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                // 데이터랩(유료 라이딩 데이터) — 웹과 동일하게 테스트 대상에게만 노출.
-                FutureBuilder<bool>(
-                  future: _dataLabVisible,
-                  builder: (context, snap) {
-                    if (snap.data != true) return const SizedBox.shrink();
-                    return ListTile(
-                      contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                      minVerticalPadding: 20,
-                      // 데이터랩은 웹(스라웹 /season-pass)에서 제공한다. 앱은 인앱
-                      // 웹뷰로 그대로 띄운다(기존 궤적 리스트 화면은 폐지). QA 호스트를
-                      // 쓰는 이유: 데이터랩 개선은 웹 QA에 먼저 배포되므로 테스터가
-                      // 최신본을 본다. 해시 라우팅이라 '#/season-pass'.
-                      onTap: openDataLabWeb,
-                      title: Text(
-                        '라이브로그',
-                        style: SDSTextStyle.bold.copyWith(
-                            fontSize: 15, color: SDSColor.gray900),
-                      ),
-                      trailing: Image.asset(
-                        'assets/imgs/icons/icon_arrow_g.png',
-                        height: 24,
-                        width: 24,
-                      ),
-                    );
-                  },
-                ),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
                   minVerticalPadding: 20,
@@ -163,6 +134,24 @@ class Setting_moreTabView extends StatelessWidget {
                     width: 24,
                   ),
                 ),
+                // 프로모션 코드 입력 — 코드로 혜택(유료기능) 해금. 전 유저 노출.
+                ListTile(
+                  contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                  minVerticalPadding: 20,
+                  onTap: () {
+                    Get.to(() => const PromotionCodeView());
+                  },
+                  title: Text(
+                    '프로모션 코드 입력',
+                    style: SDSTextStyle.bold.copyWith(
+                        fontSize: 15, color: SDSColor.gray900),
+                  ),
+                  trailing: Image.asset(
+                    'assets/imgs/icons/icon_arrow_g.png',
+                    height: 24,
+                    width: 24,
+                  ),
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
                   minVerticalPadding: 20,
@@ -184,53 +173,7 @@ class Setting_moreTabView extends StatelessWidget {
                 // (라이브 알림 메뉴 제거: 자동 라이브온 2개 토글은 '알림' 페이지로 이동)
                 // (라이딩 궤적·친구 실시간 위치 메뉴 제거: 친구 바텀시트 탭으로 이동)
                 // (로그 전송 버튼 제거: 전 유저가 라이브오프 때마다 자동 업로드 — 수동 전송 불필요)
-                // [필드테스트] 자동 라이브온/백그라운드 기록 영구 로그 공유·초기화.
-                // 테스터(서버 is_test_user)에게만 노출 — 자동 라이브온 노출모드(전체ON 포함)와 무관.
-                // FieldLog.enabled=false면 완전 숨김.
-                if (FieldLog.enabled && AutoLiveOnService.to.isTester.value) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                    minVerticalPadding: 20,
-                    onTap: () async {
-                      final path = await FieldLog.buildCombined();
-                      if (path == null) {
-                        Get.snackbar('필드로그', '남은 로그가 없습니다.');
-                        return;
-                      }
-                      final box = context.findRenderObject() as RenderBox?;
-                      await Share.shareXFiles(
-                        [XFile(path)],
-                        text: '스노우라이브 자동 라이브온 필드테스트 로그',
-                        sharePositionOrigin: box != null
-                            ? box.localToGlobal(Offset.zero) & box.size
-                            : null,
-                      );
-                    },
-                    title: Text(
-                      '필드테스트 로그 공유',
-                      style: SDSTextStyle.bold
-                          .copyWith(fontSize: 15, color: SDSColor.gray900),
-                    ),
-                    trailing: Image.asset(
-                      'assets/imgs/icons/icon_arrow_g.png',
-                      height: 24,
-                      width: 24,
-                    ),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                    minVerticalPadding: 20,
-                    onTap: () async {
-                      await FieldLog.clear();
-                      Get.snackbar('필드로그', '초기화 완료 — 새 테스트를 시작하세요.');
-                    },
-                    title: Text(
-                      '필드테스트 로그 초기화',
-                      style: SDSTextStyle.bold
-                          .copyWith(fontSize: 15, color: SDSColor.gray500),
-                    ),
-                  ),
-                ],
+                // (필드테스트 로그 공유·초기화 메뉴 제거)
                 Divider(height: 50, color: SDSColor.gray100),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
@@ -352,6 +295,7 @@ class Setting_moreTabView extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
             ),
             Padding(
               padding: EdgeInsets.only(left: 5, top: 8),

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class WebPage extends StatefulWidget {
@@ -22,7 +23,89 @@ class _WebPageState extends State<WebPage> {
     // ✅ WebViewController 초기화 (WebView 대신)
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      // 토스페이먼츠 결제 시 카카오페이·토스·삼성페이·카드사 앱은 http(s)가
+      // 아닌 intent:// 또는 커스텀 스킴(supertoss://, kakaotalk:// 등)으로 뜬다.
+      // 웹뷰는 http(s)만 처리하므로, 그 외 스킴은 가로채 외부 앱으로 띄운다.
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (req) {
+            final url = req.url;
+            if (url.startsWith('http://') || url.startsWith('https://') ||
+                url.startsWith('about:') || url.startsWith('data:') ||
+                url.startsWith('javascript:') || url.startsWith('blob:')) {
+              return NavigationDecision.navigate;
+            }
+            // 그 외(intent://, 앱 스킴 등)는 외부 앱으로 넘긴다.
+            _launchExternal(url);
+            return NavigationDecision.prevent;
+          },
+        ),
+      )
       ..loadRequest(_withInAppFlag(widget.url ?? 'https://example.com'));
+  }
+
+  /// 결제·인증 앱을 외부로 띄운다. 안드로이드 intent:// 는 실제 스킴/폴백/
+  /// 마켓으로 변환해서 실행한다. iOS·그 외 커스텀 스킴은 그대로 외부 실행.
+  Future<void> _launchExternal(String url) async {
+    try {
+      if (url.startsWith('intent://')) {
+        await _launchAndroidIntent(url);
+        return;
+      }
+      final uri = Uri.parse(url);
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // 설치 안 됨 등으로 실패하면 조용히 무시(사용자가 다른 결제수단 선택).
+    }
+  }
+
+  /// Android `intent://host/path#Intent;scheme=S;package=P;S.browser_fallback_url=U;end`
+  /// 를 파싱해 ①앱 스킴으로 실행 → 실패 시 ②fallback URL → ③마켓(앱 설치) 순으로 시도.
+  Future<void> _launchAndroidIntent(String url) async {
+    String? scheme;
+    String? package;
+    String? fallback;
+    final hashIdx = url.indexOf('#Intent;');
+    final head = hashIdx >= 0 ? url.substring('intent://'.length, hashIdx) : '';
+    if (hashIdx >= 0) {
+      final frag = url.substring(hashIdx + '#Intent;'.length);
+      for (final part in frag.split(';')) {
+        if (part.startsWith('scheme=')) scheme = part.substring(7);
+        else if (part.startsWith('package=')) package = part.substring(8);
+        else if (part.startsWith('S.browser_fallback_url=')) {
+          fallback = Uri.decodeFull(part.substring('S.browser_fallback_url='.length));
+        }
+      }
+    }
+    // ① 실제 앱 스킴으로 실행 (scheme://host/path)
+    if (scheme != null && scheme.isNotEmpty && head.isNotEmpty) {
+      try {
+        if (await launchUrl(Uri.parse('$scheme://$head'),
+            mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      } catch (_) {}
+    }
+    // ② 브라우저 폴백 URL
+    if (fallback != null && fallback.isNotEmpty) {
+      try {
+        if (await launchUrl(Uri.parse(fallback),
+            mode: LaunchMode.externalApplication)) {
+          return;
+        }
+      } catch (_) {}
+    }
+    // ③ 플레이스토어로 앱 설치 유도
+    if (package != null && package.isNotEmpty) {
+      try {
+        await launchUrl(Uri.parse('market://details?id=$package'),
+            mode: LaunchMode.externalApplication);
+      } catch (_) {
+        await launchUrl(
+            Uri.parse('https://play.google.com/store/apps/details?id=$package'),
+            mode: LaunchMode.externalApplication);
+      }
+    }
   }
 
   /// 스라웹(snowlive.kr / *.web.app)을 인앱 웹뷰로 열 때 inapp=1을 붙여

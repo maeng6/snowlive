@@ -829,21 +829,30 @@ class _HourBarsPainter extends CustomPainter {
       gradient: gradient,
     );
 
-    // 바닥 시각 라벨 0·6·12·18·24.
-    for (final h in [0, 6, 12, 18, 24]) {
+    // x축 바닥선 — 막대가 바닥에 걸리는 기준선을 가로로 긋는다.
+    canvas.drawLine(
+      Offset(0, baseY),
+      Offset(size.width, baseY),
+      Paint()
+        ..color = DataLabStyle.tableLine
+        ..strokeWidth = 1,
+    );
+
+    // 바닥 시각 라벨 — 모든 시간(0~23시)을 각 칸 가운데에 찍는다.
+    // 24칸이라 라벨이 촘촘하므로 폰트를 한 단계 줄이고, 양끝만 clamp.
+    final labelFont = math.min(_kAxisLabelFont, 8.0);
+    for (var h = 0; h < 24; h++) {
       final tp = TextPainter(
         text: TextSpan(
           text: '$h',
           style: SDSTextStyle.regular.copyWith(
-            fontSize: _kAxisLabelFont,
+            fontSize: labelFont,
             color: DataLabStyle.subTextColor,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      // 막대는 칸 가운데에 선다 — 라벨을 칸 경계(slot * h)에 찍으면
-      // 반 칸(slot/2)만큼 왼쪽으로 밀려 막대와 어긋나 보인다.
-      // 24는 막대가 없는 '하루 끝'이라 clamp로 오른쪽 끝에 붙는다.
+      // 막대는 칸 가운데에 선다 — 라벨도 칸 가운데에 맞춘다.
       var x = slot * h + slot / 2 - tp.width / 2;
       x = x.clamp(0.0, size.width - tp.width);
       tp.paint(canvas, Offset(x, baseY + _kAxisLabelGap));
