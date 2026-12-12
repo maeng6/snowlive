@@ -2,63 +2,81 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 
-/// 데이터랩 전용 다크 토큰·치수.
+/// 데이터랩 전용 토큰·치수.
 ///
-/// 웹에서 콘텐츠 영역이 어두운 화면은 데이터랩뿐이라 전역 디자인 시스템에
-/// 올리지 않고 이 화면군에서만 쓴다. 헤더·사이드바(GNB)는 다른 화면과 같은
-/// 흰색 그대로다 — 어두워지는 건 콘텐츠 영역뿐이다.
+/// 처음에는 콘텐츠 영역만 어두운 다크 화면이었는데, 숫자·표가 많아 읽기
+/// 어려워 **라이트로 돌렸다**(사용자 확정). 색은 되도록 기존 SDS 토큰을
+/// 그대로 쓴다. 헤더·사이드바(GNB)는 원래부터 다른 화면과 같은 흰색이다.
 ///
-/// 색은 되도록 기존 SDS 토큰을 그대로 쓴다(#111111=gray900, #222222=gray800,
-/// #3D83ED=snowliveBlue). 토큰으로 못 덮는 건 [chipBg] 하나다.
+/// 궤적 캔버스([canvasBg])만 어둡게 남는다 — 3D·위성지도 위라 밝게 하면
+/// 궤적 선이 묻힌다.
 class DataLabStyle {
-  /// 페이지 배경 — 위 #111111을 30.66%까지 유지하다가 아래로 밝아진다.
-  /// 목업 끝색은 #222222(=gray800)인데 카드와 같은 색이라 아래쪽에서 카드
-  /// 경계가 묻혔다 → 한 단계 어두운 [pageGradientEnd]로 내린다.
-  static const Color pageGradientEnd = Color(0xFF1A1A1A);
+  /// 본문 글자색 — 카드/배경이 밝아져 흰색 대신 이 값을 쓴다.
+  /// 보조 글자는 [subText]·[dimText] 불투명도를 씌워 쓴다.
+  static const Color text = SDSColor.gray900;
+
+  /// 어두운 면(페이지 배경·상단 바·궤적 캔버스) 위 글자.
+  static const Color onCanvas = SDSColor.snowliveWhite;
+  static const Color onPage = SDSColor.snowliveWhite;
+
+  /// 페이지 배경 — 어두운 단색. 카드만 밝아서 카드가 또렷하게 떠 보인다.
+  /// 그라데이션 구조는 남겨 두고 양끝을 같은 색으로 둬 위아래 변화가 없다.
+  static const Color pageGradientEnd = SDSColor.gray800;
 
   static const LinearGradient pageGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [SDSColor.gray900, SDSColor.gray900, pageGradientEnd],
+    colors: [SDSColor.gray800, SDSColor.gray800, pageGradientEnd],
     stops: [0, 0.3066, 1],
   );
 
-  /// 카드 표면(#222222).
-  static const Color cardBg = SDSColor.gray800;
+  /// 페이지 바탕 단색(그라데이션 시작색) — 상단 고정 바·스크롤 영역처럼
+  /// 그라데이션을 깔 수 없는 자리에서 쓴다.
+  static const Color pageBg = SDSColor.gray800;
 
-  /// 카드 그림자 — **비운다**(사용자 확정).
-  ///
-  /// 목업은 `0 4 20 rgba(0,0,0,0.08)`인데 다크 배경에서는 쓸 수가 없다.
-  /// 카드 둘레가 #111(밝기 17)이라 검정까지 17단계뿐이다 → 8%면 17 → 16으로
-  /// 한 단계라 띠가 지고, 띠가 안 질 만큼 진하게 하면 그림자가 아니라 검은
-  /// 후광이 된다. 카드(#222)와 배경(#111)의 면 대비만으로 이미 떠 보인다.
-  ///
-  /// 다시 넣게 되면 그림자보다 **윗면 1px 하이라이트**(흰색 5% 선)가 맞다 —
-  /// 가는 선이라 계조 문제가 없다.
+  /// 카드 표면 — 어두운 배경 위에 뜨는 밝은 면.
+  static const Color cardBg = SDSColor.snowliveWhite;
+
+  /// 카드 그림자 — **비운다**(사용자 확정). 배경([pageBg])과 카드(흰색)의
+  /// 면 대비만으로 충분히 떠 보인다. 목업값은 `0 4 20 rgba(0,0,0,0.08)`.
   static const List<BoxShadow> cardShadow = [];
+
+  /// 카드 테두리 — 그림자를 비운 대신 둘레에 연회색 선을 둔다.
+  /// 웹 공통 연회색 라인과 같은 gray100(SDS에 150 단계는 없다).
+  static const Color cardBorder = SDSColor.gray100;
 
   /// 카드 라운드 — 통계 카드 12, '내 라이딩' 리스트 카드 20(목업).
   static const double cardRadius = 12;
   static const double listCardRadius = 20;
 
-  /// 카드 위에 한 단계 더 눌러 앉는 행 — #111111을 50%로 깐다.
-  static const Color rowBg = SDSColor.gray900;
-  static const double rowOpacity = 0.5;
+  /// 카드 위에 한 단계 더 눌러 앉는 행.
+  static const Color rowBg = SDSColor.gray50;
+  static const double rowOpacity = 1;
 
-  /// 표 헤더·보조 버튼 바탕. gray900과 gray800 사이라 토큰이 없다.
-  static const Color chipBg = Color(0xFF1B1B1B);
+  /// 표 헤더·보조 버튼 바탕.
+  static const Color chipBg = SDSColor.gray100;
 
-  /// 상단 필터칩 테두리(목업 #444).
-  static const Color chipBorder = Color(0xFF444444);
+  /// 어두운 페이지 배경 위에 얹는 알약(상단 필터칩) — 배경(gray800)보다
+  /// 한 단계 눌러 깔고 테두리로 윤곽을 잡는다(사용자 확정).
+  static const Color chipOnPageBg = SDSColor.gray900;
+  static const Color chipOnPageBorder = SDSColor.gray700;
 
-  /// 표 행의 '경로 보기' 버튼 — 카드(#222)보다 한 단계 밝다(목업 #2C2C2C).
-  static const Color rowButtonBg = Color(0xFF2C2C2C);
+  /// 상단 바 밑단 선 — 배경(gray800)보다 한 단계 어두운 회색.
+  static const Color barLine = SDSColor.gray900;
+
+  /// 상단 필터칩 테두리.
+  static const Color chipBorder = SDSColor.gray200;
+
+  /// 표 행의 '경로 보기' 버튼 — 행마다 반복되므로 면으로 채우지 않고
+  /// 흰 바탕 + 테두리로 윤곽만 잡는다(사용자 확정).
+  static const Color rowButtonBg = SDSColor.snowliveWhite;
+  static const Color rowButtonBorder = SDSColor.gray200;
 
   /// 궤적 캔버스 바탕 — 궤적 팝업·여러 경로 팝업이 같이 쓴다(목업 #1D1E1F).
   static const Color canvasBg = Color(0xFF1D1E1F);
 
-  /// 표 행 구분선 — 흰색이 아니라 **검정 20%**다(목업 방식).
-  static const Color tableLine = Color(0x33000000);
+  /// 표 행 구분선 — 밝은 바탕이라 연회색 선이다(웹 공통 라인과 같은 gray100).
+  static const Color tableLine = SDSColor.gray100;
 
   /// 박스 버튼 hover 규칙.
   /// - **밝은 바탕**(흰색·gray100·파랑): 바탕 위에 [hoverScrim]을 덮어 살짝 어둡게.
@@ -69,6 +87,10 @@ class DataLabStyle {
 
   /// 밝은 바탕 버튼의 hover 바탕색.
   static Color hovered(Color base) => Color.alphaBlend(hoverScrim, base);
+
+  /// 보조 설명 글자(그래프 캡션·축 라벨). 밝은 바탕에서는 본문색에
+  /// 불투명도를 씌우는 것보다 회색 토큰을 그대로 쓰는 게 또렷하다.
+  static const Color subTextColor = SDSColor.gray500;
 
   /// 본문 보조 텍스트 불투명도(설명 30% / 서브카피 50%).
   static const double dimText = 0.3;

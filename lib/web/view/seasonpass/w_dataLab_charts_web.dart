@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:flutter/material.dart';
 
 /// 데이터랩 통계 카드의 차트들.
@@ -108,7 +109,7 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
                   ? BoxDecoration(
                       border: Border(
                         bottom: BorderSide(
-                          color: SDSColor.snowliveWhite.withOpacity(0.12),
+                          color: DataLabStyle.text.withOpacity(0.12),
                           width: 1,
                         ),
                       ),
@@ -286,7 +287,7 @@ class DataLabLineChart extends StatelessWidget {
     final labelStyle = SDSTextStyle.regular.copyWith(
       fontSize: 12,
       height: _kTickH / 12,
-      color: SDSColor.snowliveWhite.withOpacity(0.2),
+      color: DataLabStyle.text.withOpacity(0.2),
     );
     // 목업과 같은 4줄(0 · 1/3 · 2/3 · 최대).
     final ticks = [top, top * 2 / 3, top / 3, 0.0];
@@ -531,7 +532,7 @@ class DataLabDistributionChart extends StatelessWidget {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 11,
             height: 14 / 11,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
           ),
         ),
       ),
@@ -608,7 +609,7 @@ class DataLabRadarChart extends StatelessWidget {
       style: SDSTextStyle.regular.copyWith(
         fontSize: labelSize,
         height: 16 / labelSize,
-        color: SDSColor.snowliveWhite.withOpacity(0.3),
+        color: DataLabStyle.subTextColor,
       ),
     );
     if (toRight) {
@@ -631,7 +632,7 @@ class DataLabRadarChart extends StatelessWidget {
         style: SDSTextStyle.regular.copyWith(
           fontSize: labelSize,
           height: 16 / labelSize,
-          color: SDSColor.snowliveWhite.withOpacity(0.3),
+          color: DataLabStyle.subTextColor,
         ),
       ),
     );
@@ -662,7 +663,7 @@ class _RadarPainter extends CustomPainter {
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = SDSColor.snowliveBlack.withOpacity(0.3);
+      ..color = DataLabStyle.text.withOpacity(0.12);
 
     // 바깥 테두리 + **안쪽 링 하나**(목업은 바깥의 0.5 자리) + 중심에서
     // 각 축으로 뻗는 살.
@@ -835,7 +836,7 @@ class _HourBarsPainter extends CustomPainter {
           text: '$h',
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kAxisLabelFont,
-            color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
+            color: DataLabStyle.subTextColor,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -923,7 +924,7 @@ class _CategoryBarsPainter extends CustomPainter {
             text: labels[i],
             style: SDSTextStyle.regular.copyWith(
               fontSize: _kAxisLabelFont,
-              color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
+              color: DataLabStyle.subTextColor,
             ),
           ),
           textDirection: TextDirection.ltr,

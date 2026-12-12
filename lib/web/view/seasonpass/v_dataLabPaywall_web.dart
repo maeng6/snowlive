@@ -109,7 +109,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
     style: SDSTextStyle.extraBold.copyWith(
       fontSize: 24,
       height: 29 / 24,
-      color: SDSColor.snowliveWhite,
+      color: DataLabStyle.text,
     ),
   );
 
@@ -121,7 +121,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
       style: SDSTextStyle.regular.copyWith(
         fontSize: 15,
         height: 16 / 13,
-        color: SDSColor.snowliveWhite,
+        color: DataLabStyle.text,
       ),
     ),
   );
@@ -155,7 +155,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   '시즌권 혜택',
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -165,7 +165,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   '라이딩 상세 데이터',
                   style: SDSTextStyle.regular.copyWith(
                     fontSize: _tablet ? 12 : 13,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -197,7 +197,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
           title,
           style: SDSTextStyle.bold.copyWith(
             fontSize: _tablet ? 14 : 15,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
           ),
         ),
         const SizedBox(height: 4),
@@ -215,7 +215,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               softWrap: false,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _tablet ? 12 : 13,
-                color: SDSColor.snowliveWhite,
+                color: DataLabStyle.text,
               ),
             ),
           ),
@@ -258,7 +258,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DataLabCheck(checked: checked, size: 24),
+          DataLabCheck(onDark: false, checked: checked, size: 24),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -266,7 +266,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _tablet ? 13 : 14,
                 height: 20 / (_tablet ? 13 : 14),
-                color: SDSColor.snowliveWhite,
+                color: DataLabStyle.text,
               ),
             ),
           ),
@@ -306,7 +306,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 )
               : Text(
@@ -314,9 +314,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
                     height: 20 / 16,
-                    color: SDSColor.snowliveWhite.withOpacity(
-                      enabled ? 1 : 0.4,
-                    ),
+                    color: DataLabStyle.text.withOpacity(enabled ? 1 : 0.4),
                   ),
                 ),
         ),
@@ -343,8 +341,8 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         // 텍스트류 hover 공통 — 60%로 흐려진다.
         foregroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.hovered)
-              ? SDSColor.snowliveWhite.withOpacity(0.6)
-              : SDSColor.snowliveWhite,
+              ? DataLabStyle.text.withOpacity(0.6)
+              : DataLabStyle.text,
         ),
       ),
       child: Text(

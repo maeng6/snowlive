@@ -64,6 +64,11 @@ const double _kChartCaptionFont = 12;
 /// '표시할 필드' 팝업 카드 폭 — 항목이 한 줄짜리라 날짜 팝업(390)보다 좁다.
 const double _kFieldMenuW = 320;
 
+/// 카드 머리줄에 서는 알약 높이 — 상위% 배지와 보기 전환 드롭다운이
+/// 같은 줄에 나란히 서므로 **같은 값으로 못 박는다**(패딩으로 맞추면
+/// 글줄·아이콘 크기가 달라 미세하게 어긋난다).
+const double _kHeaderChipH = 27;
+
 const double _kStatLabelFont = 14;
 const double _kLabelValueGap = 1;
 const double _kLabelValueGapMobile = 3;
@@ -425,9 +430,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: _kChartCaptionFont,
             height: 1.0,
-            color: on
-                ? SDSColor.snowliveWhite
-                : SDSColor.gray900.withOpacity(0.6),
+            color: on ? DataLabStyle.text : DataLabStyle.text.withOpacity(0.4),
           ),
         ),
       ),
@@ -442,12 +445,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final d = _distFor(key);
     if (d == null || d.topPct == null) return const SizedBox.shrink();
     return Container(
-      // 세로 5 → 테두리 포함 높이 23(폰트 11 + 5·2 + 테두리 1·2).
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      height: _kHeaderChipH,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: c.withOpacity(0.12),
+        color: c.withOpacity(0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.withOpacity(0.5), width: 1),
+        border: Border.all(color: c.withOpacity(0.15), width: 1),
       ),
       child: Text(
         topPctLabel(d.topPct),
@@ -725,14 +729,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     return Container(
       key: _scrollAreaKey,
       // 콘텐츠가 뷰포트보다 짧을 때를 위한 바탕(그라데이션 시작색).
-      color: SDSColor.gray900,
+      color: DataLabStyle.pageBg,
       child: Stack(
         children: [
           RefreshIndicator(
             // 당겨서 새로고침(앱 인앱 웹뷰). 콘텐츠가 짧아도 당길 수 있게
             // AlwaysScrollable로 둔다.
             onRefresh: _refresh,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
             backgroundColor: DataLabStyle.cardBg,
             child: SingleChildScrollView(
               controller: _scrollCtrl,
@@ -987,7 +991,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Container(
-        color: SDSColor.gray900,
+        // 페이지 배경과 같은 색이어야 바가 고정됐을 때 경계가 안 보인다.
+        color: DataLabStyle.pageBg,
         // 위쪽 여백을 바가 품는다 — 상단에 고정됐을 때 헤더에 딱 붙지 않게
         // 하면서, 그 틈으로 카드가 비치지 않도록 바탕까지 같이 덮는다.
         // 좌우 여백은 여기서 준다 — 바탕과 밑단 선은 화면 끝까지 가야 한다.
@@ -1031,7 +1036,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             final lineOp = (offset / _kMobileBarTop).clamp(0.0, 1.0);
             return Container(
               height: 1,
-              color: SDSColor.snowliveWhite.withOpacity(0.08 * lineOp),
+              color: DataLabStyle.barLine.withOpacity(lineOp),
             );
           },
         ),
@@ -1106,7 +1111,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               child: Container(
                 width: double.infinity,
                 decoration: const BoxDecoration(
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                   borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -1256,7 +1261,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         label,
         style: SDSTextStyle.bold.copyWith(
           fontSize: 16,
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
       ),
     ),
@@ -1303,7 +1308,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           width: 1,
           height: 15,
           margin: const EdgeInsets.symmetric(horizontal: 10),
-          color: SDSColor.gray700,
+          color: DataLabStyle.onPage.withOpacity(0.25),
         ),
         _mobileTabText('전체 라이딩 기록', 1),
         const Spacer(),
@@ -1331,9 +1336,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           width: 18,
           height: height,
           colorFilter: ColorFilter.mode(
-            on
-                ? SDSColor.snowliveWhite
-                : SDSColor.snowliveWhite.withOpacity(0.15),
+            on ? DataLabStyle.text : DataLabStyle.text.withOpacity(0.15),
             BlendMode.srcIn,
           ),
         ),
@@ -1364,7 +1367,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         label,
         style: SDSTextStyle.bold.copyWith(
           fontSize: 16,
-          color: on ? SDSColor.snowliveWhite : SDSColor.gray600,
+          color: on
+              ? DataLabStyle.onPage
+              : DataLabStyle.onPage.withOpacity(0.45),
         ),
       ),
     );
@@ -1383,7 +1388,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         // 모바일만 줄 높이를 100%로 — 글상자를 글자 크기(_kMobileTitleH)와 같게
         // 묶어야 아래 고정 바의 기준 y가 맞는다. 기본 행간이면 29로 늘어난다.
         height: _mobile ? 1.0 : null,
-        color: SDSColor.snowliveWhite,
+        color: DataLabStyle.onPage,
       ),
     ),
   );
@@ -1538,7 +1543,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           : DataLabCategoryBars(
               values: _countByWeekday(),
               labels: _weekdayLabels,
-              gradient: const [Color(0xFF3D83ED), Color(0xFF234B87)],
+              gradient: const [Color(0xFF3D83ED), Color(0xFF2E66B8)],
             ),
     );
   }
@@ -1574,7 +1579,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             )
           : DataLabHourClock(
               hours: _durByHour(),
-              gradient: const [Color(0xFF8B5CF6), Color(0xFF5736B7)],
+              gradient: const [Color(0xFF8B5CF6), Color(0xFF6D47D6)],
             ),
     );
   }
@@ -1616,7 +1621,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     const barGrad = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
-      colors: [Color(0xFF0B6E54), Color(0xFF2BE8B6)],
+      colors: [Color(0xFF17A37C), Color(0xFF2BE8B6)],
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1634,7 +1639,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 12,
                 height: 16 / 12,
-                color: SDSColor.snowliveWhite.withOpacity(0.5),
+                color: DataLabStyle.text.withOpacity(0.5),
               ),
             ),
           ),
@@ -1678,7 +1683,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 13,
                 height: 16 / 13,
-                color: SDSColor.snowliveWhite,
+                color: DataLabStyle.text,
               ),
             ),
           ),
@@ -1773,7 +1778,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                               title,
                               style: SDSTextStyle.bold.copyWith(
                                 fontSize: 16,
-                                color: SDSColor.snowliveWhite,
+                                color: DataLabStyle.text,
                               ),
                             ),
                           ),
@@ -1785,7 +1790,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                               child: Icon(
                                 Icons.close,
                                 size: 20,
-                                color: SDSColor.snowliveWhite.withOpacity(0.6),
+                                color: DataLabStyle.text.withOpacity(0.6),
                               ),
                             ),
                           ),
@@ -1950,7 +1955,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             style: SDSTextStyle.bold.copyWith(
               fontSize: _kTurnBalanceBigFont,
               height: 1,
-              color: SDSColor.snowliveWhite,
+              color: DataLabStyle.text,
             ),
           ),
         ),
@@ -2070,6 +2075,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         boxShadow: DataLabStyle.cardShadow,
       ),
@@ -2088,7 +2094,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 width: 1,
                 height: _tablet ? 10 : 12,
                 margin: EdgeInsets.symmetric(horizontal: _mobile ? 8 : 12),
-                color: SDSColor.snowliveWhite.withOpacity(0.12),
+                color: DataLabStyle.text.withOpacity(0.12),
               ),
               _speedTabBtn('최고 속도', 1),
               const Spacer(),
@@ -2100,7 +2106,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             '${val.toStringAsFixed(2)} km/h',
             style: SDSTextStyle.bold.copyWith(
               fontSize: _statValueFont,
-              color: SDSColor.snowliveWhite,
+              color: DataLabStyle.text,
             ),
           ),
           const SizedBox(height: 10),
@@ -2136,7 +2142,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         label,
         style: (sel ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
           fontSize: _kStatLabelFont,
-          color: SDSColor.snowliveWhite.withOpacity(sel ? 1.0 : 0.4),
+          color: DataLabStyle.text.withOpacity(sel ? 1.0 : 0.4),
         ),
       ),
     );
@@ -2151,7 +2157,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         label,
         style: SDSTextStyle.regular.copyWith(
           fontSize: _kStatLabelFont,
-          color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+          color: DataLabStyle.subTextColor,
         ),
       ),
       const SizedBox(height: 4),
@@ -2159,7 +2165,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         value,
         style: SDSTextStyle.bold.copyWith(
           fontSize: _statValueFont,
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
       ),
     ],
@@ -2265,7 +2271,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       label,
       style: SDSTextStyle.regular.copyWith(
         fontSize: _kStatLabelFont,
-        color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+        color: DataLabStyle.subTextColor,
       ),
     );
     final labelWidget = labelTip == null
@@ -2283,13 +2289,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value,
       style: SDSTextStyle.bold.copyWith(
         fontSize: valueSize ?? _statValueFont,
-        color: SDSColor.snowliveWhite,
+        color: DataLabStyle.text,
       ),
     );
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         boxShadow: DataLabStyle.cardShadow,
       ),
@@ -2391,7 +2398,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     axisCaption,
                     style: SDSTextStyle.regular.copyWith(
                       fontSize: _kChartAxisFont,
-                      color: SDSColor.snowliveWhite.withOpacity(0.35),
+                      color: DataLabStyle.subTextColor,
                     ),
                   ),
                 ),
@@ -2410,7 +2417,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   caption,
                   style: SDSTextStyle.regular.copyWith(
                     fontSize: _kChartCaptionFont,
-                    color: SDSColor.snowliveWhite.withOpacity(0.3),
+                    color: DataLabStyle.subTextColor,
                   ),
                 ),
                 if (captionTip != null) ...[
@@ -2428,7 +2435,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 차트 축·보조 문구 — 목업 PC 10 / 타블렛 10에서 **둘 다 +2**.
   TextStyle get _axisLabelStyle => SDSTextStyle.regular.copyWith(
     fontSize: 12,
-    color: SDSColor.snowliveWhite.withOpacity(0.2),
+    color: DataLabStyle.subTextColor,
   );
 
   // ───────────────────────── 내 라이딩 ─────────────────────────
@@ -2605,6 +2612,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: DataLabStyle.cardBg,
+          border: Border.all(color: DataLabStyle.cardBorder),
           borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         ),
         child: Row(
@@ -2614,13 +2622,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 '내 라이딩',
                 style: SDSTextStyle.bold.copyWith(
                   fontSize: 16,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ),
             _fieldChip(fontSize: 13),
             const SizedBox(width: 6),
-            _smallChip('여러 경로 보기', _openMultiRoute, fontSize: 13),
+            _smallChip(
+              '여러 경로 보기',
+              _openMultiRoute,
+              fontSize: 13,
+              background: DataLabStyle.text,
+              textColor: DataLabStyle.onPage,
+            ),
           ],
         ),
       ),
@@ -2641,7 +2655,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               textAlign: TextAlign.center,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 14,
-                color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+                color: DataLabStyle.subTextColor,
               ),
             ),
           ),
@@ -2658,6 +2672,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           padding: const EdgeInsets.fromLTRB(12, 16, 0, 16),
           decoration: BoxDecoration(
             color: DataLabStyle.cardBg,
+            border: Border.all(color: DataLabStyle.cardBorder),
             borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
           ),
           clipBehavior: Clip.antiAlias,
@@ -2686,13 +2701,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 style: SDSTextStyle.bold.copyWith(
                   // 목업은 PC 16 / 타블렛 16 → 둘 다 +2.
                   fontSize: 18,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ),
             _fieldChip(),
             const SizedBox(width: 16),
-            _smallChip('여러 경로 한 번에 보기', _openMultiRoute, fontSize: 14),
+            _smallChip(
+              '여러 경로 한 번에 보기',
+              _openMultiRoute,
+              fontSize: 14,
+              background: DataLabStyle.text,
+              textColor: DataLabStyle.onPage,
+            ),
           ],
         ),
         const SizedBox(height: 20),
@@ -2711,9 +2732,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     : '조건에 맞는 라이딩이 없어요.',
                 style: SDSTextStyle.regular.copyWith(
                   fontSize: 14,
-                  color: SDSColor.snowliveWhite.withOpacity(
-                    DataLabStyle.subText,
-                  ),
+                  color: DataLabStyle.subTextColor,
                 ),
               ),
             ),
@@ -2740,7 +2759,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           g.key,
           style: SDSTextStyle.bold.copyWith(
             fontSize: 15,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
           ),
         ),
         const SizedBox(height: 10),
@@ -2772,6 +2791,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
       ),
       child: Column(
@@ -2788,7 +2808,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   overflow: TextOverflow.ellipsis,
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -2797,7 +2817,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 '${t['score'] ?? 0}점',
                 style: SDSTextStyle.bold.copyWith(
                   fontSize: 16,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ],
@@ -2808,7 +2828,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             _hmAmPm(_hm(_when(t))),
             style: SDSTextStyle.regular.copyWith(
               fontSize: 13,
-              color: SDSColor.snowliveWhite.withOpacity(0.45),
+              color: DataLabStyle.text.withOpacity(0.45),
             ),
           ),
           const SizedBox(height: 12),
@@ -2835,7 +2855,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   '경로 보기',
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 14,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -2899,7 +2919,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         overflow: TextOverflow.ellipsis,
         style: SDSTextStyle.regular.copyWith(
           fontSize: 13,
-          color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+          color: DataLabStyle.subTextColor,
         ),
       ),
       const SizedBox(height: 4),
@@ -2909,7 +2929,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         overflow: TextOverflow.ellipsis,
         style: SDSTextStyle.bold.copyWith(
           fontSize: 15,
-          color: SDSColor.snowliveWhite.withOpacity(0.85),
+          color: DataLabStyle.text.withOpacity(0.85),
         ),
       ),
     ],
@@ -3163,10 +3183,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       _ymdDotStr(key),
       maxLines: 1,
       softWrap: false,
-      style: SDSTextStyle.bold.copyWith(
-        fontSize: 16,
-        color: SDSColor.snowliveWhite,
-      ),
+      style: SDSTextStyle.bold.copyWith(fontSize: 16, color: DataLabStyle.text),
     );
     if (!pinned) {
       return SizedBox(
@@ -3226,14 +3243,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               ],
             ),
           ),
-          // 페이드 — 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
-          // 가로로 밀기 전에는 가릴 게 없어 투명하게 둔다(바탕색만).
+          // 고정 열 오른쪽 여백 — 행 색 **단색**이다.
+          // 예전에는 투명으로 빠지는 그라데이션이었는데, 그 자리에 스크롤 행
+          // 배경이 깔리지 않아 줄무늬 행에서 흰 띠로 떴다.
+          // 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
           Container(
             width: _kStickyFadeW,
             decoration: BoxDecoration(
-              border: header ? null : line,
-              gradient: LinearGradient(
-                colors: [bg.withOpacity(fade), bg.withOpacity(0)],
+              color: bg,
+              border: Border(
+                bottom: header
+                    ? BorderSide.none
+                    : const BorderSide(color: DataLabStyle.tableLine),
+                // 가로로 밀면 여기가 고정 열의 끝이라는 선을 세운다.
+                right: BorderSide(
+                  color: DataLabStyle.tableLine.withOpacity(fade),
+                ),
               ),
             ),
           ),
@@ -3253,9 +3278,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           c.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: SDSTextStyle.regular.copyWith(
+          style: SDSTextStyle.bold.copyWith(
             fontSize: _cellFont,
-            color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+            color: DataLabStyle.subTextColor,
           ),
         ),
       ),
@@ -3279,6 +3304,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   fontSize: _mobile ? 12 : 14,
                   vertical: _mobile ? 6 : 9,
                   background: DataLabStyle.rowButtonBg,
+                  borderColor: DataLabStyle.rowButtonBorder,
                 )
               : const SizedBox.shrink(),
         ),
@@ -3297,8 +3323,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             style: SDSTextStyle.regular.copyWith(
               fontSize: _cellFont,
               color: c.strong
-                  ? SDSColor.snowliveWhite
-                  : SDSColor.snowliveWhite.withOpacity(0.8),
+                  ? DataLabStyle.text
+                  : DataLabStyle.text.withOpacity(0.8),
             ),
           ),
         ),
@@ -3321,7 +3347,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   double get _labelValueGap =>
       _mobile ? _kLabelValueGapMobile : _kLabelValueGap;
 
-  double get _statValueFont => _tablet ? 20 : 24;
+  /// 카드 제목 밑 큰 수치 — 폭에 상관없이 **24**로 통일한다(사용자 확정).
+  /// 좁은 화면에서 20으로 줄이면 카드마다 숫자 크기가 달라 보인다.
+  double get _statValueFont => 24;
 
   /// 목업은 PC 12 / 타블렛 13이지만 화면에서 작아 **둘 다 +2** 했다(사용자 확정).
   double get _cellFont => _mobile ? 13 : (_tablet ? 15 : 14);
@@ -3341,7 +3369,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 한 줄 걸러 바탕을 아주 옅게 밝힌다 — 열이 많아 눈이 줄을 놓치기 쉽다.
   /// 고정 열([_stickyCell])은 바탕을 직접 칠하므로 같은 색을 섞어 쓴다.
-  static const Color _kRowStripe = Color(0x08FFFFFF);
+  static final Color _kRowStripe = SDSColor.gray100.withOpacity(0.4);
   Color _rowBg(int index) => index.isOdd
       ? Color.alphaBlend(_kRowStripe, DataLabStyle.cardBg)
       : DataLabStyle.cardBg;
@@ -3385,7 +3413,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     VoidCallback onTap, {
     double fontSize = 15,
     double vertical = (_kChipHeight - 16) / 2,
-    Color background = SDSColor.gray900,
+    Color background = DataLabStyle.chipBg,
+    Color textColor = DataLabStyle.text,
+    Color? borderColor,
   }) => DataLabHover(
     builder: (hovered) => InkWell(
       onTap: onTap,
@@ -3395,6 +3425,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         padding: EdgeInsets.symmetric(horizontal: 12, vertical: vertical),
         decoration: BoxDecoration(
           color: background,
+          border: borderColor == null ? null : Border.all(color: borderColor),
           borderRadius: BorderRadius.circular(6),
         ),
         // 글줄 16 고정 — 폰트 메트릭에 따라 버튼 높이가 들쭉날쭉하지 않게.
@@ -3404,8 +3435,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: fontSize,
             height: 16 / fontSize,
-            // 어두운 바탕이라 바탕 대신 글자를 죽여 hover를 표시한다.
-            color: SDSColor.snowliveWhite.withOpacity(
+            // 바탕 대신 글자를 죽여 hover를 표시한다.
+            color: textColor.withOpacity(
               hovered ? DataLabStyle.hoverContentOpacity : 1,
             ),
           ),
@@ -3581,10 +3612,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             child: Container(
               height: _kPcTopBarH,
               decoration: BoxDecoration(
-                color: SDSColor.gray900,
+                color: DataLabStyle.pageBg,
                 border: Border(
                   bottom: BorderSide(
-                    color: SDSColor.snowliveWhite.withOpacity(0.08 * lineOp),
+                    color: DataLabStyle.barLine.withOpacity(lineOp),
                   ),
                 ),
               ),
@@ -3632,6 +3663,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     onTap: _openFieldMenu,
     padding: const EdgeInsets.symmetric(horizontal: 10),
     shadow: false,
+    onLight: true,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3640,10 +3672,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         const Icon(
           Icons.filter_list_rounded,
           size: 16,
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
         const SizedBox(width: 5),
-        Text(_fieldChipLabel, style: dataLabChipTextStyle),
+        Text(
+          _fieldChipLabel,
+          style: dataLabChipTextStyle.copyWith(color: DataLabStyle.text),
+        ),
       ],
     ),
   );
@@ -3672,7 +3707,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: sheet ? EdgeInsets.zero : const EdgeInsets.all(24),
       builder: (_, close) => StatefulBuilder(
         builder: (ctx, setLocal) => Material(
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
           borderRadius: sheet
               ? const BorderRadius.vertical(top: Radius.circular(16))
               : BorderRadius.circular(16),
@@ -3741,7 +3776,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                         '확인',
                         style: SDSTextStyle.bold.copyWith(
                           fontSize: 16,
-                          color: SDSColor.snowliveWhite,
+                          color: DataLabStyle.text,
                         ),
                       ),
                     ),
@@ -3945,7 +3980,7 @@ const double _kChipHeight = 36;
 TextStyle get dataLabChipTextStyle => SDSTextStyle.bold.copyWith(
   fontSize: 13,
   height: 16 / 13,
-  color: SDSColor.snowliveWhite,
+  color: DataLabStyle.onPage,
 );
 
 Widget dataLabChipShell({
@@ -3956,6 +3991,10 @@ Widget dataLabChipShell({
   /// 상단 필터 바는 콘텐츠 위에 떠 있어 그림자가 필요하다.
   /// 카드 안에 있는 칩은 띄울 이유가 없어 끈다.
   bool shadow = true,
+
+  /// 흰 카드 **안**에 들어가는 칩. 상단 바(어두운 배경)용 블랙 알약이
+  /// 아니라 흰 알약 + 연회색 테두리로 간다.
+  bool onLight = false,
 }) => DataLabHover(
   builder: (hovered) => GestureDetector(
     behavior: HitTestBehavior.opaque,
@@ -3965,8 +4004,12 @@ Widget dataLabChipShell({
       alignment: Alignment.center,
       padding: padding,
       decoration: BoxDecoration(
-        color: SDSColor.gray900,
-        border: Border.all(color: DataLabStyle.chipBorder),
+        color: onLight ? DataLabStyle.cardBg : DataLabStyle.chipOnPageBg,
+        border: Border.all(
+          color: onLight
+              ? DataLabStyle.chipBorder
+              : DataLabStyle.chipOnPageBorder,
+        ),
         borderRadius: BorderRadius.circular(29),
         boxShadow: shadow
             ? [
@@ -4028,9 +4071,11 @@ class _DataLabModeChipState extends State<DataLabModeChip> {
       behavior: HitTestBehavior.opaque,
       onTap: _open,
       child: Container(
+        height: _kHeaderChipH,
+        alignment: Alignment.center,
         // 셰브론은 글리프 양옆에 자체 여백이 있어, 오른쪽을 왼쪽과 같이 주면
         // 눈으로는 더 벌어져 보인다 → 오른쪽만 줄인다.
-        padding: const EdgeInsets.only(left: 10, right: 6, top: 5, bottom: 5),
+        padding: const EdgeInsets.only(left: 10, right: 6),
         decoration: BoxDecoration(
           color: DataLabStyle.chipBg,
           borderRadius: BorderRadius.circular(999),
@@ -4042,7 +4087,7 @@ class _DataLabModeChipState extends State<DataLabModeChip> {
               widget.options[widget.value],
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 12,
-                color: SDSColor.snowliveWhite.withOpacity(0.8),
+                color: DataLabStyle.text,
               ),
             ),
             // 화살표·간격은 상단 필터 칩([DataLabDropChip])과 같은 값.
@@ -4050,7 +4095,7 @@ class _DataLabModeChipState extends State<DataLabModeChip> {
             const Icon(
               Icons.keyboard_arrow_down_rounded,
               size: 16,
-              color: SDSColor.snowliveWhite,
+              color: DataLabStyle.text,
             ),
           ],
         ),
@@ -4114,7 +4159,7 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
           const Icon(
             Icons.keyboard_arrow_down_rounded,
             size: 16,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.onPage,
           ),
         ],
       ),
@@ -4193,7 +4238,7 @@ class _BalanceMirrorPainter extends CustomPainter {
         text: '${value.toStringAsFixed(0)}%',
         style: SDSTextStyle.bold.copyWith(
           fontSize: (r * 0.62).clamp(14.0, 30.0),
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -4207,7 +4252,7 @@ class _BalanceMirrorPainter extends CustomPainter {
           text: t,
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kChartCaptionFont,
-            color: SDSColor.snowliveWhite.withOpacity(0.6),
+            color: DataLabStyle.text.withOpacity(0.6),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4338,7 +4383,7 @@ class _TurnFanPainter extends CustomPainter {
           Offset(cx, cy - rPx),
           Offset(cx, cy - toPx(0)),
           Paint()
-            ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+            ..color = DataLabStyle.text.withOpacity(0.12)
             ..strokeWidth = 1,
         );
         void sideLabel(String t, bool right_) {
@@ -4347,7 +4392,7 @@ class _TurnFanPainter extends CustomPainter {
               text: t,
               style: SDSTextStyle.bold.copyWith(
                 fontSize: _kChartAxisFont,
-                color: SDSColor.snowliveWhite.withOpacity(0.6),
+                color: DataLabStyle.text.withOpacity(0.6),
               ),
             ),
             textDirection: TextDirection.ltr,
@@ -4387,7 +4432,7 @@ class _TurnFanPainter extends CustomPainter {
         style: SDSTextStyle.regular.copyWith(
           fontSize: _kChartAxisFont,
           height: _kFanAxisLineH / 10,
-          color: SDSColor.snowliveWhite.withOpacity(0.35),
+          color: DataLabStyle.text.withOpacity(0.35),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -4397,7 +4442,7 @@ class _TurnFanPainter extends CustomPainter {
     // 바닥 눈금 — 0 / 중간 / 최대(m).
     // 선 농도는 옆 '턴 평균 반경' 카드의 가운데 선과 같은 값(흰색 12%).
     final tickPaint = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+      ..color = DataLabStyle.text.withOpacity(0.12)
       ..strokeWidth = 1;
     canvas.drawLine(Offset(cx - rPx, cy), Offset(cx + rPx, cy), tickPaint);
     for (final m in [0.0, maxM / 2, maxM]) {
@@ -4407,7 +4452,7 @@ class _TurnFanPainter extends CustomPainter {
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kChartAxisFont,
             height: _kFanAxisLineH / 10,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4475,7 +4520,7 @@ class _TurnBalanceBarsPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: right_ ? Alignment.centerLeft : Alignment.centerRight,
             end: right_ ? Alignment.centerRight : Alignment.centerLeft,
-            colors: [Color.lerp(color, Colors.black, 0.45)!, color],
+            colors: [Color.lerp(color, Colors.black, 0.25)!, color],
           ).createShader(fillRect),
       );
     }
@@ -4488,7 +4533,7 @@ class _TurnBalanceBarsPainter extends CustomPainter {
       Offset(cx, top - 4),
       Offset(cx, top + kDataLabBarW + 4),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.22)
+        ..color = DataLabStyle.text.withOpacity(0.22)
         ..strokeWidth = 1,
     );
 
@@ -4500,7 +4545,7 @@ class _TurnBalanceBarsPainter extends CustomPainter {
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kChartCaptionFont,
             height: labelH / 11,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4573,7 +4618,7 @@ class _SpeedGaugePainter extends CustomPainter {
         ..shader = SweepGradient(
           startAngle: start,
           endAngle: start + sweep,
-          colors: [Color.lerp(color, Colors.black, 0.45)!, color],
+          colors: [Color.lerp(color, Colors.black, 0.25)!, color],
         ).createShader(rect),
     );
 
@@ -4581,7 +4626,7 @@ class _SpeedGaugePainter extends CustomPainter {
     // 눈금 — 흰색 계열로 두되 농도를 낮춘다. 트랙과 같은 검정으로 두면
     // 트랙 위(안 채운 구간)의 눈금이 같은 색에 묻혀 안 보인다.
     final tickPaint = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.22)
+      ..color = DataLabStyle.text.withOpacity(0.22)
       ..strokeWidth = 2;
     Offset? zeroRight; // 눈금 '0'의 오른쪽 끝(세로 가운데)
     for (var i = 0; i <= 5; i++) {
@@ -4606,7 +4651,7 @@ class _SpeedGaugePainter extends CustomPainter {
           // 같은 카드의 km/h와 같은 크기.
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kChartAxisFont,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4629,7 +4674,7 @@ class _SpeedGaugePainter extends CustomPainter {
     final np = Offset(-nd.dy, nd.dx); // 바늘에 수직
     final hub = Offset(cx, cy - baseHalf);
     final tip = Offset(cx, cy) + nd * (r - sw - 2);
-    final needle = Paint()..color = SDSColor.snowliveWhite;
+    final needle = Paint()..color = DataLabStyle.text;
     canvas.drawPath(
       Path()
         ..moveTo(hub.dx + np.dx * baseHalf, hub.dy + np.dy * baseHalf)
@@ -4650,7 +4695,7 @@ class _SpeedGaugePainter extends CustomPainter {
           text: 'km/h',
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kChartAxisFont,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4717,7 +4762,7 @@ class _TurnBalanceSPainter extends CustomPainter {
       Offset(cx, topY),
       Offset(cx, topY + totalH),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+        ..color = DataLabStyle.text.withOpacity(0.12)
         ..strokeWidth = 1,
     );
 
@@ -4738,7 +4783,7 @@ class _TurnBalanceSPainter extends CustomPainter {
 
     // 위(밝음)→아래(어둠) 그라데이션 스트로크.
     final light = Color.lerp(color, SDSColor.snowliveWhite, 0.35)!;
-    final dark = Color.lerp(color, SDSColor.snowliveBlack, 0.35)!;
+    final dark = Color.lerp(color, SDSColor.snowliveBlack, 0.2)!;
     final rect = Rect.fromLTWH(0, topY, size.width, totalH);
     canvas.drawPath(
       path,
@@ -4769,7 +4814,7 @@ class _TurnBalanceSPainter extends CustomPainter {
           text: t,
           style: SDSTextStyle.bold.copyWith(
             fontSize: _kChartCaptionFont,
-            color: SDSColor.snowliveWhite.withOpacity(0.85),
+            color: DataLabStyle.text.withOpacity(0.85),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4865,7 +4910,7 @@ class _RadiusSemiPainter extends CustomPainter {
     }
     if (avgR > 0) {
       final dash = Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.85)
+        ..color = DataLabStyle.text.withOpacity(0.85)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6;
       const seg = 56;
@@ -4884,7 +4929,7 @@ class _RadiusSemiPainter extends CustomPainter {
       Offset(cx - maxR, cy),
       Offset(cx + maxR, cy),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.15)
+        ..color = DataLabStyle.text.withOpacity(0.15)
         ..strokeWidth = 1,
     );
   }
@@ -4958,7 +5003,7 @@ class _InfoDotState extends State<_InfoDot> {
                     // 카드 제목(_kStatLabelFont)과 같은 14 — 좁은 화면에서
                     // 12면 설명이 읽기 불편하다.
                     fontSize: _kStatLabelFont,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                     height: 1.45,
                   ),
                 ),
@@ -4989,7 +5034,7 @@ class _InfoDotState extends State<_InfoDot> {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: SDSColor.snowliveWhite.withOpacity(0.4),
+            color: DataLabStyle.text.withOpacity(0.4),
             width: 1,
           ),
         ),
@@ -4998,7 +5043,7 @@ class _InfoDotState extends State<_InfoDot> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 10,
             height: 1.0,
-            color: SDSColor.snowliveWhite.withOpacity(0.6),
+            color: DataLabStyle.text.withOpacity(0.6),
           ),
         ),
       ),
