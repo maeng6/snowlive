@@ -26,7 +26,7 @@ Future<void> showDataLabPaymentInfoPopup(
 }
 
 /// 시즌권별 환불 신청 버튼 — 가격 아래에 작게 붙는다.
-const double _kRefundBtnH = 30;
+const double _kRefundBtnH = 26;
 const double _kRefundBtnW = 64;
 
 class _PaymentInfoCard extends StatelessWidget {
@@ -84,7 +84,7 @@ class _PaymentInfoCard extends StatelessWidget {
                               const Padding(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: _kRowInset,
-                                  vertical: 12,
+                                  vertical: 20,
                                 ),
                                 child: Divider(
                                   height: 1,
@@ -157,33 +157,10 @@ class _PaymentInfoCard extends StatelessWidget {
             valueBold: true,
           ),
           if (refundable) ...[
-            const SizedBox(height: 6),
-            // 시즌권 가격 바로 아래 **오른쪽 끝** — 회색 테두리 + 검은 글자.
+            const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerRight,
-              child: SizedBox(
-                height: _kRefundBtnH,
-                width: _kRefundBtnW,
-                child: InkWell(
-                  onTap: () =>
-                      _requestRefund(context, h['order_id']?.toString() ?? ''),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: SDSColor.gray200),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '환불 신청',
-                      style: SDSTextStyle.bold.copyWith(
-                        fontSize: 12,
-                        color: SDSColor.gray900,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              child: _refundButton(context, h['order_id']?.toString() ?? ''),
             ),
           ],
         ],
@@ -229,21 +206,52 @@ class _PaymentInfoCard extends StatelessWidget {
     ],
   );
 
-  Widget _confirmButton() => SizedBox(
-    height: 48,
-    child: ElevatedButton(
-      onPressed: onClose,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: SDSColor.gray50,
-        elevation: 0,
-        splashFactory: NoSplash.splashFactory,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+  /// 환불 신청 — 금액 옆에 붙는 작은 회색 테두리 알약.
+  Widget _refundButton(BuildContext context, String orderId) => SizedBox(
+    height: _kRefundBtnH,
+    width: _kRefundBtnW,
+    child: InkWell(
+      onTap: () => _requestRefund(context, orderId),
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: SDSColor.gray200),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          '환불 신청',
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 12,
+            color: SDSColor.gray900,
+          ),
+        ),
       ),
-      child: Text(
-        '확인',
-        style: SDSTextStyle.bold.copyWith(
-          fontSize: 16,
-          color: SDSColor.gray900,
+    ),
+  );
+
+  /// 확인 — ElevatedButton은 hover에서 elevation이 뜨고 머티리얼 ink가
+  /// 번져 데이터랩의 다른 버튼과 달라 보인다. 공통 방식([DataLabHover] +
+  /// 바탕을 직접 어둡게)으로 그린다.
+  Widget _confirmButton() => DataLabHover(
+    builder: (hovered) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onClose,
+      child: Container(
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: hovered
+              ? DataLabStyle.hovered(SDSColor.gray50)
+              : SDSColor.gray50,
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          '확인',
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 16,
+            color: SDSColor.gray900,
+          ),
         ),
       ),
     ),
