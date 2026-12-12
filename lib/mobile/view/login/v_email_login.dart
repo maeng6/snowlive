@@ -1,5 +1,6 @@
 
 import 'package:com.snowlive/mobile/view/login/v_email_signup.dart';
+import 'package:com.snowlive/mobile/viewmodel/auth/vm_login.dart';
 import 'package:com.snowlive/mobile/view/onboarding/v_tos.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_tos.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -235,10 +236,21 @@ class _EmailLoginPageState extends State<EmailLoginPage> {
                       Expanded(
                         child: ElevatedButton(
                           onPressed: () async {
+                            final _id = _textEditingController.text.trim();
+                            final _pw = _textEditingController2.text;
                             CustomFullScreenDialog.showDialog();
                             try{
+                              // 1) 테스트 로그인(아이디/비번) 우선 시도 — 어드민 앱 설정의
+                              //    테스트 ID/PW와 일치하면 고정 테스트 유저로 로그인(홈 이동).
+                              final _loginVM = Get.find<LoginViewModel>();
+                              final _testOk = await _loginVM.signInWithTestId(_id, _pw);
+                              if (_testOk) {
+                                CustomFullScreenDialog.cancelDialog();
+                                return; // findUserAPI가 홈으로 이동시킴
+                              }
+                              // 2) 일반 이메일 로그인(기존 동작)
                               final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-                                  email: _textEditingController.text, password: _textEditingController2.text);
+                                  email: _id, password: _pw);
                               CustomFullScreenDialog.cancelDialog();
                               if(credential.user != null){
                                 Get.offAll(()=>TermsOfServiceView());

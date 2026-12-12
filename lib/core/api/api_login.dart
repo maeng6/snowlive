@@ -162,6 +162,26 @@ class LoginAPI {
     return ApiResponse.error(data, statusCode: response.statusCode);
   }
 
+  /// 테스트 로그인(아이디/비번) — 어드민 앱 설정에 지정한 테스트 ID/PW를 보내면
+  /// 고정 테스트 유저(닉네임 test_snowlive_134)의 Firebase 커스텀 토큰을 받는다.
+  /// body: {login_id:'...', password:'...'} → data: {ok, custom_token, uid, nickname}
+  Future<ApiResponse> testLogin(Map<String, dynamic> body) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/test-login/'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 15));
+      final data = _safeJson(response.bodyBytes);
+      if (response.statusCode == 200 && data['ok'] == true) {
+        return ApiResponse.success(data, statusCode: response.statusCode);
+      }
+      return ApiResponse.error(data, statusCode: response.statusCode);
+    } catch (e) {
+      return ApiResponse.error({'message': '테스트 로그인 실패', 'detail': '$e'}, statusCode: 0);
+    }
+  }
+
   Future<ApiResponse> webLogin(Map<String, dynamic> body) async {
     final response = await http.post(
       Uri.parse('$baseUrl/web-login/'),

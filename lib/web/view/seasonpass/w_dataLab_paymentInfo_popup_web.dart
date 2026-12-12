@@ -120,14 +120,20 @@ class _PaymentInfoCard extends StatelessWidget {
   Widget _historyBlock(BuildContext context, Map<String, dynamic> h) {
     final status = h['status']?.toString();
     final refundReq = h['refund_request']?.toString();
+    final isCoupon = h['is_coupon'] == true;
     final refundable =
+        !isCoupon &&
         h['refund_status'] == null &&
         h['refundable'] == true &&
         refundReq == null;
 
     String statusText;
     Color statusColor;
-    if (status == 'REFUNDED') {
+    if (isCoupon) {
+      // 쿠폰으로 해금한 이력 — 결제가 아니므로 '쿠폰 사용'으로 표시.
+      statusText = '쿠폰 사용';
+      statusColor = SDSColor.gray500;
+    } else if (status == 'REFUNDED') {
       statusText = '환불 완료';
       statusColor = SDSColor.gray500;
     } else if (refundReq == 'REQUESTED') {
@@ -142,12 +148,18 @@ class _PaymentInfoCard extends StatelessWidget {
         ? h['amount'] as int
         : int.tryParse('${h['amount']}') ?? 0;
 
+    // 쿠폰 해금분은 '사용 일시'(쿠폰 사용시각), 결제분은 '결제 일시'(결제시각).
+    final dateLabel = isCoupon ? '사용 일시' : '결제 일시';
+    final dateValue = isCoupon
+        ? dataLabDotDate(h['coupon_redeemed_at']?.toString())
+        : dataLabDotDate(_paidAt(h));
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _kRowInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _row('결제 일시', dataLabDotDate(_paidAt(h))),
+          _row(dateLabel, dateValue),
           const SizedBox(height: 12),
           _row('결제 상태', statusText, valueColor: statusColor),
           const SizedBox(height: 12),

@@ -302,6 +302,42 @@ class LoginViewModel extends GetxController {
     }
   }
 
+  /// 테스트 로그인(아이디/비번) — 어드민 앱 설정의 테스트 ID/PW와 일치하면 백엔드가
+  /// 고정 테스트 유저(닉네임 test_snowlive_134)의 Firebase 커스텀 토큰을 발급한다.
+  /// 이후는 소셜 로그인과 동일(custom token → findUserAPI가 홈으로 보냄).
+  /// 성공 시 true, 자격 불일치/실패 시 false(호출부가 일반 이메일 로그인으로 폴백).
+  Future<bool> signInWithTestId(String loginId, String password) async {
+    try {
+      final ApiResponse res = await loginAPI.testLogin({
+        'login_id': loginId,
+        'password': password,
+      });
+      if (!res.success) {
+        // 401(자격 불일치) 등 — 테스트 계정이 아님. 폴백하도록 false.
+        return false;
+      }
+      final data = res.data as Map<String, dynamic>;
+      final String customToken = data['custom_token'];
+
+      await auth.signInWithCustomToken(customToken);
+      User? currentUser = auth.currentUser;
+      if (currentUser == null) return false;
+
+      loginUid!.value = currentUser.uid;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('signInMethod', 'test');
+      await getLocalSignInMethod();
+      await getSecureStorage().write(key: 'localUid', value: loginUid!.value);
+      await getSecureStorage().write(key: 'device_id', value: device_id!.value);
+      await getSecureStorage().write(key: 'device_token', value: device_token!.value);
+      await findUserAPI();
+      return true;
+    } catch (e) {
+      print('signInWithTestId error: $e');
+      return false;
+    }
+  }
+
   /// 카카오 로그인 토큰 획득.
   /// - Android: 카카오톡 설치 시 카카오톡으로(매니페스트 리다이렉트 처리), 없으면 계정으로.
   /// - iOS: 카카오톡 앱 복귀는 별도 네이티브 모듈 연결이 필요해, 그 없이도 동작하는

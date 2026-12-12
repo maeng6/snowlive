@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
-import 'package:com.snowlive/mobile/view/login/v_email_login.dart';
 import 'package:com.snowlive/mobile/viewmodel/auth/vm_login.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 import 'package:flutter/material.dart';
@@ -278,20 +277,7 @@ class LoginView extends StatelessWidget {
                             ),
                           ],
                         ),
-                        if (Platform.isAndroid && _loginViewModel.isAndroidEmailLogIn == true)
-                          GestureDetector(
-                            onTap: () {
-                              Get.to(() => EmailLoginPage());
-                            },
-                            child: Text(
-                              '이메일로 로그인하기',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF949494),
-                                fontWeight: FontWeight.normal,
-                              ),
-                            ),
-                          ),
+                        // 이메일/아이디 로그인 진입점은 앱에선 숨긴다(웹에만 노출).
                       ],
                     ),
                   ),

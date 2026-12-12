@@ -139,6 +139,43 @@ class LoginViewModelWeb extends GetxController {
     pendingUid = null;
   }
 
+  /// 아이디 로그인(테스트 계정) — 어드민 앱 설정의 테스트 ID/PW와 일치하면 백엔드가
+  /// 고정 테스트 유저(닉네임 test_snowlive_134)의 Firebase 커스텀 토큰을 발급한다.
+  /// 이후 소셜 로그인과 동일(web-login 조회 → status 워커가 홈으로 라우팅).
+  Future<void> signInWithTestId(String loginId, String password) async {
+    CustomFullScreenDialog.showDialog();
+    try {
+      _status.value = WebLoginStatus.loading;
+      _errorMessage.value = '';
+      _socialEmail = null;
+      _socialNickname = null;
+      final ApiResponse res = await _loginAPI.testLogin({
+        'login_id': loginId,
+        'password': password,
+      });
+      if (!res.success) {
+        if (Get.isDialogOpen ?? false) CustomFullScreenDialog.cancelDialog();
+        _fail('아이디 또는 비밀번호가 올바르지 않습니다.');
+        return;
+      }
+      final data = res.data as Map<String, dynamic>;
+      final cred = await FirebaseAuth.instance.signInWithCustomToken(data['custom_token']);
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        if (Get.isDialogOpen ?? false) CustomFullScreenDialog.cancelDialog();
+        _fail('로그인 정보를 가져오지 못했습니다.');
+        return;
+      }
+      await _afterFirebase(fbUser);
+    } on FirebaseAuthException catch (e) {
+      if (Get.isDialogOpen ?? false) CustomFullScreenDialog.cancelDialog();
+      _fail(_authErrorMessage(e));
+    } catch (e) {
+      if (Get.isDialogOpen ?? false) CustomFullScreenDialog.cancelDialog();
+      _fail('로그인 실패: $e');
+    }
+  }
+
   Future<void> _signIn(Future<UserCredential> Function() popup) async {
     try {
       _status.value = WebLoginStatus.loading;

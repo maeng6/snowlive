@@ -214,6 +214,85 @@ class _LoginViewWebState extends State<LoginViewWeb> {
                   ),
                 )
               : const SizedBox.shrink()),
+          // SNS 버튼 아래, 가운데정렬 '아이디 로그인' 하이퍼링크(밑줄).
+          const SizedBox(height: SDSSpacing.lg),
+          Center(
+            child: GestureDetector(
+              onTap: vm.isLoading ? null : () => _showIdLoginDialog(context),
+              child: Text(
+                '아이디 로그인',
+                textAlign: TextAlign.center,
+                style: SDSTextStyle.regular.copyWith(
+                  fontSize: 14,
+                  color: SDSColor.gray500,
+                  decoration: TextDecoration.underline,
+                  decorationColor: SDSColor.gray500,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 아이디/비밀번호 입력 다이얼로그 — 입력값을 테스트 로그인으로 보낸다.
+  void _showIdLoginDialog(BuildContext context) {
+    final idCtrl = TextEditingController();
+    final pwCtrl = TextEditingController();
+
+    InputDecoration _dec(String hint) => InputDecoration(
+          hintText: hint,
+          hintStyle: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray400),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          filled: true,
+          fillColor: SDSColor.gray50,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: SDSColor.gray200),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: SDSColor.gray200),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: SDSColor.snowliveBlue),
+          ),
+        );
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: SDSColor.snowliveWhite,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text('아이디 로그인',
+            style: SDSTextStyle.bold.copyWith(fontSize: 18, color: SDSColor.gray900)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: idCtrl, decoration: _dec('아이디'),
+                style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray900)),
+            const SizedBox(height: SDSSpacing.sm),
+            TextField(controller: pwCtrl, obscureText: true, decoration: _dec('비밀번호'),
+                style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray900)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text('취소',
+                style: SDSTextStyle.regular.copyWith(fontSize: 14, color: SDSColor.gray500)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              vm.signInWithTestId(idCtrl.text.trim(), pwCtrl.text);
+            },
+            child: Text('로그인',
+                style: SDSTextStyle.bold.copyWith(fontSize: 14, color: SDSColor.snowliveBlue)),
+          ),
         ],
       ),
     );
