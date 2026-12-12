@@ -37,6 +37,7 @@ class _Banner_moreTabState extends State<Banner_moreTab> {
           List<dynamic> imageUrls = data['imageUrl'] ?? [];
           List<dynamic> landingUrls = data['landingUrl'] ?? [];
           List<dynamic> visibleList = data['visible'] ?? [];
+          List<dynamic> authLoginList = data['authLogin'] ?? [];
 
           List<Widget> bannerWidgets = [];
 
@@ -47,8 +48,13 @@ class _Banner_moreTabState extends State<Banner_moreTab> {
                 GestureDetector(
                   onTap: () async {
                     String landingUrl = landingUrls[i];
+                    final bool authLogin =
+                        i < authLoginList.length && authLoginList[i] == true;
                     if (landingUrl.isNotEmpty) {
-                      await otherShare(contents: landingUrl);
+                      await openBannerLanding(
+                        landingUrl: landingUrl,
+                        authLogin: authLogin,
+                      );
                     }
 
                     try {

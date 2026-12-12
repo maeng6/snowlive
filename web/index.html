@@ -683,6 +683,9 @@
   // speed: 재생 배속(3D 루트와 동일 1·2·4·8·16, 기본 8).
   window.snowliveCaptureRouteMapVideo = function(apiBase, speed){
     speed = speed || 8;
+    // 진행률(0~100)·취소 플래그 — Dart가 폴링/세팅한다(저장 중 % 표시 + 취소 버튼).
+    window._snowCapProgress = 0;
+    window._snowCapCancel = false;
     return new Promise(function(resolve, reject){
       try{
         var ctx = window._snowCapCtx;
@@ -752,14 +755,25 @@
             // 첫 프레임을 먼저 그려두고 녹화 시작(검은 첫 프레임 방지).
             drawBg(); paintOverlays(g, outW, outH, toPx, Q, 0);
             rec.start();
-            var t0=null;
+            var t0=null, cancelled=false;
             function frame(ts){
+              // 취소 눌림 — 녹화 중단하고 reject('cancelled')로 돌려준다.
+              if(window._snowCapCancel){
+                cancelled=true;
+                try{ rec.stop(); }catch(_){}
+                reject(new Error('cancelled'));
+                return;
+              }
               if(t0==null) t0=ts;
               var p=(ts-t0)/dur; if(p>1) p=1;
+              window._snowCapProgress = Math.round(p*100);
               drawBg(); paintOverlays(g, outW, outH, toPx, Q, p);
               if(p<1){ requestAnimationFrame(frame); }
-              else { setTimeout(function(){ try{ rec.stop(); }catch(_){} }, 800); }
+              else { window._snowCapProgress=100; setTimeout(function(){ try{ rec.stop(); }catch(_){} }, 800); }
             }
+            // 취소로 멈춘 경우엔 onstop에서 resolve하지 않게 가드.
+            var _origOnStop = rec.onstop;
+            rec.onstop = function(){ if(cancelled){ return; } _origOnStop(); };
             requestAnimationFrame(frame);
           }catch(err){ reject(err); }
         }
@@ -1003,7 +1017,12 @@
         try{
           var q=((location.search||'')+' '+(location.hash||'')).toLowerCase();
           if(q.indexOf('inapp=1')>=0){ try{sessionStorage.setItem('sl_inapp','1');}catch(e){} return true; }
+          // fromapp=1 — 앱 배너(snowlive.kr 로그인 핸드오프/A안)가 외부 브라우저로 열 때 붙인다.
+          // inapp=1과 달리 웹 크롬·결제 UI는 그대로 두고(결제 받아야 하므로) '앱으로 보기'
+          // 시트만 억제한다. 해시 라우팅 내내 유지되게 sessionStorage에 박는다.
+          if(q.indexOf('fromapp=1')>=0){ try{sessionStorage.setItem('sl_fromapp','1');}catch(e){} return true; }
           if(sessionStorage.getItem('sl_inapp')==='1') return true;
+          if(sessionStorage.getItem('sl_fromapp')==='1') return true;
           if(/snowliveapp/i.test(ua)) return true;
         }catch(e){}
         return false;

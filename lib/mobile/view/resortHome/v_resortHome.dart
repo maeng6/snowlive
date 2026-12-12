@@ -474,10 +474,21 @@ class _ResortHomeViewState extends State<ResortHomeView>
   ResortHomeViewModel _resortHomeViewModel = Get.find<ResortHomeViewModel>();
   UserViewModel _userViewModel = Get.find<UserViewModel>();
 
-  /// 데이터랩 진입점 노출 여부. 빌드마다 서버에 다시 묻지 않게 한 번만 만든다.
-  late final Future<bool> _dataLabVisible = dataLabVisible(
+  /// 데이터랩(라이브로그) 진입점 노출 여부. 빌드마다 서버에 다시 묻지 않게 한 번만
+  /// 만들되, **홈 새로고침** 때 다시 물어 재조회한다(프로모션 코드 적용 직후 바로
+  /// 진입점이 뜨게 — is_paid가 서버에서 참이 되면 당겨서 받는다). late(non-final).
+  late Future<bool> _dataLabVisible = dataLabVisible(
     _userViewModel.user.user_id,
   );
+
+  /// 홈 새로고침 시 데이터랩 진입점 노출 여부를 서버에 다시 물어 FutureBuilder를
+  /// 재실행한다(프로모션 코드 결제 → 새로고침 → 바로 진입점).
+  void _refreshDataLabVisible() {
+    if (!mounted) return;
+    setState(() {
+      _dataLabVisible = dataLabVisible(_userViewModel.user.user_id);
+    });
+  }
   // 실시간위치 탭 노출 여부(어드민 출시 토글 OR 테스트대상). 친구 시트 열 때 갱신.
   bool _showPaidLive = false;
 
@@ -2703,7 +2714,10 @@ class _ResortHomeViewState extends State<ResortHomeView>
             edgeOffset: 60,
             backgroundColor: SDSColor.snowliveBlue,
             color: SDSColor.snowliveWhite,
-            onRefresh: _resortHomeViewModel.onRefresh_resortHome,
+            onRefresh: () async {
+              _refreshDataLabVisible(); // 프로모션 결제 직후 진입점 즉시 반영
+              await _resortHomeViewModel.onRefresh_resortHome();
+            },
             child: SingleChildScrollView(
               physics: AlwaysScrollableScrollPhysics(),
               child: Column(

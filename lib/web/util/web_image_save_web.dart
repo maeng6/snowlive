@@ -1,8 +1,40 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
+
+/// 앱 인앱 웹뷰가 주입한 저장 채널(webview_flutter JavaScriptChannel 'SnowliveSave').
+/// 없으면(일반 브라우저) undefined → null.
+@JS('SnowliveSave')
+external JSObject? get _snowliveSaveChannel;
+
+extension type _SaveChannel._(JSObject _) implements JSObject {
+  external void postMessage(String message);
+}
+
+/// 인앱 웹뷰면 바이트를 네이티브로 넘겨 **기기 갤러리에 저장**시킨다(웹뷰에선
+/// 다운로드가 갤러리에 안 들어가고 캡쳐화면만 떠서). 넘겼으면 true.
+bool postSaveToAppBridge({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) {
+  try {
+    final ch = _snowliveSaveChannel;
+    if (ch == null) return false;
+    (ch as _SaveChannel).postMessage(jsonEncode({
+      'filename': filename,
+      'mime': mime,
+      'b64': base64Encode(bytes),
+    }));
+    return true;
+  } catch (e) {
+    debugPrint('[Save] 앱 브릿지 전송 실패: $e');
+    return false;
+  }
+}
 
 /// [saveWebPngToDevice] 결과.
 enum WebImageSaveResult {
@@ -18,6 +50,9 @@ enum WebImageSaveResult {
   /// 탭 직후가 아니라서 Safari가 공유 시트를 막았다(카드 캡처에 시간이 걸린 경우).
   /// 이미지는 준비됐으니 **한 번 더 탭**하면 열린다 — 화면이 버튼을 띄운다.
   needsUserTap,
+
+  /// 앱 인앱 웹뷰 → 네이티브가 갤러리에 저장(스낵바도 앱이 띄운다). 웹은 추가 안내 안 함.
+  savedViaApp,
 
   failed,
 }
@@ -41,6 +76,11 @@ Future<WebImageSaveResult> saveWebPngToDevice({
   required Uint8List bytes,
   required String filename,
 }) async {
+  // 앱 인앱 웹뷰면 네이티브 갤러리 저장으로(캡쳐화면 노출·다운로드 실패 방지).
+  if (postSaveToAppBridge(
+      bytes: bytes, filename: filename, mime: 'image/png')) {
+    return WebImageSaveResult.savedViaApp;
+  }
   if (isAppleMobileWeb) {
     final result = await _share(bytes: bytes, filename: filename);
     if (result != WebImageSaveResult.failed) return result;
@@ -106,6 +146,10 @@ Future<WebImageSaveResult> saveWebBytesToDevice({
   required String filename,
   required String mime,
 }) async {
+  // 앱 인앱 웹뷰면 네이티브 갤러리 저장으로(이미지·영상 공통).
+  if (postSaveToAppBridge(bytes: bytes, filename: filename, mime: mime)) {
+    return WebImageSaveResult.savedViaApp;
+  }
   if (isAppleMobileWeb) {
     final result = await _shareBytes(bytes: bytes, filename: filename, mime: mime);
     if (result != WebImageSaveResult.failed) return result;
@@ -155,7 +199,14 @@ bool saveWebBytes({
     web.document.body?.append(anchor);
     anchor.click();
     anchor.remove();
-    web.URL.revokeObjectURL(url);
+    // ⚠️ 즉시 revoke하면 브라우저가 blob을 가져오기(다운로드 시작) 전에 URL이
+    // 해제돼 ERR_FILE_NOT_FOUND가 난다(큰 이미지·WebView에서 특히). 다운로드가
+    // 충분히 시작되도록 지연 후 해제한다.
+    Future.delayed(const Duration(seconds: 30), () {
+      try {
+        web.URL.revokeObjectURL(url);
+      } catch (_) {}
+    });
     return true;
   } catch (e) {
     debugPrint('[RouteSave] 저장 실패: $e');
@@ -181,7 +232,12 @@ bool saveWebPng({required Uint8List bytes, required String filename}) {
     web.document.body?.append(anchor);
     anchor.click();
     anchor.remove();
-    web.URL.revokeObjectURL(url);
+    // 즉시 revoke하면 다운로드 시작 전에 blob이 해제돼 ERR_FILE_NOT_FOUND가 난다 → 지연 해제.
+    Future.delayed(const Duration(seconds: 30), () {
+      try {
+        web.URL.revokeObjectURL(url);
+      } catch (_) {}
+    });
     return true;
   } catch (e) {
     debugPrint('[RidingCard] 이미지 저장 실패: $e');

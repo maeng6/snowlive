@@ -892,7 +892,7 @@ class _SelectSheetState extends State<_SelectSheet> {
                 child: groups.isEmpty
                     ? const Padding(
                         padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        child: Text('궤적이 있는 라이딩이 없어요.'),
+                        child: Text('경로가 있는 라이딩이 없어요.'),
                       )
                     : SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

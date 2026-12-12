@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:com.snowlive/core/api/api_login.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -105,6 +107,46 @@ Future<void> otherShare({required String contents}) async {
 
   if (!await launchUrl(url)) {
     throw "Could not launch $contents";
+  }
+}
+
+/// 배너 탭 랜딩 — 어드민 배너의 `authLogin`(snowlive.kr 체크박스)에 따라 갈린다.
+///
+/// authLogin=false(기본): 기존 흐름대로 [otherShare]로 연다.
+/// authLogin=true(A안): 앱의 Firebase 세션으로 **커스텀 토큰**을 발급받아 landingUrl
+/// 에 `?token=`으로 붙여 **외부 브라우저**로 로그인된 채 연다. 웹(vm_authcheck)이
+/// 실제 쿼리/프래그먼트 쿼리 양쪽에서 token을 읽어 signInWithCustomToken 하므로
+/// 같은 계정으로 바로 로그인된다(라이브로그 출시 홍보 배너 → 로그인된 웹 결제).
+/// 토큰 발급에 실패해도 landingUrl은 외부 브라우저로 열어준다(웹 로그인 폴백).
+Future<void> openBannerLanding({
+  required String landingUrl,
+  bool authLogin = false,
+}) async {
+  if (landingUrl.isEmpty) return;
+  if (!authLogin) {
+    await otherShare(contents: landingUrl);
+    return;
+  }
+  Uri url = Uri.parse(landingUrl);
+  // fromapp=1 — 웹이 '앱으로 보기' 유도 시트를 띄우지 않게 하는 마커. inapp=1과 달리
+  // 웹 크롬·결제 UI는 그대로 둔다(외부 브라우저에서 결제를 받아야 하므로).
+  final Map<String, String> q = {...url.queryParameters, 'fromapp': '1'};
+  try {
+    final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (idToken != null && idToken.isNotEmpty) {
+      final res = await LoginAPI().webviewToken({'id_token': idToken});
+      final token = (res.success && res.data is Map)
+          ? res.data['custom_token'] as String?
+          : null;
+      if (token != null && token.isNotEmpty) {
+        q['token'] = token;
+      }
+    }
+  } catch (_) {}
+  url = url.replace(queryParameters: q);
+  // 외부 브라우저로 — 인앱 웹뷰가 아니라 OS 기본 브라우저에서 로그인된 채 결제까지.
+  if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+    throw "Could not launch $landingUrl";
   }
 }
 

@@ -8,7 +8,7 @@ bool saveWebPng({required Uint8List bytes, required String filename}) => false;
 Future<bool> shareWebPng({required Uint8List bytes, required String filename}) async => false;
 
 /// 웹이 아닌 타깃용 스텁. 실제 구현은 [web_image_save_web.dart].
-enum WebImageSaveResult { shared, downloaded, cancelled, needsUserTap, failed }
+enum WebImageSaveResult { shared, downloaded, cancelled, needsUserTap, savedViaApp, failed }
 
 bool get isAppleMobileWeb => false;
 

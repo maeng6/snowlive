@@ -5,6 +5,7 @@ import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
+import 'package:com.snowlive/web/view/seasonpass/datalab_demo_data_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_charts_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_distribution_web.dart';
@@ -141,7 +142,15 @@ class _GridCol {
 }
 
 class DataLabDashboardView extends StatefulWidget {
-  const DataLabDashboardView({super.key});
+  /// 비구독자 **체험(목업)** 모드 — 서버를 부르지 않고 가상 라이딩 데이터로
+  /// 대시보드를 채워 "이런 서비스예요"를 보여준다. 상단에 `예시` 리본,
+  /// 하단에 '라이브로그 이용하기' CTA가 붙고, 결제 동선은 [onUse]로 넘긴다.
+  final bool demo;
+
+  /// 체험 모드에서 '이용하기'를 눌렀을 때(결제 안내로 이동). demo일 때만 쓴다.
+  final VoidCallback? onUse;
+
+  const DataLabDashboardView({super.key, this.demo = false, this.onUse});
 
   @override
   State<DataLabDashboardView> createState() => _DataLabDashboardViewState();
@@ -251,6 +260,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   @override
   void initState() {
     super.initState();
+    // 체험(목업) 모드: 그리드·경로·통계를 로컬 데이터로 공급하는 훅을 켠다
+    // (여기서 여는 단일/여러 경로 팝업·모바일 전체화면 경로도 같이 먹는다).
+    if (widget.demo) DataLabDemo.activate();
     _precacheViewIcons();
     _loadToggles();
     _loadTracks();
@@ -284,6 +296,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   @override
   void dispose() {
+    if (widget.demo) DataLabDemo.deactivate();
     _authWorker?.dispose();
     _messageWorker?.dispose();
     _switchTimer?.cancel();
@@ -295,6 +308,24 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   Future<void> _loadTracks() async {
+    // 체험(목업) 모드: 서버를 부르지 않고 가상 라이딩으로 채운다.
+    if (widget.demo) {
+      _tracks = _demoTracks();
+      _tracks.sort((a, b) => _when(b).compareTo(_when(a)));
+      final dates = _tracks
+          .map((t) => DateTime.tryParse(_datePart(_when(t))))
+          .whereType<DateTime>()
+          .toList();
+      if (dates.isNotEmpty) {
+        dates.sort();
+        _sumStart ??= dates.first;
+        _sumEnd ??= dates.last;
+      }
+      _measureSlopeColumn();
+      if (mounted) setState(() => _loadingTracks = false);
+      _loadStats();
+      return;
+    }
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;
@@ -335,6 +366,16 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 분포/백분위 통계 로드(스키장 필터 _resortFilter 기준). 요청 경합 가드.
   Future<void> _loadStats() async {
+    // 체험(목업) 모드: 가상 분포/백분위 통계.
+    if (widget.demo) {
+      if (mounted) {
+        setState(() {
+          _stats = RideStats.fromJson(_demoStats());
+          _statsLoading = false;
+        });
+      }
+      return;
+    }
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;
@@ -357,6 +398,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       _statsLoading = false;
     });
   }
+
+  // ───────────────────────── 체험(목업) 데이터 ─────────────────────────
+
+  /// 비구독자 체험(목업) 데이터는 [DataLabDemo]가 단일 원천으로 관리한다.
+  /// (그리드·단일경로·여러경로·통계 전부 RideDetailAPI 훅으로 공급 — 모바일
+  /// 전체화면 경로까지 같은 데이터가 나온다.)
+  List<Map<String, dynamic>> _demoTracks() => DataLabDemo.tracks();
+
+  Map<String, dynamic> _demoStats() => DataLabDemo.stats();
 
   /// 지표 분포(RideDist) → 카드 키로 조회. 분포 버튼이 켜진 카드가 쓴다.
   RideDist? _distFor(String key) {
@@ -766,10 +816,28 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           // 전체 라이딩 기록 표: 날짜+열머리글을 스크롤 중 상단에 고정(sticky).
           _stickyGroupHeader(),
           ..._floatingControls(avail),
+          // 체험(목업) 모드: 상단 '예시' 리본 + 하단 '라이브로그 이용하기' CTA.
+          if (widget.demo) ..._demoOverlays(),
         ],
       ),
     );
   }
+
+  /// 체험 화면 오버레이 — 결제 안내로 넘어가는 하단 중앙 CTA.
+  /// ('예시 화면' 배지는 타이틀 우측([_header])에 붙어 겹치지 않는다.)
+  /// 결제 UI는 담지 않는다([widget.onUse]만 호출).
+  List<Widget> _demoOverlays() => [
+        // 하단 중앙 CTA — '라이브로그 이용하기'. 누르면 결제 안내 화면으로.
+        // 안드로이드 하단 제스처/내비 바(세이프 영역)만큼 더 올린다.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: (_mobile ? 20 : 28) + MediaQuery.of(context).padding.bottom,
+          child: Center(
+            child: _DemoUseCta(onTap: widget.onUse),
+          ),
+        ),
+      ];
 
   /// 표의 날짜 머리글 + 열 머리글을 스크롤 중 상단에 **고정**하고, 다음 날짜
   /// 묶음이 올라오면 위로 밀어낸다(iOS 섹션 헤더식). 좁은 화면(가로 스크롤)
@@ -1388,17 +1456,48 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 타이틀. 필터칩은 화면에 떠 있어서([_floatingControls]) 여기 없다.
   Widget _header() => Align(
     alignment: Alignment.centerLeft,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          '라이브로그',
+          // 웹 공통 목록 홈 타이틀 — extraBold + `webHomeTitleSize`(PC 32 / 24 / 20).
+          // 랭킹·라이브톡·라이브크루·중고거래와 같은 조합이다. 목업은 타블렛 20 /
+          // 모바일 24로 둘이 뒤집혀 있는데, 공통 가이드를 따른다(사용자 확정).
+          style: SDSTextStyle.extraBold.copyWith(
+            fontSize: webHomeTitleSize(context),
+            // 모바일만 줄 높이를 100%로 — 글상자를 글자 크기(_kMobileTitleH)와 같게
+            // 묶어야 아래 고정 바의 기준 y가 맞는다. 기본 행간이면 29로 늘어난다.
+            height: _mobile ? 1.0 : null,
+            color: DataLabStyle.onPage,
+          ),
+        ),
+        // 체험(목업) 모드: '예시' 배지를 **타이틀 바로 오른쪽**에 붙인다
+        // (인앱 웹뷰에서 타이틀과 겹치지 않도록 — 절대위치 대신 같은 줄).
+        if (widget.demo) ...[
+          const SizedBox(width: 8),
+          _demoRibbon(),
+        ],
+      ],
+    ),
+  );
+
+  /// '예시 화면' 배지 — 타이틀 우측에 붙는 작은 알약. 줄 높이(모바일 20) 안에
+  /// 들어가도록 글자 11·상하 2.
+  Widget _demoRibbon() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: SDSColor.snowliveBlue.withOpacity(0.16),
+      borderRadius: BorderRadius.circular(5),
+      border: Border.all(color: SDSColor.snowliveBlue.withOpacity(0.55)),
+    ),
     child: Text(
-      '라이브로그',
-      // 웹 공통 목록 홈 타이틀 — extraBold + `webHomeTitleSize`(PC 32 / 24 / 20).
-      // 랭킹·라이브톡·라이브크루·중고거래와 같은 조합이다. 목업은 타블렛 20 /
-      // 모바일 24로 둘이 뒤집혀 있는데, 공통 가이드를 따른다(사용자 확정).
-      style: SDSTextStyle.extraBold.copyWith(
-        fontSize: webHomeTitleSize(context),
-        // 모바일만 줄 높이를 100%로 — 글상자를 글자 크기(_kMobileTitleH)와 같게
-        // 묶어야 아래 고정 바의 기준 y가 맞는다. 기본 행간이면 29로 늘어난다.
-        height: _mobile ? 1.0 : null,
-        color: DataLabStyle.onPage,
+      '예시 화면',
+      style: SDSTextStyle.bold.copyWith(
+        fontSize: 11,
+        height: 1.0,
+        color: SDSColor.snowliveWhite,
       ),
     ),
   );
@@ -3898,30 +3997,52 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   );
 
   Future<void> _openSeasonPassPopup() async {
+    // 체험(목업) 모드: 배지 탭 → 이용 안내 + '이용하기'(결제 안내로).
+    if (widget.demo) {
+      await showWebBoxPopup(
+        context: context,
+        title: '스노우라이브 라이브로그',
+        message: '시즌권으로 내 라이딩 상세 데이터를 확인해보세요.\n'
+            '지금 보시는 화면은 예시 데이터예요.',
+        primaryLabel: '닫기',
+        filledPrimary: false,
+        extraLabel: '이용하기',
+        onExtra: widget.onUse,
+      );
+      return;
+    }
+    // 앱 인앱 웹뷰(inapp=1)에서는 결제/환불 동선을 노출하지 않는다(스토어 정책).
+    // '결제 내역' 진입(환불 포함)을 숨기고 상태 안내만 남긴다.
+    final inApp = webIsInApp();
     await showWebBoxPopup(
       context: context,
       title: '스노우라이브 라이브로그',
       message: '26/27 시즌권 이용중',
       primaryLabel: '확인',
       filledPrimary: false,
-      extraLabel: '결제 내역',
-      onExtra: () => showDataLabPaymentInfoPopup(context, _vm),
+      extraLabel: inApp ? null : '결제 내역',
+      onExtra: inApp ? null : () => showDataLabPaymentInfoPopup(context, _vm),
     );
   }
 
   /// 구매 내역 — 목업(197:59142)은 표의 '경로 보기'와 같은 어두운 알약이다
   /// (#111 · 라운드 6 · 좌우 12 / 상하 10 · bold 13 → 87×36).
-  Widget _paymentInfoButton() => Center(
-    // 글자는 목업 13이지만 바로 위 '여러 경로 한 번에 보기' 알약과 맞춰 15다.
-    // 높이는 40(= 글줄 16 + 상하 12) — 목업 36보다 한 단계 크다.
-    child: _smallChip(
+  Widget _paymentInfoButton() {
+    // 앱 인앱 웹뷰(inapp=1)에서는 결제/환불 동선을 노출하지 않는다(스토어 정책).
+    // 체험(목업) 모드도 결제내역이 없으므로 숨긴다(하단 CTA로 안내).
+    if (webIsInApp() || widget.demo) return const SizedBox.shrink();
+    return Center(
+      // 글자는 목업 13이지만 바로 위 '여러 경로 한 번에 보기' 알약과 맞춰 15다.
+      // 높이는 40(= 글줄 16 + 상하 12) — 목업 36보다 한 단계 크다.
+      child: _smallChip(
       '내 결제 정보',
       () => showDataLabPaymentInfoPopup(context, _vm),
       vertical: 12,
-      background: DataLabStyle.chipOnPageBg,
-      textColor: DataLabStyle.onPage,
-    ),
-  );
+        background: DataLabStyle.chipOnPageBg,
+        textColor: DataLabStyle.onPage,
+      ),
+    );
+  }
 
   // ───────────────────────── 포맷 ─────────────────────────
 
@@ -5065,4 +5186,45 @@ class _InfoDotState extends State<_InfoDot> {
       ),
     );
   }
+}
+
+/// 체험 화면 하단 중앙 CTA — '라이브로그 이용하기'. 누르면 결제 안내로 넘어간다
+/// (결제 UI는 담지 않는다 — 넘겨받은 콜백만 호출). hover에 살짝 어두워진다.
+class _DemoUseCta extends StatelessWidget {
+  final VoidCallback? onTap;
+  const _DemoUseCta({this.onTap});
+
+  @override
+  Widget build(BuildContext context) => DataLabHover(
+        builder: (hovered) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 28),
+            decoration: BoxDecoration(
+              color: hovered
+                  ? DataLabStyle.hovered(SDSColor.snowliveBlue)
+                  : SDSColor.snowliveBlue,
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '라이브로그 이용하기',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 16,
+                height: 1.0,
+                color: SDSColor.snowliveWhite,
+              ),
+            ),
+          ),
+        ),
+      );
 }

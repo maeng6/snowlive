@@ -595,7 +595,7 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   Widget _emptyList() => Align(
     alignment: Alignment.topLeft,
     child: Text(
-      '궤적이 있는 라이딩이 없어요.',
+      '경로가 있는 라이딩이 없어요.',
       style: SDSTextStyle.regular.copyWith(
         fontSize: 13,
         color: SDSColor.gray500,

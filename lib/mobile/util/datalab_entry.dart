@@ -12,16 +12,20 @@ import 'package:com.snowlive/mobile/view/v_webPage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 
-/// 데이터랩 개선은 웹 **QA**에 먼저 배포된다 — 테스터가 최신본을 보게 QA 호스트를 쓴다.
-const String _kDataLabOrigin = 'https://snowlive-web-qa.web.app';
+/// 라이브로그(데이터랩) 진입점은 **프로덕션**(snowlive.kr)을 연다 — 결제 유저가
+/// 실제 서비스로 들어가는 길이다. (QA 호스트는 테스트용으로만 쓴다.)
+const String _kDataLabOrigin = 'https://snowlive.kr';
 
-/// 진입점 노출 여부 — 웹과 동일하게 서버 `show_paid`로 판정한다
-/// (테스트 대상 OR 어드민 출시 토글). 비대상·게스트는 숨김.
+/// 진입점 노출 여부 — **실결제자(is_paid)에게만** 홈 진입점을 연다.
+/// (라이브로그 결제는 웹에서만 받는다 — 앱 안엔 결제 UI를 두지 않는다. 결제한
+/// 사람만 홈에서 들어와 '서비스 이용'만 한다. 테스트계정도 is_paid를 따른다.)
+/// 비결제·게스트는 숨김.
 Future<bool> dataLabVisible(dynamic userId) async {
-  if (userId is! int) return false;
+  final uid = (userId is int) ? userId : int.tryParse('$userId');
+  if (uid == null) return false;
   try {
-    final res = await SeasonPassAPI().fetchVisibility(userId: userId);
-    return res.success && res.data is Map && res.data['show_paid'] == true;
+    final res = await SeasonPassAPI().fetchStatus(userId: uid);
+    return res.success && res.data is Map && res.data['is_paid'] == true;
   } catch (_) {
     return false;
   }
@@ -34,7 +38,8 @@ Future<bool> dataLabVisible(dynamic userId) async {
 /// 토큰으로 signInWithCustomToken 해서 같은 계정으로 로그인된다.
 /// 토큰 발급에 실패해도 데이터랩은 열어준다(웹 로그인 화면으로 폴백).
 Future<void> openDataLabWeb() async {
-  var url = '$_kDataLabOrigin/#/season-pass';
+  // inapp=1 마커 — 웹이 '앱 인앱 웹뷰'임을 알아 결제/관리 UI를 숨긴다(스토어 정책).
+  var url = '$_kDataLabOrigin/#/season-pass?inapp=1';
   CustomFullScreenDialog.showDialog();
   try {
     final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
@@ -45,7 +50,7 @@ Future<void> openDataLabWeb() async {
           : null;
       if (token != null && token.isNotEmpty) {
         url = '$_kDataLabOrigin/#/season-pass'
-            '?token=${Uri.encodeComponent(token)}';
+            '?inapp=1&token=${Uri.encodeComponent(token)}';
       }
     }
   } catch (_) {

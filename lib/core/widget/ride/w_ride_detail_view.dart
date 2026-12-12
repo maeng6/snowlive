@@ -193,7 +193,8 @@ class _RideDetailViewState extends State<RideDetailView>
       switch (result) {
         case WebImageSaveResult.shared:
         case WebImageSaveResult.cancelled:
-          // 공유 시트에서 저장했거나 닫았다 — 웹은 무엇을 골랐는지 모른다(안내 생략).
+        case WebImageSaveResult.savedViaApp:
+          // 공유 시트/네이티브가 처리 — 안내 생략(앱이 스낵바를 띄운다).
           break;
         case WebImageSaveResult.downloaded:
           messenger?.showSnackBar(

@@ -12,6 +12,7 @@
 /// 객체를 arguments로 넘기면 새로고침·주소 공유에서 빈 화면이 된다.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
@@ -113,6 +114,17 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   bool _speedMenuOpen = false;
   bool _videoMode = false;
   bool _saving = false;
+
+  /// 영상 저장 진행률(0~100, 녹화 중). null이면 % 미표시.
+  int? _saveProgress;
+  Timer? _progressTimer;
+  bool _saveCancelled = false;
+
+  /// 영상 저장 취소 — JS 녹화를 중단시킨다(진행 중 버튼).
+  void _cancelSave() {
+    _saveCancelled = true;
+    setCaptureVideoCancel(true);
+  }
 
   /// 턴 점 / 턴 반경 토글(2D 루트·맵 스타일), 지표 표시(모든 탭).
   bool _showTurns = false;
@@ -360,8 +372,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
               },
             ),
           ),
-        // 이미지 저장 중 — 전체 화면을 덮는 커스텀 로딩(탭 차단 + 스피너 + 안내).
-        if (_saving) const Positioned.fill(child: DataLabSavingOverlay()),
+        // 저장 중 — 전체 화면 커스텀 로딩(영상은 진행률 % + 취소 버튼).
+        if (_saving)
+          Positioned.fill(
+            child: DataLabSavingOverlay(
+              label: _videoMode ? '영상 저장 중' : '이미지 저장 중',
+              progress: _videoMode ? _saveProgress : null,
+              onCancel: _videoMode ? _cancelSave : null,
+            ),
+          ),
       ],
     );
   }
@@ -606,7 +625,20 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Future<void> _saveImage() async {
     final d = _detail;
     if (_saving || d == null) return;
-    setState(() => _saving = true);
+    _saveCancelled = false;
+    setCaptureVideoCancel(false);
+    setState(() {
+      _saving = true;
+      _saveProgress = _videoMode ? 0 : null;
+    });
+    // 영상은 오래 걸려 — 진행률 %를 주기적으로 읽어 오버레이에 보여준다.
+    if (_videoMode) {
+      _progressTimer =
+          Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (!mounted) return;
+        setState(() => _saveProgress = captureVideoProgress());
+      });
+    }
     try {
       // 파일명 날짜·시간 = 그 라이딩 기록 시각(KST). 없으면 현재시각.
       final stamp = rideFileStamp(d.record?.rideTime);
@@ -689,7 +721,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         );
       }
     } catch (e) {
-      if (mounted) {
+      // 사용자가 '취소'를 눌러 멈춘 경우엔 실패 안내를 띄우지 않는다.
+      final cancelled = _saveCancelled || '$e'.contains('cancelled');
+      if (mounted && !cancelled) {
         showWebBoxPopup(
           context: context,
           title: '저장 실패',
@@ -699,7 +733,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         );
       }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      _progressTimer?.cancel();
+      _progressTimer = null;
+      setCaptureVideoCancel(false);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveProgress = null;
+        });
+      }
     }
   }
 }

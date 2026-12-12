@@ -7,8 +7,16 @@ class RideDetailAPI {
   static const String baseUrl =
       'https://snowlive-api-c617725e2b78.herokuapp.com/api/payment/season';
 
+  /// 데이터랩 **체험(목업)** 훅 — 비구독자 체험 화면에서 웹이 설정한다.
+  /// non-null이고 해당 kind에 대해 non-null을 돌려주면 네트워크 대신 그 데이터를
+  /// 쓴다. kind: 'list' | 'stats' | 'tracks' | 'detail'. 앱에선 항상 null이라
+  /// 실동작에 영향이 없다(그리드·경로·여러경로·통계 전부 이 API만 거친다).
+  static dynamic Function(String kind, Map<String, dynamic> args)? demoResolver;
+
   Future<ApiResponse> fetchRideDetail(
       {required int userId, required int trackId}) async {
+    final _demo = demoResolver?.call('detail', {'trackId': trackId});
+    if (_demo != null) return ApiResponse.success(_demo);
     final uri = Uri.parse('$baseUrl/ride-detail/$trackId/')
         .replace(queryParameters: {'user_id': userId.toString()});
     final response = await http.get(uri);
@@ -20,6 +28,8 @@ class RideDetailAPI {
 
   /// 내 궤적 목록(상세 진입용).
   Future<ApiResponse> fetchRideList({required int userId}) async {
+    final _demo = demoResolver?.call('list', {});
+    if (_demo != null) return ApiResponse.success(_demo);
     final uri = Uri.parse('$baseUrl/ride-list/')
         .replace(queryParameters: {'user_id': userId.toString()});
     final response = await http.get(uri);
@@ -32,6 +42,8 @@ class RideDetailAPI {
   /// 선택한 다수 기록의 궤적 좌표(누적 궤적용). ids=ranking_id 목록.
   Future<ApiResponse> fetchRideTracks(
       {required int userId, required List<int> ids}) async {
+    final _demo = demoResolver?.call('tracks', {'ids': ids});
+    if (_demo != null) return ApiResponse.success(_demo);
     final uri = Uri.parse('$baseUrl/ride-tracks/').replace(queryParameters: {
       'user_id': userId.toString(),
       'ids': ids.join(','),
@@ -65,6 +77,8 @@ class RideDetailAPI {
   /// {bins,my_value,my_bin,top_pct,n,min,max} + radar(6축).
   Future<ApiResponse> fetchRideStats(
       {required int userId, int? resortId}) async {
+    final _demo = demoResolver?.call('stats', {'resortId': resortId});
+    if (_demo != null) return ApiResponse.success(_demo);
     final qp = {'user_id': userId.toString()};
     if (resortId != null) qp['resort_id'] = resortId.toString();
     final uri = Uri.parse('$baseUrl/ride-stats/').replace(queryParameters: qp);

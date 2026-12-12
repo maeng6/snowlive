@@ -215,6 +215,29 @@ class DataLabPopupSize {
   }
 }
 
+/// 앱 인앱 웹뷰 여부 — 앱이 URL에 붙인 `inapp=1`로 판정한다.
+///
+/// 해시 라우팅이라 쿼리가 fragment(`#/...?inapp=1`)에 실릴 수 있어 양쪽 모두
+/// 확인한다. 셸(`w_web_shell`)의 판정과 같은 규칙이며, 결제 UI 숨김처럼
+/// 셸 밖에서도 같은 판정이 필요해 공용 함수로 뺐다.
+///
+/// 인앱 웹뷰에서는 앱스토어/플레이스토어 정책상 **웹 안에서 직접 결제 UI를
+/// 노출하지 않는다** — 결제는 앱이 외부 브라우저로 띄운다. 따라서 결제 버튼·
+/// 가격·환불 등 결제 동선은 이 값이 true면 숨긴다.
+bool webIsInApp() {
+  try {
+    final b = Uri.base;
+    if (b.queryParameters['inapp'] == '1') return true;
+    final frag = b.fragment;
+    final qi = frag.indexOf('?');
+    if (qi >= 0 &&
+        Uri.splitQueryString(frag.substring(qi + 1))['inapp'] == '1') {
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 /// 천단위 콤마(7700 → 7,700).
 String dataLabComma(int v) => v.toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+$)'),

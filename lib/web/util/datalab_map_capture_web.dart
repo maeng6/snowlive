@@ -26,6 +26,23 @@ external JSPromise<JSArray<JSString>> _captureRouteMapFrames(
 external JSPromise<_VideoResult> _captureRouteMapVideo(
     String apiBase, double speed);
 
+/// 영상 녹화 진행률(0~100). JS가 프레임마다 갱신한다.
+@JS('_snowCapProgress')
+external JSNumber? get _snowCapProgressJs;
+
+/// 영상 저장 취소 플래그. Dart가 '취소' 버튼에서 true로 세팅하면 JS가 중단한다.
+@JS('_snowCapCancel')
+external set _snowCapCancelJs(JSBoolean v);
+
+/// 현재 영상 녹화 진행률(0~100). 녹화 전/후엔 0/100.
+int captureVideoProgress() {
+  final n = _snowCapProgressJs;
+  return n == null ? 0 : n.toDartInt;
+}
+
+/// 영상 저장 취소 요청(진행 중인 녹화를 중단시킨다).
+void setCaptureVideoCancel(bool v) => _snowCapCancelJs = v.toJS;
+
 /// JS가 돌려주는 {dataUrl, mime}.
 extension type _VideoResult._(JSObject _) implements JSObject {
   external String get dataUrl;

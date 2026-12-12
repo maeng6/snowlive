@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:gal/gal.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 
 class WebPage extends StatefulWidget {
   const WebPage({super.key, this.url});
@@ -28,6 +32,10 @@ class _WebPageState extends State<WebPage> {
       // 웹뷰는 http(s)만 처리하므로, 그 외 스킴은 가로채 외부 앱으로 띄운다.
       ..setNavigationDelegate(
         NavigationDelegate(
+          // 첫 페이지 로드 동안 로딩 스피너를 띄운다(까만 웹뷰 배경이 몇 초 보이는
+          // 대신 바로 CustomFullScreenDialog). 완료/에러 시 내린다.
+          onPageFinished: (_) => _hideLoading(),
+          onWebResourceError: (_) => _hideLoading(),
           onNavigationRequest: (req) {
             final url = req.url;
             if (url.startsWith('http://') || url.startsWith('https://') ||
@@ -41,7 +49,82 @@ class _WebPageState extends State<WebPage> {
           },
         ),
       )
+      // 웹(데이터랩 경로보기 등)이 '이미지/영상 저장'을 누르면, 웹뷰에선 다운로드가
+      // 갤러리에 안 들어가므로(캡쳐화면만 뜸) 바이트를 이 채널로 넘겨 **네이티브가
+      // 기기 갤러리에 저장**하고 스낵바로 알린다(라이딩 기록 카드와 동일 경험).
+      ..addJavaScriptChannel('SnowliveSave',
+          onMessageReceived: (msg) => _saveFromWeb(msg.message))
       ..loadRequest(_withInAppFlag(widget.url ?? 'https://example.com'));
+
+    // 화면 진입 즉시 로딩 다이얼로그 — 첫 프레임 직후 띄운다(라우트 push 직후
+    // Get.dialog가 안전하게 붙게). 페이지 완료(onPageFinished)에 내린다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) CustomFullScreenDialog.showDialog();
+    });
+  }
+
+  bool _loadingShown = true;
+
+  /// 로딩 스피너 내리기 — 중복 호출(완료/에러 동시) 되어도 한 번만 닫는다.
+  void _hideLoading() {
+    if (!_loadingShown) return;
+    _loadingShown = false;
+    CustomFullScreenDialog.cancelDialog();
+  }
+
+  @override
+  void dispose() {
+    // 로딩 중에 뒤로가기 등으로 화면을 벗어나도 스피너가 남지 않게.
+    _hideLoading();
+    super.dispose();
+  }
+
+  /// 스낵바를 async 콜백에서 띄우기 위한 메신저 키(웹뷰 저장 결과 안내).
+  final GlobalKey<ScaffoldMessengerState> _msgKey =
+      GlobalKey<ScaffoldMessengerState>();
+
+  void _toast(String message) {
+    _msgKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  /// 웹(SnowliveSave 채널)이 보낸 `{filename, mime, b64}`를 받아 **기기 갤러리에 저장**.
+  /// 이미지(png/gif)는 바이트로, 영상(mp4/webm)은 임시파일로 떨궈 Gal에 넘긴다.
+  Future<void> _saveFromWeb(String message) async {
+    try {
+      final map = jsonDecode(message) as Map<String, dynamic>;
+      final String mime = (map['mime'] as String?) ?? 'image/png';
+      final String filename = (map['filename'] as String?) ?? 'snowlive';
+      final bytes = base64Decode(map['b64'] as String);
+      final bool isVideo = mime.startsWith('video');
+      if (isVideo) {
+        final dir = await getTemporaryDirectory();
+        final path = '${dir.path}/$filename';
+        await File(path).writeAsBytes(bytes, flush: true);
+        await Gal.putVideo(path, album: 'Snowlive');
+      } else {
+        await Gal.putImageBytes(bytes, name: filename, album: 'Snowlive');
+      }
+      _toast(isVideo ? '영상을 저장했어요.' : '이미지를 저장했어요.');
+    } catch (e) {
+      _toast('저장에 실패했어요.');
+      debugPrint('[WebPage] 웹뷰 저장 실패: $e');
+    }
+  }
+
+  /// 뒤로가기 — 웹뷰 히스토리가 있으면 그 안에서 한 칸 뒤로(경로보기 등 현재 화면만
+  /// 닫힘), 없으면(웹 루트) 이 웹뷰 페이지를 닫아 앱 홈으로 돌아간다.
+  Future<void> _handleBack() async {
+    if (await _controller.canGoBack()) {
+      _controller.goBack();
+    } else if (mounted) {
+      Navigator.pop(context);
+    }
   }
 
   /// 결제·인증 앱을 외부로 띄운다. 안드로이드 intent:// 는 실제 스킴/폴백/
@@ -139,36 +222,52 @@ class _WebPageState extends State<WebPage> {
     );
 
     final double statusBarH = MediaQuery.of(context).padding.top;
+    // 안드로이드 하단 제스처/내비 바(세이프영역) — 웹뷰가 그 아래로 깔리지 않게
+    // 그만큼 흰 띠를 깔아 올린다(데이터랩 하단 버튼이 시스템 바에 가리던 문제).
+    final double bottomH = MediaQuery.of(context).padding.bottom;
 
     // AppBar(+PreferredSize)+SafeArea 조합이 안드로이드에서 뒤로가기 바 아래
     // 흰 띠(세이프영역 같은 여백)를 만들어, 이를 걷어내고 직접 쌓는다.
     //   상태바 스페이서(흰색) → 뒤로가기 바(44, 흰색) → 웹뷰(남은 전부)
     // 웹뷰가 바 바로 아래부터 화면 끝까지 틈 없이 채운다.
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(height: statusBarH, color: Colors.white),
-          Container(
-            height: 44,
-            color: Colors.white,
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.only(left: 8),
-            child: IconButton(
-              onPressed: () => Navigator.pop(context),
-              icon: SvgPicture.asset(
-                'assets/imgs/icons/icon_snowLive_back.svg',
-                width: 26,
-                height: 26,
+    // Android 시스템 뒤로가기도 웹뷰 히스토리백으로 — canPop:false로 가로채
+    // _handleBack(웹뷰 goBack→없으면 페이지 pop)을 돌린다.
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        _handleBack();
+      },
+      child: ScaffoldMessenger(
+        key: _msgKey,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(height: statusBarH, color: Colors.white),
+              Container(
+                height: 44,
+                color: Colors.white,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.only(left: 8),
+                child: IconButton(
+                  onPressed: _handleBack,
+                  icon: SvgPicture.asset(
+                    'assets/imgs/icons/icon_snowLive_back.svg',
+                    width: 26,
+                    height: 26,
+                  ),
+                  highlightColor: Colors.transparent,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
               ),
-              highlightColor: Colors.transparent,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
+              Expanded(child: WebViewWidget(controller: _controller)),
+              if (bottomH > 0) Container(height: bottomH, color: Colors.white),
+            ],
           ),
-          Expanded(child: WebViewWidget(controller: _controller)),
-        ],
+        ),
       ),
     );
   }

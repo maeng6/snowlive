@@ -16,7 +16,12 @@ import 'package:lottie/lottie.dart';
 /// 결제 플로우(토스 주문생성→결제창→승인)와 필수 동의 게이트는 기존
 /// [SeasonPassViewModelWeb] 그대로 쓴다 — 이 화면은 껍데기만 새로 입힌 것이다.
 class DataLabPaywallView extends StatefulWidget {
-  const DataLabPaywallView({super.key});
+  /// 체험(목업) 화면에서 '이용하기'로 들어온 경우 좌상단 ← 버튼을 띄우고
+  /// 누르면 이 콜백으로 체험 화면으로 돌아간다. 구독 게이트로 바로 온
+  /// (진입점이 없는) 경우엔 null → 버튼 숨김.
+  final VoidCallback? onBack;
+
+  const DataLabPaywallView({super.key, this.onBack});
 
   @override
   State<DataLabPaywallView> createState() => _DataLabPaywallViewState();
@@ -51,7 +56,23 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(gradient: DataLabStyle.pageGradient),
-      child: SingleChildScrollView(
+      child: Stack(
+        children: [
+          _scrollBody(context),
+          // 체험 화면에서 들어왔을 때만 좌상단 ← 버튼(브라우저 뒤로가기와 동일).
+          if (widget.onBack != null)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: (_tablet ? 24 : DataLabStyle.pagePadding) - 8,
+              child: _BackButton(onTap: widget.onBack!),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scrollBody(BuildContext context) {
+    return SingleChildScrollView(
         child: Padding(
           // 페이지 좌우 여백 — PC 40 / 타블렛 24(목업).
           padding: EdgeInsets.symmetric(
@@ -69,18 +90,23 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               _subCopy(),
               const SizedBox(height: 40),
               _benefitsCard(),
-              const SizedBox(height: 40),
-              _consents(),
-              const SizedBox(height: 40),
-              _purchaseButton(),
-              const SizedBox(height: 20),
-              _paymentInfoButton(),
+              // 앱 인앱 웹뷰(inapp=1)에서는 스토어 정책상 웹 안에 결제 UI를
+              // 절대 노출하지 않는다 — 동의·구매버튼·결제정보(환불 포함)를
+              // 모두 숨긴다. 결제는 앱이 '이용하기'로 외부 브라우저를 띄워
+              // 그쪽에서만 진행한다(그 창은 inapp 마커가 없어 UI가 보인다).
+              if (!webIsInApp()) ...[
+                const SizedBox(height: 40),
+                _consents(),
+                const SizedBox(height: 40),
+                _purchaseButton(),
+                const SizedBox(height: 20),
+                _paymentInfoButton(),
+              ],
               const SizedBox(height: 120),
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   /// 배지 140 — 원본 둘레 여백만큼 확대해 중앙을 자른다(피그마와 동일 비율).
@@ -375,4 +401,27 @@ class DataLabLoadingView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 결제 안내 화면 좌상단 뒤로가기(←) — 체험 화면으로 돌아간다. 어두운 배경 위라
+/// 흰색 아이콘, 눌림 영역은 44 확보.
+class _BackButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _BackButton({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: const SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(Icons.arrow_back_ios_new_rounded,
+                size: 22, color: DataLabStyle.onPage),
+          ),
+        ),
+      );
 }

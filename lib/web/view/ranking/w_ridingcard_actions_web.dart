@@ -64,7 +64,8 @@ Future<void> saveRidingCardWithFeedback(
   switch (result) {
     case WebImageSaveResult.shared:
     case WebImageSaveResult.cancelled:
-      // 공유 시트에서 저장했거나 닫았다 — 따로 안내하지 않는다(무엇을 골랐는지 웹은 모른다).
+    case WebImageSaveResult.savedViaApp:
+      // 공유 시트/네이티브가 처리 — 따로 안내하지 않는다(앱이 스낵바를 띄운다).
       break;
     case WebImageSaveResult.downloaded:
       toast('이미지를 저장했어요.');
