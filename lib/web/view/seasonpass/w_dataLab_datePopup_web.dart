@@ -1,8 +1,8 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
-import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
-import 'package:flutter/gestures.dart';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// 날짜 선택 팝업(피그마 202:93800) — 카드 390×490 고정.
@@ -10,27 +10,44 @@ import 'package:flutter/material.dart';
 /// 위에 시작/종료 두 칸, 아래 연·월·일 휠. 활성 칸만 파란 테두리를 두르고
 /// 휠은 그 칸의 날짜를 고친다. `전체 기간 보기`는 기간을 아예 없앤다.
 const double _kCardW = 390;
-const double _kCardH = 435;
 
-/// 휠 영역(카드 기준) — 위아래 페이드 20이 뷰포트 끝에 딱 붙는다.
-///
-/// 목업은 줄 높이 32·영역 132(201~333)인데 화면에서 빡빡해 보여 줄을 40으로
-/// 키웠다. 다섯 줄이 그대로 보이게 영역도 160으로 늘리고, 중심(267)은 목업과
-/// 같게 둬서 위아래 요소와의 간격은 유지한다.
-const double _kWheelLeft = 30;
-const double _kWheelTop = 187;
-const double _kWheelH = 160;
-const double _kItemH = 40;
-const double _kFadeH = 20;
+/// 달력(피그마 202:93611) — 월 이동줄 + 요일줄 + 6주 그리드.
+/// 6주로 못 박아야 달을 넘길 때 카드 높이가 들썩이지 않는다.
+const double _kCalTop = 187;
+const double _kSheetCalTop = 177;
+const double _kCalSide = 24;
+const double _kCalNavH = 32;
+const double _kCalNavGap = 10;
+const double _kCalWeekH = 24;
+const double _kCalRowH = 46;
+const int _kCalRows = 6;
+const double _kCalH =
+    _kCalNavH + _kCalNavGap + _kCalWeekH + _kCalRowH * _kCalRows;
 
-/// 선택 밴드 — 휠 안에서 가운데.
-const double _kBandTop = (_kWheelH - _kItemH) / 2;
+/// 달력 아래 확인 버튼. 좌우·아래 여백은 **바텀시트에서만** 좁다 —
+/// PC·타블렛 팝업은 다른 팝업과 같은 24를 쓴다.
+const double _kConfirmGap = 30;
+const double _kConfirmH = 48;
+const double _kConfirmSide = 24;
+const double _kSheetConfirmSide = 10;
+const double _kCardBottom = 24;
+const double _kSheetCardBottom = 10;
 
-/// 휠 숫자 — 목업 15. 웹이 쓰는 단계에 맞춰 한 칸 올렸다.
-const double _kWheelFont = 16;
+double _cardHeight(bool sheet) =>
+    (sheet ? _kSheetCalTop : _kCalTop) +
+    _kCalH +
+    _kConfirmGap +
+    _kConfirmH +
+    (sheet ? _kSheetCardBottom : _kCardBottom);
 
-/// 열 중심은 카드 기준 100 / 195 / 290 → 95폭 세 칸을 가운데 둔다.
-const double _kColW = 95;
+/// 날짜 알약. 칸 폭(카드 390 기준 ≈49)보다 **작아야** 양옆으로 연결 띠가
+/// 드러난다 — 칸을 꽉 채우면 띠가 알약에 다 가려 범위가 안 보인다.
+const double _kDayBox = 38;
+const double _kDayGap = 2;
+const double _kDayRadius = 8;
+
+/// 시작~종료를 잇는 띠 — 칸을 가로로 꽉 채워 주 단위로 이어진다.
+const double _kBandOpacity = 0.1;
 
 /// 입력칸 — 웹 공통 폼 필드([WebFormTextField])와 같게 맞춘다.
 /// 바탕 gray50 · 라운드 6 · 좌우 12 · 값 15/줄높이 20 · **바깥 높이 44**.
@@ -53,9 +70,6 @@ const double _kDashOffset = 18 + 8 + 44 / 2 + 0.5;
 
 /// 전체 기간 버튼 — 타이틀(글줄 20) 가운데에 맞춘다(34 높이).
 const double _kAllPeriodDy = (20 - 34) / 2;
-
-/// 비선택 숫자 불투명도.
-const double _kDimOpacity = 0.3;
 
 /// 고른 기간. [start]·[end]가 둘 다 null이면 **전체 기간**이다.
 /// 팝업이 null을 돌려주면 취소(기간 그대로).
@@ -121,8 +135,16 @@ class _DatePopupState extends State<_DatePopup> {
   late DateTime _start;
   late DateTime _end;
 
-  /// 휠이 고치는 대상 — true면 시작일자.
+  /// 달력이 고치는 대상 — true면 시작일자.
   bool _editStart = true;
+
+  /// 달력에서 시작일을 막 고른 상태 — 포커스(파란 테두리)는 **시작 칸**에
+  /// 둔 채 다음 탭만 종료로 받는다. 고른 날짜와 하이라이트된 칸이 어긋나지
+  /// 않게 하려는 것이다.
+  bool _awaitEnd = false;
+
+  /// 지금 펼쳐 둔 달(1일 기준). 화살표로 넘기고, 칸을 바꾸면 그 날짜의 달로 간다.
+  late DateTime _month;
 
   @override
   void initState() {
@@ -132,6 +154,7 @@ class _DatePopupState extends State<_DatePopup> {
       widget.start ?? DateTime(today.year, today.month, today.day),
     );
     _end = _clamp(widget.end ?? _start);
+    _month = DateTime(_start.year, _start.month);
   }
 
   DateTime _clamp(DateTime d) {
@@ -141,34 +164,77 @@ class _DatePopupState extends State<_DatePopup> {
     return day;
   }
 
-  int get _firstYear => widget.firstDate.year;
-  int get _yearCount => widget.lastDate.year - _firstYear + 1;
-
-  DateTime get _cur => _editStart ? _start : _end;
-
-  static int _daysIn(int y, int m) => DateTime(y, m + 1, 0).day;
-
-  /// 연·월을 바꾸면 없는 날짜가 생긴다(2월 30일) → 그 달 마지막 날로 깎는다.
-  void _apply({int? year, int? month, int? day}) {
-    final cur = _cur;
-    final y = year ?? cur.year;
-    final m = month ?? cur.month;
-    final d = (day ?? cur.day).clamp(1, _daysIn(y, m));
-    final next = _clamp(DateTime(y, m, d));
-    if (next == cur) return;
+  void _switchTo(bool start) {
+    if (_editStart == start) return;
     setState(() {
-      if (_editStart) {
-        _start = next;
-      } else {
-        _end = next;
-      }
+      _editStart = start;
+      _awaitEnd = false;
+      final d = start ? _start : _end;
+      _month = DateTime(d.year, d.month);
     });
   }
 
-  void _switchTo(bool start) {
-    if (_editStart == start) return;
-    setState(() => _editStart = start);
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// 달력에서 하루를 고른다. 시작을 고르면 바로 종료 칸으로 넘어가고,
+  /// 시작보다 앞을 고르면 그날을 **새 시작**으로 잡는다(범위가 뒤집히지 않게).
+  void _tapDay(DateTime d) {
+    final day = _clamp(d);
+    setState(() {
+      // 종료 칸을 직접 눌러 고치는 중.
+      if (!_editStart) {
+        if (day.isBefore(_start)) {
+          // 시작보다 앞을 고르면 그날이 새 시작이다 → 포커스도 시작 칸으로.
+          _start = day;
+          _end = day;
+          _editStart = true;
+          _awaitEnd = true;
+        } else {
+          _end = day;
+        }
+        return;
+      }
+      // 시작을 고른 직후 — 이번 탭이 종료다.
+      if (_awaitEnd) {
+        if (day.isBefore(_start)) {
+          _start = day;
+          _end = day;
+        } else {
+          _end = day;
+          _awaitEnd = false;
+          _editStart = false;
+        }
+        return;
+      }
+      // 기간을 새로 잡는 첫 탭 — 전에 고른 종료일은 지운다.
+      _start = day;
+      _end = day;
+      _awaitEnd = true;
+    });
   }
+
+  void _moveMonth(int delta) {
+    final next = DateTime(_month.year, _month.month + delta);
+    if (next.isBefore(
+      DateTime(widget.firstDate.year, widget.firstDate.month),
+    )) {
+      return;
+    }
+    if (next.isAfter(DateTime(widget.lastDate.year, widget.lastDate.month))) {
+      return;
+    }
+    setState(() => _month = next);
+  }
+
+  bool get _canPrev => !DateTime(
+    _month.year,
+    _month.month,
+  ).isAtSameMomentAs(DateTime(widget.firstDate.year, widget.firstDate.month));
+  bool get _canNext => !DateTime(
+    _month.year,
+    _month.month,
+  ).isAtSameMomentAs(DateTime(widget.lastDate.year, widget.lastDate.month));
 
   /// 확인 — 시작이 종료보다 뒤면 서로 맞바꾼다(기본 범위 선택기가 막던 경우).
   void _confirm() {
@@ -195,7 +261,7 @@ class _DatePopupState extends State<_DatePopup> {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: sheet ? double.infinity : _kCardW,
-        height: _kCardH,
+        height: _cardHeight(sheet),
         // 가로 좌표는 실제 폭에서 뽑는다 — 시트는 기기 폭(375 등)이라 카드
         // 기준 고정값(390)을 그대로 쓰면 넘친다.
         child: LayoutBuilder(
@@ -205,6 +271,7 @@ class _DatePopupState extends State<_DatePopup> {
             final fieldW = (w - 24 * 2 - 24) / 2;
             final titleTop = sheet ? _kSheetTitleTop : _kTitleTop;
             final fieldTop = sheet ? _kSheetFieldTop : _kFieldTop;
+            final calTop = sheet ? _kSheetCalTop : _kCalTop;
             return Stack(
               children: [
                 Positioned(
@@ -252,17 +319,17 @@ class _DatePopupState extends State<_DatePopup> {
                   ),
                 ),
                 Positioned(
-                  left: _kWheelLeft,
-                  top: _kWheelTop,
-                  width: w - _kWheelLeft * 2,
-                  height: _kWheelH,
-                  child: _wheels(),
+                  left: _kCalSide,
+                  top: calTop,
+                  width: w - _kCalSide * 2,
+                  height: _kCalH,
+                  child: _calendar(),
                 ),
                 Positioned(
-                  left: 24,
-                  right: 24,
-                  top: 363,
-                  height: 48,
+                  left: sheet ? _kSheetConfirmSide : _kConfirmSide,
+                  right: sheet ? _kSheetConfirmSide : _kConfirmSide,
+                  top: calTop + _kCalH + _kConfirmGap,
+                  height: _kConfirmH,
                   child: _confirmButton(),
                 ),
                 // 타이틀 줄 오른쪽(목업 201:92039). 예전엔 하단 가운데였다.
@@ -271,7 +338,6 @@ class _DatePopupState extends State<_DatePopup> {
                   right: 24,
                   child: _allPeriodButton(),
                 ),
-                if (!sheet) WebPopupCloseButton(onTap: widget.onClose),
               ],
             );
           },
@@ -332,76 +398,180 @@ class _DatePopupState extends State<_DatePopup> {
     ],
   );
 
-  /// 연·월·일 휠. 편집 대상이 바뀌면 키가 바뀌어 세 열이 새 날짜로 다시 선다.
-  Widget _wheels() {
-    final cur = _cur;
-    return Stack(
+  /// 달력 — 월 이동줄 + 요일줄(월~일) + 6주 그리드.
+  Widget _calendar() {
+    // 그 달 1일이 무슨 요일인지로 앞 칸 수를 정한다(월=1 … 일=7).
+    final first = DateTime(_month.year, _month.month);
+    final lead = first.weekday - 1;
+    final gridStart = first.subtract(Duration(days: lead));
+    return Column(
       children: [
-        const Positioned(
-          left: 0,
-          right: 0,
-          top: _kBandTop,
-          height: _kItemH,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: SDSColor.gray50,
-              borderRadius: BorderRadius.all(Radius.circular(8)),
+        SizedBox(height: _kCalNavH, child: _monthNav()),
+        const SizedBox(height: _kCalNavGap),
+        SizedBox(
+          height: _kCalWeekH,
+          child: Row(
+            children: [
+              for (final w in const ['월', '화', '수', '목', '금', '토', '일'])
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      w,
+                      style: SDSTextStyle.regular.copyWith(
+                        fontSize: 12,
+                        color: SDSColor.gray400,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        for (var r = 0; r < _kCalRows; r++)
+          SizedBox(
+            height: _kCalRowH,
+            child: Row(
+              children: [
+                for (var c = 0; c < 7; c++)
+                  Expanded(
+                    child: _dayCell(
+                      gridStart.add(Duration(days: r * 7 + c)),
+                      col: c,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _monthNav() => Row(
+    children: [
+      _navArrow(Icons.chevron_left_rounded, _canPrev, () => _moveMonth(-1)),
+      Expanded(
+        child: Center(
+          child: Text(
+            '${_month.year}년 ${_month.month}월',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 16,
+              color: SDSColor.gray900,
             ),
           ),
         ),
-        Positioned.fill(
-          child: Center(
-            child: SizedBox(
-              width: _kColW * 3,
-              // 웹의 기본 dragDevices에는 마우스가 없어서 끌어도 안 돌아간다.
-              child: ScrollConfiguration(
-                behavior: const _WheelScrollBehavior(),
-                child: Row(
-                  key: ValueKey(_editStart),
-                  children: [
-                    _DateWheel(
-                      width: _kColW,
-                      count: _yearCount,
-                      selected: cur.year - _firstYear,
-                      label: (i) => '${_firstYear + i}',
-                      onChanged: (i) => _apply(year: _firstYear + i),
-                    ),
-                    _DateWheel(
-                      width: _kColW,
-                      count: 12,
-                      selected: cur.month - 1,
-                      label: (i) => '${i + 1}',
-                      onChanged: (i) => _apply(month: i + 1),
-                    ),
-                    _DateWheel(
-                      width: _kColW,
-                      count: _daysIn(cur.year, cur.month),
-                      selected: cur.day - 1,
-                      label: (i) => '${i + 1}',
-                      onChanged: (i) => _apply(day: i + 1),
-                    ),
-                  ],
+      ),
+      _navArrow(Icons.chevron_right_rounded, _canNext, () => _moveMonth(1)),
+    ],
+  );
+
+  Widget _navArrow(IconData icon, bool on, VoidCallback onTap) => SizedBox(
+    width: 32,
+    height: 32,
+    child: IconButton(
+      padding: EdgeInsets.zero,
+      splashRadius: 18,
+      onPressed: on ? onTap : null,
+      icon: Icon(
+        icon,
+        size: 22,
+        color: on ? SDSColor.gray900 : SDSColor.gray300,
+      ),
+    ),
+  );
+
+  /// 날짜 한 칸. 시작·종료는 검은 알약, 그 사이는 칸을 가로로 꽉 채운 띠로
+  /// 이어 붙인다(주가 바뀌어도 줄 끝까지 이어진다).
+  Widget _dayCell(DateTime d, {required int col}) {
+    final inMonth = d.month == _month.month && d.year == _month.year;
+    final outOfRange =
+        d.isBefore(widget.firstDate) || d.isAfter(widget.lastDate);
+    final isStart = _sameDay(d, _start);
+    final isEnd = _sameDay(d, _end);
+    final picked = isStart || isEnd;
+    // 띠는 칸의 반쪽 단위로 그린다 — 시작은 오른쪽만, 종료는 왼쪽만.
+    final bandLeft = d.isAfter(_start) && !d.isAfter(_end);
+    final bandRight = !d.isBefore(_start) && d.isBefore(_end);
+    final band = SDSColor.snowliveBlue.withOpacity(_kBandOpacity);
+    // 띠가 줄 끝에서 잘릴 때만 모서리를 둥글게 한다 — 범위 양 끝은 알약
+    // 가운데에서 시작·끝나므로 거기에 라운드를 줘도 알약에 가려 안 보인다.
+    const r = Radius.circular(_kDayRadius);
+
+    Color fg;
+    if (picked) {
+      fg = SDSColor.snowliveBlue;
+    } else if (outOfRange || !inMonth) {
+      fg = SDSColor.gray300;
+    } else {
+      fg = SDSColor.gray900;
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: outOfRange ? null : () => _tapDay(d),
+      child: Center(
+        child: SizedBox(
+          height: _kDayBox,
+          width: double.infinity,
+          child: Stack(
+            children: [
+              if (bandLeft || bandRight)
+                Positioned.fill(
+                  child: Row(
+                    // ColoredBox는 자식이 없으면 크기가 0이다 — Row 기본
+                    // 정렬(center)이면 높이를 못 받아 띠가 아예 안 보인다.
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: bandLeft ? band : Colors.transparent,
+                            borderRadius: col == 0
+                                ? const BorderRadius.horizontal(left: r)
+                                : null,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: bandRight ? band : Colors.transparent,
+                            borderRadius: col == 6
+                                ? const BorderRadius.horizontal(right: r)
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Center(
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final box = math.min(_kDayBox, c.maxWidth - _kDayGap);
+                    return Container(
+                      width: box,
+                      height: _kDayBox,
+                      alignment: Alignment.center,
+                      decoration: picked
+                          ? BoxDecoration(
+                              color: SDSColor.snowliveBlack,
+                              borderRadius: BorderRadius.circular(_kDayRadius),
+                            )
+                          : null,
+                      child: Text(
+                        '${d.day}',
+                        style:
+                            (picked ? SDSTextStyle.bold : SDSTextStyle.regular)
+                                .copyWith(fontSize: 15, color: fg),
+                      ),
+                    );
+                  },
                 ),
               ),
-            ),
+            ],
           ),
         ),
-        // 위아래 흰색 → 투명 페이드. 스크롤을 막지 않게 터치를 흘려보낸다.
-        const Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: _kFadeH,
-          child: IgnorePointer(child: _Fade(down: true)),
-        ),
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: _kFadeH,
-          child: IgnorePointer(child: _Fade(down: false)),
-        ),
-      ],
+      ),
     );
   }
 
@@ -460,118 +630,3 @@ class _DatePopupState extends State<_DatePopup> {
 }
 
 /// 휠 한 열. 컨트롤러를 스스로 들고 있어, 부모가 키를 바꾸면 새 날짜로 다시 선다.
-class _DateWheel extends StatefulWidget {
-  final double width;
-  final int count;
-  final int selected;
-  final String Function(int index) label;
-  final ValueChanged<int> onChanged;
-
-  const _DateWheel({
-    required this.width,
-    required this.count,
-    required this.selected,
-    required this.label,
-    required this.onChanged,
-  });
-
-  @override
-  State<_DateWheel> createState() => _DateWheelState();
-}
-
-class _DateWheelState extends State<_DateWheel> {
-  late final FixedExtentScrollController _ctrl = FixedExtentScrollController(
-    initialItem: widget.selected,
-  );
-
-  @override
-  void didUpdateWidget(_DateWheel old) {
-    super.didUpdateWidget(old);
-    // 달을 바꿔 31 → 28처럼 목록이 줄면 선택이 밖으로 나간다 → 되돌려 놓는다.
-    // 사용자가 돌린 결과와 같은 값이면 아무 일도 하지 않는다(스크롤과 안 싸우게).
-    if (widget.selected == old.selected) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_ctrl.hasClients) return;
-      if (_ctrl.selectedItem != widget.selected) {
-        _ctrl.jumpToItem(widget.selected);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.width,
-      child: ListWheelScrollView.useDelegate(
-        controller: _ctrl,
-        itemExtent: _kItemH,
-        physics: const FixedExtentScrollPhysics(),
-        diameterRatio: 1.8,
-        perspective: 0.004,
-        onSelectedItemChanged: widget.onChanged,
-        childDelegate: ListWheelChildBuilderDelegate(
-          childCount: widget.count,
-          builder: (_, i) {
-            final sel = i == widget.selected;
-            // 가운데 회색 띠에 들어온 값만 굵게. 지나가면 레귤러로 돌아간다.
-            // 색은 부드럽게 섞이고 굵기는 중간에서 바뀐다(굵기는 단계값이라
-            // 중간값이 없다) — 그래서 짧은 시간을 준다.
-            return Center(
-              child: AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOut,
-                style: (sel ? SDSTextStyle.bold : SDSTextStyle.regular)
-                    .copyWith(
-                      fontSize: _kWheelFont,
-                      color: SDSColor.gray900.withOpacity(
-                        sel ? 1 : _kDimOpacity,
-                      ),
-                    ),
-                child: Text(widget.label(i)),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// 휠 끝을 흰색으로 흐리는 그라데이션(목업 Rectangle 96/97).
-class _Fade extends StatelessWidget {
-  /// true면 위에서 아래로 흐려진다(위쪽 페이드).
-  final bool down;
-
-  const _Fade({required this.down});
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: down ? Alignment.topCenter : Alignment.bottomCenter,
-        end: down ? Alignment.bottomCenter : Alignment.topCenter,
-        colors: const [SDSColor.snowliveWhite, Color(0x00FFFFFF)],
-      ),
-    ),
-  );
-}
-
-/// 휠을 마우스로도 끌 수 있게 한다. 웹/데스크탑 기본 [ScrollBehavior]는
-/// dragDevices에 마우스를 넣지 않아, 휠이 손가락 입력에만 반응한다.
-class _WheelScrollBehavior extends MaterialScrollBehavior {
-  const _WheelScrollBehavior();
-
-  @override
-  Set<PointerDeviceKind> get dragDevices => const {
-    PointerDeviceKind.touch,
-    PointerDeviceKind.mouse,
-    PointerDeviceKind.trackpad,
-    PointerDeviceKind.stylus,
-  };
-}

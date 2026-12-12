@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:flutter/material.dart';
 
 /// 데이터랩 통계 카드의 차트들.
@@ -34,9 +35,15 @@ const double _kFadeW = 26;
 /// 막대 바닥 ↔ 축 라벨(월~일 · 0/6/12/18/24) 사이 간격과 라벨 글줄 높이.
 /// 둘을 합친 만큼을 차트 아래에서 떼어 둔다.
 const double _kAxisLabelGap = 8;
-const double _kAxisLabelH = 14;
-const double _kAxisLabelFont = 10;
-const double _kAxisLabelOpacity = 0.3;
+const double _kAxisLabelH = 16;
+const double _kAxisLabelFont = 12;
+const double _kAxisLabelOpacity = 0.5;
+
+/// 레이더 꼭짓점 ↔ 축 이름 사이 간격. 글자가 12로 커져 예전(5/7/3)으로는
+/// 선에 붙어 보인다.
+const double _kRadarLabelGapX = 9;
+const double _kRadarLabelGapY = 11;
+const double _kRadarLabelSideGap = 5;
 
 class DataLabBarChart extends StatefulWidget {
   /// 과거 → 최신 순서의 날짜별 값.
@@ -102,7 +109,7 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
                   ? BoxDecoration(
                       border: Border(
                         bottom: BorderSide(
-                          color: SDSColor.snowliveWhite.withOpacity(0.12),
+                          color: DataLabStyle.text.withOpacity(0.12),
                           width: 1,
                         ),
                       ),
@@ -280,7 +287,7 @@ class DataLabLineChart extends StatelessWidget {
     final labelStyle = SDSTextStyle.regular.copyWith(
       fontSize: 12,
       height: _kTickH / 12,
-      color: SDSColor.snowliveWhite.withOpacity(0.2),
+      color: DataLabStyle.text.withOpacity(0.2),
     );
     // 목업과 같은 4줄(0 · 1/3 · 2/3 · 최대).
     final ticks = [top, top * 2 / 3, top / 3, 0.0];
@@ -473,11 +480,23 @@ class DataLabDistributionChart extends StatelessWidget {
               // 내 평균 / 내 최고 말풍선 — 해당 막대 **바로 위**에 붙는다.
               // 값이 있는(>0) 쪽만 그린다.
               if (avgIdx >= 0)
-                _pill('내 평균 속도', avgIdx, pitch, _kMineAvg, c.maxWidth,
-                    barH(avgIdx)),
+                _pill(
+                  '내 평균 속도',
+                  avgIdx,
+                  pitch,
+                  _kMineAvg,
+                  c.maxWidth,
+                  barH(avgIdx),
+                ),
               if (maxIdx >= 0)
-                _pill('내 최고 속도', maxIdx, pitch, _kMineMax, c.maxWidth,
-                    barH(maxIdx)),
+                _pill(
+                  '내 최고 속도',
+                  maxIdx,
+                  pitch,
+                  _kMineMax,
+                  c.maxWidth,
+                  barH(maxIdx),
+                ),
             ],
           );
         },
@@ -513,7 +532,7 @@ class DataLabDistributionChart extends StatelessWidget {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 11,
             height: 14 / 11,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
           ),
         ),
       ),
@@ -581,8 +600,8 @@ class DataLabRadarChart extends StatelessWidget {
     final cosA = math.cos(a);
     // 라벨은 격자선 바깥에 둔다. 좌·우 축은 각각 바깥쪽으로 붙여야
     // 긴 이름(평균속도·최고속도)이 선을 타고 들어오지 않는다.
-    final x = c + cosA * (radius + 5);
-    final y = c + math.sin(a) * (radius + 7);
+    final x = c + cosA * (radius + _kRadarLabelGapX);
+    final y = c + math.sin(a) * (radius + _kRadarLabelGapY);
     final toRight = cosA > 0.1;
     final toLeft = cosA < -0.1;
     final text = Text(
@@ -590,14 +609,18 @@ class DataLabRadarChart extends StatelessWidget {
       style: SDSTextStyle.regular.copyWith(
         fontSize: labelSize,
         height: 16 / labelSize,
-        color: SDSColor.snowliveWhite.withOpacity(0.3),
+        color: DataLabStyle.subTextColor,
       ),
     );
     if (toRight) {
-      return Positioned(left: x + 3, top: y - 8, child: text);
+      return Positioned(left: x + _kRadarLabelSideGap, top: y - 8, child: text);
     }
     if (toLeft) {
-      return Positioned(right: size - x + 3, top: y - 8, child: text);
+      return Positioned(
+        right: size - x + _kRadarLabelSideGap,
+        top: y - 8,
+        child: text,
+      );
     }
     return Positioned(
       left: x - 40,
@@ -609,7 +632,7 @@ class DataLabRadarChart extends StatelessWidget {
         style: SDSTextStyle.regular.copyWith(
           fontSize: labelSize,
           height: 16 / labelSize,
-          color: SDSColor.snowliveWhite.withOpacity(0.3),
+          color: DataLabStyle.subTextColor,
         ),
       ),
     );
@@ -640,7 +663,7 @@ class _RadarPainter extends CustomPainter {
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = SDSColor.snowliveBlack.withOpacity(0.3);
+      ..color = DataLabStyle.text.withOpacity(0.12);
 
     // 바깥 테두리 + **안쪽 링 하나**(목업은 바깥의 0.5 자리) + 중심에서
     // 각 축으로 뻗는 살.
@@ -755,7 +778,9 @@ void _paintThinBars(
     // 좁은 폭(≤385px)에서 카드 제목이 2줄로 줄바꿈되며 chartH가 _kDotSize(8)보다
     // 작아지면 clamp(8, <8)가 "Invalid argument: 8"로 터져 차트 paint가 실패하고
     // 그 여파로 대시보드 전체 레이아웃이 깨졌다 → 하한을 chartH로 눌러 역전 방지.
-    final bh = (v / maxV * chartH).clamp(math.min(_kDotSize, chartH), chartH).toDouble();
+    final bh = (v / maxV * chartH)
+        .clamp(math.min(_kDotSize, chartH), chartH)
+        .toDouble();
     final cx = slot * i + slot / 2;
     final rect = Rect.fromLTWH(cx - barW / 2, baseY - bh, barW, bh);
     canvas.drawRRect(
@@ -783,12 +808,16 @@ class _HourBarsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final vals = List<double>.generate(
-        24, (i) => i < hours.length ? hours[i] : 0.0);
+      24,
+      (i) => i < hours.length ? hours[i] : 0.0,
+    );
 
     const labelH = _kAxisLabelGap + _kAxisLabelH; // 바닥 시각 라벨 영역.
     const topPad = 4.0;
     final baseY = size.height - labelH;
-    final chartH = (baseY - topPad).clamp(1.0, math.max(1.0, size.height)).toDouble();
+    final chartH = (baseY - topPad)
+        .clamp(1.0, math.max(1.0, size.height))
+        .toDouble();
     final slot = size.width / 24; // 한 시간 한 칸.
 
     _paintThinBars(
@@ -807,7 +836,7 @@ class _HourBarsPainter extends CustomPainter {
           text: '$h',
           style: SDSTextStyle.regular.copyWith(
             fontSize: _kAxisLabelFont,
-            color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
+            color: DataLabStyle.subTextColor,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -846,7 +875,10 @@ class DataLabCategoryBars extends StatelessWidget {
     return CustomPaint(
       size: Size.infinite,
       painter: _CategoryBarsPainter(
-          values: values, labels: labels, gradient: gradient),
+        values: values,
+        labels: labels,
+        gradient: gradient,
+      ),
     );
   }
 }
@@ -855,8 +887,11 @@ class _CategoryBarsPainter extends CustomPainter {
   final List<double> values;
   final List<String> labels;
   final List<Color> gradient;
-  _CategoryBarsPainter(
-      {required this.values, required this.labels, required this.gradient});
+  _CategoryBarsPainter({
+    required this.values,
+    required this.labels,
+    required this.gradient,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -866,7 +901,9 @@ class _CategoryBarsPainter extends CustomPainter {
     const labelH = _kAxisLabelGap + _kAxisLabelH; // 시간대 막대와 동일.
     const topPad = 4.0;
     final baseY = size.height - labelH;
-    final chartH = (baseY - topPad).clamp(1.0, math.max(1.0, size.height)).toDouble();
+    final chartH = (baseY - topPad)
+        .clamp(1.0, math.max(1.0, size.height))
+        .toDouble();
     final slot = size.width / n;
 
     _paintThinBars(
@@ -887,7 +924,7 @@ class _CategoryBarsPainter extends CustomPainter {
             text: labels[i],
             style: SDSTextStyle.regular.copyWith(
               fontSize: _kAxisLabelFont,
-              color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
+              color: DataLabStyle.subTextColor,
             ),
           ),
           textDirection: TextDirection.ltr,
@@ -899,7 +936,5 @@ class _CategoryBarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CategoryBarsPainter old) =>
-      old.values != values ||
-      old.labels != labels ||
-      old.gradient != gradient;
+      old.values != values || old.labels != labels || old.gradient != gradient;
 }

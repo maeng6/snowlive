@@ -11,20 +11,30 @@ import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 // opts: {slope:{area,axis}, turns:{lat,lng,t,imu_events}, showTurns, showRadius} (어드민 패리티)
 @JS('snowliveRideMap')
 external void _snowliveRideMap(
-    web.HTMLElement el, JSAny coords, bool animate, JSAny? opts);
+  web.HTMLElement el,
+  JSAny coords,
+  bool animate,
+  JSAny? opts,
+);
 
 @JS('snowliveRideMapMulti')
 external void _snowliveRideMapMulti(web.HTMLElement el, JSAny data);
 
 /// RideImuEvent 리스트 → JS 턴오버레이가 읽는 [{t,radius,side}] 평면 리스트.
 List<dynamic> _imuJson(List<RideImuEvent> imu) => [
-      for (final e in imu) {'t': e.t, 'radius': e.radius, 'side': e.side}
-    ];
+  for (final e in imu) {'t': e.t, 'radius': e.radius, 'side': e.side},
+];
 
 /// 누적 궤적 색상 팔레트(RideMultiTrackPainter와 동일 계열).
 const List<String> _kMultiPalette = [
-  '#3D83ED', '#F59E0B', '#10B981', '#EC4899',
-  '#A855F7', '#14B8A6', '#EF4444', '#84CC16',
+  '#3D83ED',
+  '#F59E0B',
+  '#10B981',
+  '#EC4899',
+  '#A855F7',
+  '#14B8A6',
+  '#EF4444',
+  '#84CC16',
 ];
 
 web.HTMLDivElement _makeDiv({String? background}) {
@@ -163,10 +173,7 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
   Widget build(BuildContext context) {
     return SizedBox(
       height: widget.height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: HtmlElementView(viewType: _viewType),
-      ),
+      child: HtmlElementView(viewType: _viewType),
     );
   }
 }
@@ -280,10 +287,7 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
   Widget build(BuildContext context) {
     return SizedBox(
       height: widget.height,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: HtmlElementView(viewType: _viewType),
-      ),
+      child: HtmlElementView(viewType: _viewType),
     );
   }
 }

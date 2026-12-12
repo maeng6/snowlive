@@ -728,9 +728,6 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   // 두 손가락 제스처 모드: 0=미정, 1=회전전용, 2=줌전용(회전·줌 동시 금지).
   int _twoMode = 0;
 
-  bool _showScore = true; // 실시간 누적 점수 표시
-  bool _showDist = true; // 실시간 누적 거리 표시
-
   // 재생 속도 배율. 1배속 = 실제 라이딩 경과시간. 컨트롤러 duration = 실제시간 / 배율.
   late double _speed; // 기본 4배(실측 주행은 수 분이라 너무 느리지 않게). 1x=실제시간.
   static const List<double> _speedOptions = [1.0, 2.0, 4.0, 8.0, 16.0];
@@ -1193,8 +1190,10 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                       progress: _ctrl.value,
                       finalScore: widget.score ?? 0,
                       finalDistance: widget.distance ?? 0,
-                      showScore: _showScore,
-                      showDist: _showDist,
+                      // 점수·거리는 지표처럼 **항상** 보인다(끌 이유가 없고,
+                      // 끄면 그 자리가 빈 채로 남는다).
+                      showScore: true,
+                      showDist: true,
                       bottomInset: widget.bottomInset,
                     ),
                   ),
@@ -1241,64 +1240,11 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                   ),
                 ),
               ),
-            // 실시간 누적 점수/거리 표시 토글(좌하단).
-            Positioned(
-              bottom: 8 + widget.bottomInset,
-              left: 8,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _toggle(
-                    '점수',
-                    _showScore,
-                    (v) => setState(() => _showScore = v),
-                  ),
-                  const SizedBox(width: 6),
-                  _toggle(
-                    '거리',
-                    _showDist,
-                    (v) => setState(() => _showDist = v),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
     );
   }
-
-  Widget _toggle(String label, bool on, ValueChanged<bool> onChanged) =>
-      GestureDetector(
-        onTap: () => onChanged(!on),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xCC0B1220),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                on ? Icons.check_box : Icons.check_box_outline_blank,
-                size: 15,
-                color: on ? _kBlue : Colors.white54,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
 
   Widget _speedControl() {
     return Container(
@@ -1745,7 +1691,7 @@ class _RideFollowPainter extends CustomPainter {
     canvas.drawPath(gp, glow);
     final core = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 4
+      ..strokeWidth = 6
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
@@ -1888,6 +1834,10 @@ List<Offset> _smoothClosedPoints(List<Offset> p, {int perSeg = 6}) {
 
 /// 자동차 계기판형 속도계를 우하단에 그리고, 그 아래에 실시간 누적점수(현재/획득)를 쓴다.
 /// 빠를수록 바늘이 더 돌아가고(0→270°), 색은 블루 테마. (3D·플라이다운 공용)
+/// 계기판 아래 점수·거리 줄의 글자 크기 — 이름과 값이 같은 크기여야
+/// 한 줄로 읽힌다.
+const double _kHudFont = 14;
+
 void _drawSpeedometer(
   Canvas canvas,
   Size size,
@@ -1900,10 +1850,10 @@ void _drawSpeedometer(
   bool drawScore = true,
   bool drawDist = true,
 ]) {
-  final r = (math.min(size.width, size.height) * 0.16).clamp(30.0, 48.0);
+  final r = (math.min(size.width, size.height) * 0.17).clamp(34.0, 54.0);
   final cx = size.width - r - 14;
-  // 점수·거리 줄(아래 2줄, 각 ~20px)이 잘리지 않게 계기판을 충분히 위로 올린다.
-  final cy = size.height - r - 62;
+  // 아래로 점수(22) + 거리(20) + 바닥 여백(20)이 들어갈 자리를 비운다.
+  final cy = size.height - r - 70;
   final center = Offset(cx, cy);
   final ratio = (spd / (maxSpd <= 0 ? 1 : maxSpd)).clamp(0.0, 1.0);
   const start = 0.75 * math.pi; // 7시 30분 위치
@@ -1911,31 +1861,15 @@ void _drawSpeedometer(
   // 블루 테마: 느림=연한 하늘색 → 빠름=스노우라이브 블루.
   final fillColor = Color.lerp(const Color(0xFF9FD2FF), _kBlue, ratio)!;
 
-  // 배경 원판
-  canvas.drawCircle(center, r + 6, Paint()..color = const Color(0xCC0B1220));
-  canvas.drawCircle(
-    center,
-    r + 6,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = Colors.white.withValues(alpha: 0.12),
-  );
-
+  // 눈금·바늘·최고속도 선·배경 원판은 두지 않는다 — 작은 HUD에서 선이
+  // 겹쳐 지저분해지고, 읽는 값은 결국 가운데 숫자다.
   final rect = Rect.fromCircle(center: center, radius: r);
-  // 트랙 아크(회색)
-  canvas.drawArc(
-    rect,
-    start,
-    sweep,
-    false,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.18),
-  );
-  // 속도 비율만큼 채운 아크
+  final track = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 6
+    ..strokeCap = StrokeCap.round
+    ..color = Colors.white.withValues(alpha: 0.16);
+  canvas.drawArc(rect, start, sweep, false, track);
   canvas.drawArc(
     rect,
     start,
@@ -1943,50 +1877,12 @@ void _drawSpeedometer(
     false,
     Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
+      ..strokeWidth = 6
       ..strokeCap = StrokeCap.round
       ..color = fillColor,
   );
 
-  // 눈금 11개
-  final tickPaint = Paint()
-    ..strokeWidth = 1.4
-    ..color = Colors.white.withValues(alpha: 0.35);
-  for (int i = 0; i <= 10; i++) {
-    final a = start + sweep * (i / 10);
-    final dir = Offset(math.cos(a), math.sin(a));
-    canvas.drawLine(center + dir * (r - 2), center + dir * (r - 7), tickPaint);
-  }
-
-  // 최고속도 표시(빨간 선) — 눈금 바깥에 또렷하게.
-  if (peakSpd > 0) {
-    final pr = (peakSpd / (maxSpd <= 0 ? 1 : maxSpd)).clamp(0.0, 1.0);
-    final pa = start + sweep * pr;
-    final dir = Offset(math.cos(pa), math.sin(pa));
-    canvas.drawLine(
-      center + dir * (r - 8),
-      center + dir * (r + 3),
-      Paint()
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFFFF4D4D),
-    );
-  }
-
-  // 바늘
-  final na = start + sweep * ratio;
-  final needleEnd = center + Offset(math.cos(na), math.sin(na)) * (r - 6);
-  canvas.drawLine(
-    center,
-    needleEnd,
-    Paint()
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round
-      ..color = fillColor,
-  );
-  canvas.drawCircle(center, 3.5, Paint()..color = Colors.white);
-
-  // 숫자(km/h)
+  // 숫자(km/h) — 원 가운데.
   final tp = TextPainter(
     text: TextSpan(
       children: [
@@ -1994,7 +1890,7 @@ void _drawSpeedometer(
           text: spd.round().toString(),
           style: const TextStyle(
             color: Colors.white,
-            fontSize: 15,
+            fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1.0,
           ),
@@ -2003,7 +1899,7 @@ void _drawSpeedometer(
           text: ' km/h',
           style: TextStyle(
             color: Colors.white70,
-            fontSize: 8,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2012,52 +1908,54 @@ void _drawSpeedometer(
     textDirection: TextDirection.ltr,
     textAlign: TextAlign.center,
   )..layout();
-  tp.paint(canvas, Offset(cx - tp.width / 2, cy + r * 0.26));
+  tp.paint(canvas, Offset(cx - tp.width / 2, cy - tp.height / 2));
 
   // 계기판 아래: 체크된 것만 위에서부터 쌓는다(점수 → 거리).
-  double ly = cy + r + 8;
+  // 박스·테두리 없이 글자만 둔다 — 알약이 두 줄이면 계기판보다 눈에 띈다.
+  double ly = cy + r + 6;
 
-  // 실시간 누적점수 — "현재점수 / 획득점수"(소수 1자리).
-  if (drawScore && finalScore > 0) {
-    final sp = TextPainter(
-      text: TextSpan(
-        children: [
-          TextSpan(
-            text: curScore.toStringAsFixed(1),
-            style: const TextStyle(
-              color: _kBlue,
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          TextSpan(
-            text: ' / ${finalScore.toStringAsFixed(1)}',
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
+  void line(List<TextSpan> spans, double h) {
+    final tp = TextPainter(
+      text: TextSpan(children: spans),
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.center,
     )..layout();
-    final boxW = sp.width + 14;
-    final boxRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(cx - boxW / 2, ly, boxW, 20),
-      const Radius.circular(10),
-    );
-    canvas.drawRRect(boxRect, Paint()..color = const Color(0xCC0B1220));
-    canvas.drawRRect(
-      boxRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = _kBlue.withValues(alpha: 0.5),
-    );
-    sp.paint(canvas, Offset(cx - sp.width / 2, ly + 4));
-    ly += 24;
+    tp.paint(canvas, Offset(cx - tp.width / 2, ly));
+    ly += h;
+  }
+
+  // 항목 이름은 왼쪽에 작게 — 숫자만 있으면 무슨 값인지 알 수 없다.
+  TextSpan title(String t) => TextSpan(
+    text: '$t   ',
+    style: TextStyle(
+      color: Colors.white.withValues(alpha: 0.5),
+      fontSize: _kHudFont,
+      fontWeight: FontWeight.w400,
+    ),
+  );
+
+  // 실시간 누적점수 — "현재점수 / 획득점수"(소수 1자리).
+  // 지금 값만 흰색으로 또렷하게, 목표치는 흐리게 깔아 둔다.
+  if (drawScore && finalScore > 0) {
+    line([
+      title('점수'),
+      TextSpan(
+        text: curScore.toStringAsFixed(1),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: _kHudFont,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      TextSpan(
+        text: ' / ${finalScore.toStringAsFixed(1)}',
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.4),
+          fontSize: _kHudFont,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ], 22);
   }
 
   // 실시간 누적 거리(1000m 미만 m, 이상 km).
@@ -2065,36 +1963,16 @@ void _drawSpeedometer(
     final distStr = curDist < 1000
         ? '${curDist.round()}m'
         : '${(curDist / 1000).toStringAsFixed(2)}km';
-    final dp = TextPainter(
-      text: TextSpan(
-        children: [
-          const TextSpan(
-            text: '거리 ',
-            style: TextStyle(
-              color: Colors.white54,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          TextSpan(
-            text: distStr,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
+    line([
+      title('거리'),
+      TextSpan(
+        text: distStr,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: _kHudFont,
+          fontWeight: FontWeight.w700,
+        ),
       ),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-    )..layout();
-    final dBoxW = dp.width + 14;
-    final dRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(cx - dBoxW / 2, ly, dBoxW, 18),
-      const Radius.circular(9),
-    );
-    canvas.drawRRect(dRect, Paint()..color = const Color(0xCC0B1220));
-    dp.paint(canvas, Offset(cx - dp.width / 2, ly + 3));
+    ], 20);
   }
 }

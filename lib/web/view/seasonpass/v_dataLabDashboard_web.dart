@@ -34,19 +34,46 @@ import 'package:get/get.dart';
 ///
 /// 데이터·집계·필터 로직은 기존 라이트 화면에서 그대로 가져왔다 — 바뀐 건
 /// 껍데기뿐이다. 차트 5종은 분포·백분위 데이터가 생길 때까지 자리만 비워둔다.
-/// 모바일 대시보드 카드 — 목업(197:71658)은 174/206/225지만 **그대로 쓰면
-/// 내용이 넘친다**. PC도 같은 이유로 목업(174·206)에서 200·250으로 올렸다
-/// (축 라벨 12 + 분포 차트가 들어가며 아래가 눌린다) → 같은 값을 쓴다.
-/// 카드 사이 간격 12는 목업 그대로.
-const double _kMobileCardH = 200;
-const double _kMobileSpeedCardH = 250;
-const double _kMobileScoreCardH = 250;
+/// 모바일 대시보드 카드 높이 — 카드는 1열로 쭉 내려간다.
+/// [_statCard]가 차트 위아래로 쓰는 고정분이 124다(패딩 40 + 라벨 17 +
+/// 값 28 + 차트 위 여백 10 + 캡션 29) → 280이면 차트에 156이 남아
+/// 세로 막대(축 라벨 22 포함)·계기판·S자가 눌리지 않는다.
+const double _kMobileCardH = 284;
+
+/// 슬로프별 TOP5(가로 막대)를 띄울 수 있는 카드는 더 높다 — 더보기 칩(32) +
+/// 간격 10 + 막대 5줄(110) + 바닥 4 = 156이 차트 자리에 통째로 들어가야 해서
+/// 280으로는 1~2px이 모자라 넘친다. 횟수·시간·거리가 같은 값을 쓴다.
+const double _kMobileSlopeCardH = 304;
 const double _kMobileCardGap = 12;
 
 /// 웹 공통 목록 홈 모바일 상단 여백(`webHomePagePadding`)과 같은 16.
 /// PC·타블렛 통계 카드 1·2행 높이. 두 행이 세로로 붙어 있어 높이가 다르면
 /// 같은 자리의 차트가 서로 다른 크기로 보인다 → 한 값으로 묶는다.
 /// 값은 가장 빡빡한 1행(육각형 + 값 + 캡션)이 안 눌리는 선에서 잡았다.
+// 카드 제목과 큰 숫자 사이. 값 글꼴(24)이 글줄 위 여백을 품고 있어
+// 숫자 사이가 실제보다 떠 보인다 — 모든 카드가 같은 값을 쓴다.
+/// 카드 제목(턴 밸런스·평균 속도 탭 등) 글자 크기. 폭에 상관없이 한 값이다 —
+/// 좁은 화면에서 12로 줄이면 속도 탭이 눌러볼 만큼 커 보이지 않는다.
+/// 차트 안 축·눈금 글자. 접근성 하한(12)에 맞춘다 — 10은 흰색 저농도와
+/// 겹쳐 다크 카드 위에서 대비가 2.7:1까지 떨어진다.
+const double _kChartAxisFont = 12;
+
+/// 그래프 아래 캡션(`스키어 전체 평균 67%` 등).
+const double _kChartCaptionFont = 12;
+
+/// '표시할 필드' 팝업 카드 폭 — 항목이 한 줄짜리라 날짜 팝업(390)보다 좁다.
+const double _kFieldMenuW = 320;
+
+/// 카드 머리줄에 서는 알약 높이 — 상위% 배지와 보기 전환 드롭다운이
+/// 같은 줄에 나란히 서므로 **같은 값으로 못 박는다**(패딩으로 맞추면
+/// 글줄·아이콘 크기가 달라 미세하게 어긋난다).
+const double _kHeaderChipH = 27;
+
+const double _kStatLabelFont = 14;
+const double _kLabelValueGap = 1;
+const double _kLabelValueGapMobile = 3;
+// 턴 밸런스 카드 가운데 숫자 — 그래프 자리를 통째로 쓰는 값이라 크게 간다.
+const double _kTurnBalanceBigFont = 56;
 const double _kWideRowH = 300;
 
 /// 3행(속도·턴)은 한 행에 3단이라 카드가 좁다 — 같은 300을 주면 세로로
@@ -72,9 +99,6 @@ const double _kMobileBarTop =
 const double _kMobileBarH =
     _kMobileBarPadTop + _kChipHeight + _kMobileFilterGap + _kMobileTabH;
 
-/// 바 아래 페이드 띠 — 자리는 차지하지 않고 콘텐츠 위를 덮는다.
-const double _kMobileBarFadeH = 20;
-
 /// 모바일 `내 라이딩` 줄 카드(목업 201:91372 Rectangle 764) · 그 아래 간격 ·
 /// 날짜 카드 사이 간격 · 표의 시간 열 폭.
 const double _kMobileListHeadH = 68;
@@ -89,8 +113,8 @@ const Duration _kSwitchLoadingMs = Duration(milliseconds: 400);
 
 /// 모바일 오픈채팅 플로팅 버튼(w_web_shell.dart) 규격 — 배지를 그 위에 맞춰
 /// 올리려고 같은 값을 쓴다. 저쪽이 바뀌면 여기도 같이 봐야 한다.
-const double _kOpenChatSize = 53;
-const double _kOpenChatRight = 16;
+const double _kOpenChatSize = 64;
+const double _kOpenChatRight = 10;
 const double _kOpenChatBottom = 16;
 
 /// 내 라이딩 그리드 한 열의 정의(변경버전 재이식). [text]가 셀 문자열을 뽑고,
@@ -135,8 +159,11 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   double _slopeTextW = 90;
   double _resortTextW = 70;
 
-  /// 잰 글자 폭 → 실제 열 폭. 셀 좌우 패딩(10+10)과 측정 오차 여유를 더한다.
-  double _measuredColW(double textW) => textW * (_cellFont / 14) + 24;
+  /// 잰 글자 폭 → 실제 열 폭. 셀 좌우 패딩과 측정 오차 여유를 더한다.
+  /// 모바일은 패딩이 좁아(8) 여유까지 24를 더하면 슬로프명과 다음 열 사이가
+  /// 멀어진다 → 패딩 기준으로 계산한다.
+  double _measuredColW(double textW) =>
+      textW * (_cellFont / 14) + _kCellPad * 2 + (_mobile ? 0 : 4);
 
   double get _slopeColW => _measuredColW(_slopeTextW);
 
@@ -211,6 +238,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   int _countMode = 0;
   // 라이딩 시간 카드 보기: 0 시간대별 / 1 슬로프별(TOP5).
   int _timeMode = 0;
+  // 턴 평균 반경 카드에 띄울 그래프: 0 턴 평균 반경(S자) / 1 턴 밸런스(부채).
+  int _turnMode = 0;
 
   /// 숨긴 그리드 필드(데이터 키 집합). '데이터' 알약필터로 토글, 기기에 저장.
   final Set<String> _hiddenFields = {};
@@ -219,6 +248,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   @override
   void initState() {
     super.initState();
+    _precacheViewIcons();
     _loadToggles();
     _loadTracks();
     _messageWorker = ever<String?>(_vm.message, (m) {
@@ -230,6 +260,21 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       _authWorker = ever(
         Get.find<AuthCheckViewModelWeb>().statusRx,
         (_) => _loadTracks(),
+      );
+    }
+  }
+
+  /// 보기 전환 아이콘(SVG)을 미리 읽어 둔다 — 처음 쓰는 순간 파일을 읽고
+  /// 파싱하느라 한 박자 늦게 뜬다(탭을 옮길 때마다 눈에 띈다).
+  void _precacheViewIcons() {
+    for (final a in const [
+      'icon_datalab_view_list',
+      'icon_datalab_view_card',
+    ]) {
+      final loader = SvgAssetLoader('assets/imgs/icons/$a.svg');
+      svg.cache.putIfAbsent(
+        loader.cacheKey(null),
+        () => loader.loadBytes(null),
       );
     }
   }
@@ -386,11 +431,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         child: Text(
           '분포',
           style: SDSTextStyle.bold.copyWith(
-            fontSize: 11,
+            fontSize: _kChartCaptionFont,
             height: 1.0,
-            color: on
-                ? SDSColor.snowliveWhite
-                : SDSColor.gray900.withOpacity(0.6),
+            color: on ? DataLabStyle.text : DataLabStyle.text.withOpacity(0.4),
           ),
         ),
       ),
@@ -405,17 +448,18 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final d = _distFor(key);
     if (d == null || d.topPct == null) return const SizedBox.shrink();
     return Container(
-      // 세로 5 → 테두리 포함 높이 23(폰트 11 + 5·2 + 테두리 1·2).
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      height: _kHeaderChipH,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: c.withOpacity(0.12),
+        color: c.withOpacity(0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.withOpacity(0.5), width: 1),
+        border: Border.all(color: c.withOpacity(0.15), width: 1),
       ),
       child: Text(
         topPctLabel(d.topPct),
         style: SDSTextStyle.bold.copyWith(
-          fontSize: 11,
+          fontSize: _kChartCaptionFont,
           height: 1.0,
           color: c.withOpacity(0.95),
         ),
@@ -688,14 +732,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     return Container(
       key: _scrollAreaKey,
       // 콘텐츠가 뷰포트보다 짧을 때를 위한 바탕(그라데이션 시작색).
-      color: SDSColor.gray900,
+      color: DataLabStyle.pageBg,
       child: Stack(
         children: [
           RefreshIndicator(
             // 당겨서 새로고침(앱 인앱 웹뷰). 콘텐츠가 짧아도 당길 수 있게
             // AlwaysScrollable로 둔다.
             onRefresh: _refresh,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.text,
             backgroundColor: DataLabStyle.cardBg,
             child: SingleChildScrollView(
               controller: _scrollCtrl,
@@ -756,8 +800,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         if (_mobile) {
           final offset = _scrollCtrl.hasClients ? _scrollCtrl.offset : 0.0;
           pinTop = math.max(0.0, _kMobileBarTop - offset) + _kMobileBarH;
-        } else if (!_tablet) {
-          // PC는 상단 고정 바 바로 아래에서 표 머리글을 고정한다.
+        } else {
+          // PC·타블렛은 상단 고정 바 바로 아래에서 표 머리글을 고정한다.
           pinTop = _kPcTopBarH;
         }
 
@@ -789,12 +833,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         }
         if (active < 0) return const SizedBox.shrink();
 
-        final headerH = _kDateHeadH + _rowH; // 날짜줄 + 열머리글
+        // 날짜줄 + 열머리글 + 고정될 때만 주는 윗여백.
+        final headerH = _kPinTopPad + _kDateHeadH + _rowH;
         // 다음 묶음이 올라오면 밀어낸다.
         double push = 0;
         final nextTop = groupTop(active + 1);
-        if (nextTop != null && nextTop < pinTop + headerH) {
-          push = (pinTop + headerH) - nextTop;
+        if (nextTop != null) {
+          // 다음 묶음이 올라올 때가 아니라, **이 묶음의 마지막 행 윗선**이
+          // 머리글 밑단에 닿는 순간부터 밀어 올린다(머리글이 마지막 행을
+          // 덮은 채로 버티지 않게).
+          final lastRowTop = nextTop - _kGroupGap - _rowH;
+          if (lastRowTop < pinTop + headerH) {
+            push = (pinTop + headerH) - lastRowTop;
+          }
         }
 
         // 헤더(날짜줄 + 열머리글). 넓은 화면은 한 줄로, 좁은 화면은 고정 열 +
@@ -810,6 +861,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           final full = math.max(tWidth, _tableMinW);
           final ac = _hCtrl(active);
           final hOffset = ac.hasClients ? ac.offset : 0.0;
+          // 본문과 같은 규칙으로 번호 열을 접는다.
+          final hFold = _foldT(hOffset);
+          final hStickyW = _stickyW(hFold);
           headerBody = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -821,7 +875,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   children: [
                     // 가로 스크롤 열 머리글 — 본문 가로 오프셋만큼 왼쪽으로 민다.
                     Padding(
-                      padding: EdgeInsets.only(left: _stickyContentW),
+                      padding: EdgeInsets.only(left: hStickyW),
                       child: ClipRect(
                         child: OverflowBox(
                           alignment: Alignment.topLeft,
@@ -831,7 +885,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                             offset: Offset(-hOffset, 0),
                             child: SizedBox(
                               width: full - _stickyContentW,
-                              child: _tableHeader(skipSticky: true),
+                              // 본문 줄과 같은 끝 여백(행 바깥).
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  right: _tableInset.right,
+                                ),
+                                child: _tableHeader(skipSticky: true),
+                              ),
                             ),
                           ),
                         ),
@@ -839,8 +899,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     ),
                     // 왼쪽 고정 열 머리글(번호~총점).
                     SizedBox(
-                      width: _stickyContentW + _kStickyFadeW,
-                      child: _stickyCell(header: true),
+                      width: hStickyW + _kStickyFadeW,
+                      child: _stickyCell(
+                        header: true,
+                        fade: (hOffset / _kStickyFadeW).clamp(0.0, 1.0),
+                        fold: hFold,
+                      ),
                     ),
                   ],
                 ),
@@ -853,7 +917,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           left: tLeft,
           width: tWidth,
           top: pinTop - push,
-          child: ColoredBox(color: DataLabStyle.cardBg, child: headerBody),
+          // 윗여백은 바탕 안쪽에 둔다 — 핀 위치를 내리면 바와 머리글 사이가
+          // 뚫려 그 틈으로 표가 비친다.
+          child: ColoredBox(
+            color: DataLabStyle.cardBg,
+            child: Padding(
+              padding: const EdgeInsets.only(top: _kPinTopPad),
+              child: headerBody,
+            ),
+          ),
         );
       },
     );
@@ -865,8 +937,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     children: [
       // PC는 상단 고정 바(_kPcTopBarH)만큼 비운다(바가 콘텐츠를 덮지 않게).
       // 타블렛은 상단 바가 없어 공통 여백(20)을 쓴다.
-      SizedBox(height: _tablet ? webHomePagePadding(context).top : _kPcTopBarH),
-      _header(),
+      SizedBox(height: _titleTop),
+      // 타이틀은 상단 바에 띄워 고정하므로 여기서는 자리만 지킨다.
+      Opacity(opacity: 0, child: _header()),
       const SizedBox(height: 49),
       _statRow1(),
       const SizedBox(height: 15),
@@ -878,8 +951,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       SizedBox(height: _tablet ? 34 : 40),
       _paymentInfoButton(),
       // 페이지 끝 여백 — 버튼이 화면 밑단에 붙어 보이지 않게.
-      // 타블렛은 바닥에 필터 바가 떠 있어 더 넉넉히 둔다.
-      SizedBox(height: _tablet ? 150 : 100),
+      const SizedBox(height: 100),
     ],
   );
 
@@ -917,10 +989,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       final top = math.max(0.0, _kMobileBarTop - offset);
       return Positioned(left: 0, right: 0, top: top, child: child!);
     },
-    child: Padding(
-      padding: EdgeInsets.symmetric(horizontal: _pagePad),
-      child: _mobileTopBar(),
-    ),
+    child: _mobileTopBar(),
   );
 
   /// 모바일 상단 바 — 필터 칩 줄 + 탭 줄. 상단에 고정될 때 뒤 카드가 비치지
@@ -931,10 +1000,15 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Container(
-        color: SDSColor.gray900,
+        color: DataLabStyle.barBg,
         // 위쪽 여백을 바가 품는다 — 상단에 고정됐을 때 헤더에 딱 붙지 않게
         // 하면서, 그 틈으로 카드가 비치지 않도록 바탕까지 같이 덮는다.
-        padding: const EdgeInsets.only(top: _kMobileBarPadTop),
+        // 좌우 여백은 여기서 준다 — 바탕과 밑단 선은 화면 끝까지 가야 한다.
+        padding: EdgeInsets.only(
+          top: _kMobileBarPadTop,
+          left: _pagePad,
+          right: _pagePad,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -959,19 +1033,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           ],
         ),
       ),
-      // 바 아래로 지나가는 카드가 딱 잘리지 않고 서서히 사라지게 덮는다.
-      // 페이지 그라데이션이 gray900 → #1A1A1A로 아주 얕아서 시작색에서
-      // 투명으로 빼도 이음매가 안 보인다. 탭을 가로채면 안 되므로 IgnorePointer.
+      // 바 밑단 선 — PC 상단 바와 같은 방식이다(그라데이션으로 흐리면
+      // 고정됐을 때 경계가 모호해진다). 맨 위에서는 선이 없다가 바가
+      // 상단에 붙는 동안 짙어진다. 탭을 가로채면 안 되므로 IgnorePointer.
       IgnorePointer(
-        child: Container(
-          height: _kMobileBarFadeH,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [SDSColor.gray900, SDSColor.gray900.withOpacity(0)],
-            ),
-          ),
+        child: AnimatedBuilder(
+          animation: _scrollCtrl,
+          builder: (context, _) {
+            final offset = _scrollCtrl.hasClients ? _scrollCtrl.offset : 0.0;
+            final lineOp = (offset / _kMobileBarTop).clamp(0.0, 1.0);
+            return Container(
+              height: 1,
+              color: DataLabStyle.barLine.withOpacity(lineOp),
+            );
+          },
         ),
       ),
     ],
@@ -1094,7 +1169,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                         Expanded(
                           child: _sheetButton(
                             label: '취소',
-                            background: SDSColor.gray300,
+                            background: SDSColor.gray100,
+                            textColor: SDSColor.gray600,
                             onTap: () => close(false),
                           ),
                         ),
@@ -1180,6 +1256,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     required String label,
     required Color background,
     required VoidCallback onTap,
+    Color textColor = SDSColor.snowliveWhite,
   }) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
@@ -1192,10 +1269,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       ),
       child: Text(
         label,
-        style: SDSTextStyle.bold.copyWith(
-          fontSize: 16,
-          color: SDSColor.snowliveWhite,
-        ),
+        style: SDSTextStyle.bold.copyWith(fontSize: 16, color: textColor),
       ),
     ),
   );
@@ -1241,7 +1315,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           width: 1,
           height: 15,
           margin: const EdgeInsets.symmetric(horizontal: 10),
-          color: SDSColor.gray700,
+          color: DataLabStyle.onPage.withOpacity(0.25),
         ),
         _mobileTabText('전체 라이딩 기록', 1),
         const Spacer(),
@@ -1269,9 +1343,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           width: 18,
           height: height,
           colorFilter: ColorFilter.mode(
-            on
-                ? SDSColor.snowliveWhite
-                : SDSColor.snowliveWhite.withOpacity(0.15),
+            on ? DataLabStyle.onPage : DataLabStyle.onPage.withOpacity(0.3),
             BlendMode.srcIn,
           ),
         ),
@@ -1302,7 +1374,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         label,
         style: SDSTextStyle.bold.copyWith(
           fontSize: 16,
-          color: on ? SDSColor.snowliveWhite : SDSColor.gray600,
+          color: on
+              ? DataLabStyle.onPage
+              : DataLabStyle.onPage.withOpacity(0.45),
         ),
       ),
     );
@@ -1321,7 +1395,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         // 모바일만 줄 높이를 100%로 — 글상자를 글자 크기(_kMobileTitleH)와 같게
         // 묶어야 아래 고정 바의 기준 y가 맞는다. 기본 행간이면 29로 늘어난다.
         height: _mobile ? 1.0 : null,
-        color: SDSColor.snowliveWhite,
+        color: DataLabStyle.onPage,
       ),
     ),
   );
@@ -1455,29 +1529,28 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value: '총 ${_comma(s['count'] as int)}회',
       topPctKey: 'count',
       chartFill: true,
-      controlRow: _aggControlRow(
-        options: const ['요일별', '슬로프별'],
-        value: _countMode,
-        onChanged: (v) => setState(() => _countMode = v),
-        showMore: slope,
-        onMore: () => _openSlopeRankDialog(
-          '슬로프별 라이딩 횟수',
-          _slopeAgg((t) => 1),
-          _countBarFmt,
-        ),
+      headerControl: _statModeDropdown(
+        const ['요일별', '슬로프별'],
+        _countMode,
+        (v) => setState(() => _countMode = v),
       ),
-      caption: slope ? null : '요일별 라이딩 횟수',
+      caption: slope ? '슬로프별 라이딩 횟수 TOP 5' : '요일별 라이딩 횟수',
       chart: slope
           ? _topSlopeBars(
               top5.cast<MapEntry<String, double>>(),
               maxV,
               fmt: _countBarFmt,
               valueW: 56,
+              onMore: () => _openSlopeRankDialog(
+                '슬로프별 라이딩 횟수',
+                _slopeAgg((t) => 1),
+                _countBarFmt,
+              ),
             )
           : DataLabCategoryBars(
               values: _countByWeekday(),
               labels: _weekdayLabels,
-              gradient: const [Color(0xFF3D83ED), Color(0xFF234B87)],
+              gradient: const [Color(0xFF3D83ED), Color(0xFF2E66B8)],
             ),
     );
   }
@@ -1492,29 +1565,28 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value: '총 ${_fmtDurSec(s['dur'] as double)}',
       topPctKey: 'time',
       chartFill: true,
-      controlRow: _aggControlRow(
-        options: const ['시간대별', '슬로프별'],
-        value: _timeMode,
-        onChanged: (v) => setState(() => _timeMode = v),
-        showMore: slope,
-        onMore: () => _openSlopeRankDialog(
-          '슬로프별 라이딩 시간',
-          _slopeAgg(_trkSec),
-          _timeBarFmt,
-          valueW: 72,
-        ),
+      headerControl: _statModeDropdown(
+        const ['시간대별', '슬로프별'],
+        _timeMode,
+        (v) => setState(() => _timeMode = v),
       ),
-      caption: slope ? null : '시간대별 라이딩 횟수',
+      caption: slope ? '슬로프별 라이딩 시간 TOP 5' : '시간대별 라이딩 횟수',
       chart: slope
           ? _topSlopeBars(
               top5.cast<MapEntry<String, double>>(),
               maxV,
               fmt: _timeBarFmt,
               valueW: 72,
+              onMore: () => _openSlopeRankDialog(
+                '슬로프별 라이딩 시간',
+                _slopeAgg(_trkSec),
+                _timeBarFmt,
+                valueW: 72,
+              ),
             )
           : DataLabHourClock(
               hours: _durByHour(),
-              gradient: const [Color(0xFF8B5CF6), Color(0xFF5736B7)],
+              gradient: const [Color(0xFF8B5CF6), Color(0xFF6D47D6)],
             ),
     );
   }
@@ -1529,121 +1601,21 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value: '총 ${_fmtDistance(s['dist'] as double)}',
       topPctKey: 'dist',
       chartFill: true,
-      controlRow: _aggControlRow(
-        subLabel: '슬로프별 누적 거리 TOP 5',
-        showMore: true,
+      caption: '슬로프별 누적 거리 TOP 5',
+      chart: _topSlopeBars(
+        top5,
+        maxV,
         onMore: () => _openSlopeRankDialog('슬로프별 누적 거리', agg, _distBarFmt),
       ),
-      chart: _topSlopeBars(top5, maxV),
     );
   }
 
-  /// 집계 카드 컨트롤 줄 — [드롭다운 또는 서브라벨] … [더보기 칩].
-  Widget _aggControlRow({
-    List<String>? options,
-    int value = 0,
-    ValueChanged<int>? onChanged,
-    String? subLabel,
-    bool showMore = false,
-    VoidCallback? onMore,
-  }) {
-    // 값(24) 바로 아래 줄이다. 드롭다운은 칩 자체가 패딩을 갖고 있지 않아
-    // 값과 붙어 보여 8을 주고, 맨글은 글상자 여유가 있어 2면 충분하다.
-    final dropdown = options != null && onChanged != null;
-    return Padding(
-      padding: EdgeInsets.only(top: dropdown ? 8 : 2),
-      child: Row(
-        children: [
-          if (dropdown) ...[
-            _statModeDropdown(options, value, onChanged),
-            const Spacer(),
-          ] else if (subLabel != null)
-            // Flexible과 Spacer를 같이 두면 남는 폭을 **반씩 나눠 가져**,
-            // 글이 안 쓴 몫이 줄 끝에 남아 더보기가 오른쪽 끝에 안 붙는다.
-            // Expanded로 글이 남는 폭을 다 먹게 해야 칩이 끝에 붙는다.
-            Expanded(
-              child: Text(
-                subLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: 12,
-                  color: SDSColor.snowliveWhite.withOpacity(0.5),
-                ),
-              ),
-            )
-          else
-            const Spacer(),
-          if (showMore && onMore != null)
-            _smallChip(
-              '더보기',
-              onMore,
-              fontSize: 13,
-              vertical: 7,
-              background: DataLabStyle.chipBg,
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 집계 카드 보기 드롭다운(요일별/슬로프별 등).
+  /// 카드 보기 전환 알약 — 팝업은 웹 공통([showWebFilterMenu])을 쓴다.
   Widget _statModeDropdown(
     List<String> options,
     int value,
     ValueChanged<int> onChanged,
-  ) {
-    return PopupMenuButton<int>(
-      initialValue: value,
-      tooltip: '',
-      color: DataLabStyle.chipBg,
-      padding: EdgeInsets.zero,
-      position: PopupMenuPosition.under,
-      onSelected: onChanged,
-      itemBuilder: (_) => [
-        for (var i = 0; i < options.length; i++)
-          PopupMenuItem<int>(
-            value: i,
-            height: 38,
-            child: Text(
-              options[i],
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                color: SDSColor.snowliveWhite.withOpacity(i == value ? 1 : 0.6),
-              ),
-            ),
-          ),
-      ],
-      child: Container(
-        // 셰브론은 글리프 양옆에 자체 여백이 있어, 오른쪽을 왼쪽과 같이 주면
-        // 눈으로는 더 벌어져 보인다 → 오른쪽만 줄인다.
-        padding: const EdgeInsets.only(left: 10, right: 6, top: 5, bottom: 5),
-        decoration: BoxDecoration(
-          color: DataLabStyle.chipBg,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              options[value],
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                color: SDSColor.snowliveWhite.withOpacity(0.8),
-              ),
-            ),
-            // 화살표·간격은 상단 필터 칩([DataLabDropChip])과 같은 값.
-            const SizedBox(width: 1),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: SDSColor.snowliveWhite,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  ) => DataLabModeChip(options: options, value: value, onChanged: onChanged);
 
   /// 슬로프 랭킹 막대 한 줄([이름 · 가로 막대 · 값]).
   Widget _slopeBarRow(
@@ -1651,21 +1623,25 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     double value,
     double maxV,
     String Function(double) fmt,
-    double valueW,
-  ) {
+    double valueW, {
+
+    /// 더보기 팝업은 자리가 넉넉해 글자를 키우고 줄도 벌린다.
+    double nameFont = 12,
+    double valueFont = 13,
+    double vertical = 3,
+    double nameW = 56,
+  }) {
     const barGrad = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
-      colors: [Color(0xFF0B6E54), Color(0xFF2BE8B6)],
+      colors: [Color(0xFF17A37C), Color(0xFF2BE8B6)],
     );
     return Padding(
-      // 값 글자를 13으로 키우면서 5줄이 카드 높이를 넘어섰다 —
-      // 줄 간격에서 1씩 돌려받는다(5줄 × 위아래 = 10).
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: EdgeInsets.symmetric(vertical: vertical),
       child: Row(
         children: [
           SizedBox(
-            width: 56,
+            width: nameW,
             child: Text(
               name,
               maxLines: 1,
@@ -1674,9 +1650,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               // 글줄 16 고정 — 폰트 메트릭에 맡기면 줄 높이가 들쭉날쭉해
               // 5줄이 카드 높이를 넘는다(슬로프별로 바꾸면 자리가 더 좁다).
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 12,
-                height: 16 / 12,
-                color: SDSColor.snowliveWhite.withOpacity(0.5),
+                fontSize: nameFont,
+                height: 16 / nameFont,
+                color: DataLabStyle.text.withOpacity(0.5),
               ),
             ),
           ),
@@ -1718,9 +1694,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               fmt(value),
               textAlign: TextAlign.right,
               style: SDSTextStyle.regular.copyWith(
-                fontSize: 13,
+                fontSize: valueFont,
                 height: 16 / 13,
-                color: SDSColor.snowliveWhite,
+                color: DataLabStyle.text,
               ),
             ),
           ),
@@ -1735,16 +1711,39 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     double maxV, {
     String Function(double)? fmt,
     double valueW = 52,
+    VoidCallback? onMore,
   }) {
     if (items.isEmpty) {
       return Center(child: Text('아직 기록이 없어요.', style: _axisLabelStyle));
     }
     final f = fmt ?? _distBarFmt;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (final e in items) _slopeBarRow(e.key, e.value, maxV, f, valueW),
-      ],
+    // 캡션 바로 위까지 내려 붙인다 — 줄 자체가 아래로 7을 품고 있어
+    // (줄 패딩 3 + 글줄 16과 막대 8의 차이 절반 4) 여백은 조금만 둔다.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          // 더보기를 막대와 한 덩어리로 둔다 — 값 아래 줄에 두면 값 글꼴이
+          // 작은 타블렛에서 남는 공간만큼 막대와 멀어진다.
+          if (onMore != null) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: _smallChip(
+                '더보기',
+                onMore,
+                fontSize: 13,
+                vertical: 7,
+                background: DataLabStyle.chipBg,
+              ),
+            ),
+            // 모바일은 카드가 전체폭이라 더보기가 막대에 붙어 보인다 —
+            // 간격을 넓혀 위로 띄운다(카드 높이 여유 안에서).
+            SizedBox(height: _mobile ? 16 : 10),
+          ],
+          for (final e in items) _slopeBarRow(e.key, e.value, maxV, f, valueW),
+        ],
+      ),
     );
   }
 
@@ -1780,7 +1779,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   maxHeight: size.height * 0.78,
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                  padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1792,7 +1791,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                               title,
                               style: SDSTextStyle.bold.copyWith(
                                 fontSize: 16,
-                                color: SDSColor.snowliveWhite,
+                                color: DataLabStyle.text,
                               ),
                             ),
                           ),
@@ -1804,7 +1803,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                               child: Icon(
                                 Icons.close,
                                 size: 20,
-                                color: SDSColor.snowliveWhite.withOpacity(0.6),
+                                color: DataLabStyle.text.withOpacity(0.6),
                               ),
                             ),
                           ),
@@ -1829,6 +1828,10 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                                         maxV,
                                         fmt,
                                         valueW,
+                                        nameFont: 14,
+                                        valueFont: 14,
+                                        vertical: 6,
+                                        nameW: 68,
                                       ),
                                   ],
                                 ),
@@ -1863,65 +1866,34 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// 모바일 — 같은 카드를 전체폭 1열로. 높이는 목업(197:71658) 실측값이고,
-  /// 가로 2행보다 폭이 넓어져 차트가 눌리지 않는다.
+  /// 모바일 — 같은 카드를 전체폭 **1열**로 쭉 내려놓는다(사용자 확정).
+  /// 2열로 묶으면 카드 폭이 반이라 헤더(제목 + 보기 드롭다운 + 상위% 칩)가
+  /// 한 줄에 안 들어가고 차트도 눌린다.
   Widget _statColumnMobile() {
     final s = _summary;
     const gap = SizedBox(height: _kMobileCardGap);
-    return LayoutBuilder(
-      builder: (context, c) {
-        // 횟수·시간은 2열이라 한 카드 폭 = (전체폭-간격)/2.
-        // 그 폭을 **정사각 높이**로 쓰고, 나머지 전 카드 높이도 이 값에 맞춘다.
-        final sq =
-            ((c.maxWidth - _kMobileCardGap) / 2)
-                .clamp(140.0, 260.0)
-                .toDouble() *
-            1.2; // 모든 카드 세로 20% 증가(사용자 요청).
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 라이딩 종합 스탯(레이더)을 맨 위에(사용자 확정).
-            SizedBox(height: sq, child: _scoreCard(s)),
-            gap,
-            // 횟수·시간은 한 행에 2열(2단)로 나란히 — 각 카드 정사각형.
-            SizedBox(
-              height: sq,
-              child: Row(
-                children: [
-                  Expanded(child: _countCard(s)),
-                  const SizedBox(width: _kMobileCardGap),
-                  Expanded(child: _timeCard(s)),
-                ],
-              ),
-            ),
-            gap,
-            // 라이딩 거리 카드는 슬로프 TOP5 막대(5줄)가 Expanded에 들어가,
-            // 정사각 높이(sq)로는 라벨·값·컨트롤줄을 빼면 막대가 잘린다 →
-            // 막대 5줄이 온전히 담기도록 전용으로 더 키운다(사용자 요청).
-            SizedBox(height: math.max(sq, 300.0), child: _distCard(s)),
-            gap,
-            SizedBox(
-              height: sq,
-              child: _speedCard(
-                avg: s['avg'] as double,
-                max: s['max'] as double,
-              ),
-            ),
-            gap,
-            // 4.6.33엔 없던 턴 카드(재이식) — 한 행에 2열(2단)로 나란히.
-            SizedBox(
-              height: sq,
-              child: Row(
-                children: [
-                  Expanded(child: _turnBalanceCard()),
-                  const SizedBox(width: _kMobileCardGap),
-                  Expanded(child: _turnRadiusCard()),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 순서는 PC 1~3행을 그대로 편 것 — 종합 → 횟수 → 시간 → 거리 →
+        // 속도 → 턴 밸런스 → 턴 평균 반경.
+        SizedBox(height: _kMobileCardH, child: _scoreCard(s)),
+        gap,
+        SizedBox(height: _kMobileSlopeCardH, child: _countCard(s)),
+        gap,
+        SizedBox(height: _kMobileSlopeCardH, child: _timeCard(s)),
+        gap,
+        SizedBox(height: _kMobileSlopeCardH, child: _distCard(s)),
+        gap,
+        SizedBox(
+          height: _kMobileCardH,
+          child: _speedCard(avg: s['avg'] as double, max: s['max'] as double),
+        ),
+        gap,
+        SizedBox(height: _kMobileCardH, child: _turnBalanceCard()),
+        gap,
+        SizedBox(height: _kMobileCardH, child: _turnRadiusCard()),
+      ],
     );
   }
 
@@ -1959,13 +1931,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  Widget _turnBalanceCard() {
-    final d = _distFor('turnBalance');
-    // 값은 현재 필터에 걸린 라이딩 평균(필터 반응). 없으면 서버 집계로 폴백.
-    final v = _avgField('turn_symmetry') ?? d?.myValue;
-    final c = _distColors['turnBalance'] ?? SDSColor.snowliveBlue;
-
-    // 반경 분포의 재료 — **이미 받아둔 라이딩 행**만 쓴다(좌표·추가 API 없음).
+  /// 부채(턴 반경 분포) 그래프 재료 — **이미 받아둔 라이딩 행**만 쓴다
+  /// (좌표·추가 API 없음). 턴 밸런스 카드와 턴 평균 반경 카드가 같이 쓴다.
+  List<({double radius, int turns, double sym, int id})> _turnFanItems() {
     final items = <({double radius, int turns, double sym, int id})>[];
     for (final t in _filteredTracks) {
       final rad = (t['turn_radius_avg'] as num?)?.toDouble();
@@ -1977,20 +1945,38 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         id: (t['riding_track_id'] as num?)?.toInt() ?? 0,
       ));
     }
+    return items;
+  }
 
+  Widget _turnBalanceCard() {
+    final d = _distFor('turnBalance');
+    // 값은 현재 필터에 걸린 라이딩 평균(필터 반응). 없으면 서버 집계로 폴백.
+    final v = _avgField('turn_symmetry') ?? d?.myValue;
+
+    final text = v == null ? '-' : '${v.toStringAsFixed(0)}%';
     return _statCard(
       label: '턴 밸런스',
-      value: v == null ? '-' : '${v.toStringAsFixed(0)}%',
+      value: text,
       topPctKey: 'turnBalance',
       labelTip: '좌·우 턴의 깊이(반경)가 턴마다 얼마나 고르게 닮았는지(0~100%).',
       chartFill: true,
-      // 이 카드만 반원이라 아래 여백을 줄여 그림을 키운다. 그만큼 기준선이
-      // 내려와 왼쪽 속도 계기판의 기준선과 높이가 맞는다.
-      //
-      // 축 글줄을 아래로 띄우면 기준선이 다시 올라가므로, 차트 위 여백을
-      // 없애 그만큼 되찾는다(합이 0이어야 정렬이 유지된다).
-      captionGap: 6,
+      // 그래프는 턴 평균 반경 카드로 옮겼다 — 빈 자리에 값을 크게 세운다.
+      // 값 줄은 접고(hideValue) 그래프 자리 한가운데에 띄운다.
+      hideValue: true,
       chartTopGap: 0,
+      chart: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            text,
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: _kTurnBalanceBigFont,
+              height: 1,
+              color: DataLabStyle.text,
+            ),
+          ),
+        ),
+      ),
       caption: () {
         final peer = _stats?.turnBalancePeer;
         final label = _stats?.peerLabel ?? '전체';
@@ -1998,23 +1984,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             ? '$label 전체 평균 ${peer.toStringAsFixed(0)}%'
             : '좌우 턴 대칭도';
       }(),
-      chart: items.isEmpty
-          ? null
-          : CustomPaint(
-              size: Size.infinite,
-              painter: _TurnFanPainter(
-                items: items,
-                weighted: true,
-                mockSplit: true,
-                color: c,
-                axisH: _kFanAxisGap + _kFanAxisLineH,
-              ),
-            ),
     );
   }
 
-  /// 턴 평균 반경 — 좌/우 평균 턴반경을 **S자 두 호**로 보여준다(반원 대체).
-  /// 큰 값 = 좌·우 평균의 평균(라벨과 일관). 전체 평균은 캡션으로.
+  /// 턴 평균 반경 — 기본은 좌/우 평균 턴반경을 **S자 두 호**로.
+  /// 드롭다운으로 턴 밸런스의 부채 그래프로 바꿔 볼 수 있다(그래프만 바뀐다 —
+  /// 값·라벨은 반경 그대로). 큰 값 = 좌·우 평균의 평균, 전체 평균은 캡션으로.
   Widget _turnRadiusCard() {
     const c = Color(0xFF38BDF8); // 턴 반경 카드 고유 파란 톤.
     final tr = _stats?.turnRadius;
@@ -2025,68 +2000,74 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final double? myMean =
         _avgField('turn_radius_avg') ??
         ((l != null && r != null) ? (l + r) / 2 : tr?.my);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: DataLabStyle.cardBg,
-        borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
-        boxShadow: DataLabStyle.cardShadow,
+    final peer = _stats?.turnRadiusPeer;
+    final peerLabel = _stats?.peerLabel ?? '전체';
+
+    final fan = _turnMode == 1;
+    final items = fan ? _turnFanItems() : const [];
+    final fanColor = _distColors['turnBalance'] ?? SDSColor.snowliveBlue;
+
+    return _statCard(
+      label: '턴 평균 반경',
+      value: myMean == null ? '-' : '${myMean.toStringAsFixed(1)}m',
+      chartFill: true,
+      headerControl: _statModeDropdown(
+        const ['턴 평균 반경', '턴 밸런스'],
+        _turnMode,
+        (v) => setState(() => _turnMode = v),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '턴 평균 반경',
-            style: SDSTextStyle.regular.copyWith(
-              fontSize: _tablet ? 12 : 14,
-              color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            myMean == null ? '-' : '${myMean.toStringAsFixed(1)}m',
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: _statValueFont,
-              color: SDSColor.snowliveWhite,
-            ),
-          ),
-          // 좌/우 평균 턴반경 S자(위 호=좌, 아래 호=우).
-          Expanded(
-            child: (l == null && r == null)
-                ? Center(child: Text('턴 데이터가 아직 없어요', style: _axisLabelStyle))
+      // 부채는 반원이라 아래 여백을 줄여 그림을 키운다. 그만큼 기준선이
+      // 내려와 왼쪽 속도 계기판의 기준선과 높이가 맞는다. 축 글줄을 아래로
+      // 띄우면 기준선이 다시 올라가므로 차트 위 여백을 없애 상쇄한다(합 0).
+      captionGap: 6,
+      chartTopGap: fan ? 0 : 4,
+      caption: peer != null
+          ? '$peerLabel 전체 평균 ${peer.toStringAsFixed(1)}m'
+          : (avg > 0 ? '전체 평균 ${avg.toStringAsFixed(1)}m' : null),
+      chart: fan
+          ? (items.isEmpty
+                ? null
                 : CustomPaint(
                     size: Size.infinite,
-                    painter: _TurnBalanceSPainter(
-                      value: 100, // 좌/우 반경으로만 호 크기 결정.
-                      left: l,
-                      right: r,
-                      color: c,
+                    painter: _TurnFanPainter(
+                      items: items
+                          .cast<
+                            ({double radius, int turns, double sym, int id})
+                          >(),
+                      weighted: true,
+                      mockSplit: true,
+                      color: fanColor,
+                      axisH: _kFanAxisGap + _kFanAxisLineH,
                     ),
-                  ),
-          ),
-          const SizedBox(height: 6),
-          // 이 카드는 _statCard를 안 쓰지만 캡션은 다른 카드와 같아야 한다 —
-          // 가운데 정렬 · 11 · 흰색 30%.
-          Builder(
-            builder: (_) {
-              final peer = _stats?.turnRadiusPeer;
-              final label = _stats?.peerLabel ?? '전체';
-              return SizedBox(
-                width: double.infinity,
-                child: Text(
-                  peer != null
-                      ? '$label 전체 평균 ${peer.toStringAsFixed(1)}m'
-                      : (avg > 0 ? '전체 평균 ${avg.toStringAsFixed(1)}m' : ''),
-                  textAlign: TextAlign.center,
-                  style: SDSTextStyle.regular.copyWith(
-                    fontSize: 11,
-                    color: SDSColor.snowliveWhite.withOpacity(0.3),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
+                  ))
+          : (l == null && r == null)
+          ? Center(child: Text('턴 데이터가 아직 없어요', style: _axisLabelStyle))
+          : CustomPaint(
+              size: Size.infinite,
+              painter: _TurnBalanceSPainter(
+                value: 100, // 좌/우 반경으로만 호 크기 결정.
+                left: l,
+                right: r,
+                color: c,
+              ),
+            ),
+    );
+  }
+
+  /// 접히는 열 — 폭을 줄이면서 **오른쪽을 붙잡아** 글자가 왼쪽으로 빠져
+  /// 나가게 자르고, 같이 흐려진다. [fold] 0이면 손대지 않는다.
+  Widget _foldable(_GridCol c, Widget child, {required double fold}) {
+    if (fold <= 0) return child;
+    final full = _colW(c);
+    return SizedBox(
+      width: full * (1 - fold),
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          minWidth: 0,
+          maxWidth: full,
+          child: Opacity(opacity: 1 - fold, child: child),
+        ),
       ),
     );
   }
@@ -2111,6 +2092,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         boxShadow: DataLabStyle.cardShadow,
       ),
@@ -2128,20 +2110,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               Container(
                 width: 1,
                 height: _tablet ? 10 : 12,
-                margin: const EdgeInsets.symmetric(horizontal: 12),
-                color: SDSColor.snowliveWhite.withOpacity(0.12),
+                margin: EdgeInsets.symmetric(horizontal: _mobile ? 8 : 12),
+                color: DataLabStyle.text.withOpacity(0.12),
               ),
               _speedTabBtn('최고 속도', 1),
               const Spacer(),
               _topPctChip(key),
             ],
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: _labelValueGap),
           Text(
             '${val.toStringAsFixed(2)} km/h',
             style: SDSTextStyle.bold.copyWith(
               fontSize: _statValueFont,
-              color: SDSColor.snowliveWhite,
+              color: DataLabStyle.text,
             ),
           ),
           const SizedBox(height: 10),
@@ -2176,8 +2158,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       child: Text(
         label,
         style: (sel ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
-          fontSize: _tablet ? 12 : 14,
-          color: SDSColor.snowliveWhite.withOpacity(sel ? 1.0 : 0.4),
+          fontSize: _kStatLabelFont,
+          color: DataLabStyle.text.withOpacity(sel ? 1.0 : 0.4),
         ),
       ),
     );
@@ -2191,8 +2173,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       Text(
         label,
         style: SDSTextStyle.regular.copyWith(
-          fontSize: _tablet ? 12 : 14,
-          color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+          fontSize: _kStatLabelFont,
+          color: DataLabStyle.subTextColor,
         ),
       ),
       const SizedBox(height: 4),
@@ -2200,7 +2182,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         value,
         style: SDSTextStyle.bold.copyWith(
           fontSize: _statValueFont,
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
       ),
     ],
@@ -2230,7 +2212,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final labels = axes.map((a) => a.label).toList();
     return _statCard(
       label: '라이딩 종합 스탯',
-      labelTip: '거리 : 슬로프 순 활강 거리\n시간 : 슬로프 순 활강 시간\n'
+      labelTip:
+          '거리 : 슬로프 순 활강 거리\n시간 : 슬로프 순 활강 시간\n'
           '횟수 : 슬로프 라이딩 횟수\n밸런스 : 좌우 턴 균형\n'
           '경사 : 평균 경사도\n속도 : 평균 속도',
       value: topPct == null ? '종합 상위 --%' : '종합 ${topPctLabel(topPct)}',
@@ -2255,7 +2238,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     labels: labels,
                     radius: r,
                     labelPad: pad,
-                    labelSize: 10, // 목업 값
+                    labelSize: 12,
                   ),
                 );
               },
@@ -2296,15 +2279,16 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     String? labelTip,
     // true면 값(숫자) 텍스트를 아예 렌더하지 않는다(차트로 대체하는 카드).
     bool hideValue = false,
-    // 값 아래·차트 위에 끼우는 컨트롤 줄(드롭다운/더보기 등).
-    Widget? controlRow,
+    // 라벨 줄 오른쪽(상위% 칩 왼쪽)에 붙이는 보기 전환 드롭다운.
+    // 값 아래 한 줄을 안 쓰므로 그만큼 그래프가 커진다.
+    Widget? headerControl,
   }) {
     final showDist = distKey != null && _distOn.contains(distKey);
     final labelText = Text(
       label,
       style: SDSTextStyle.regular.copyWith(
-        fontSize: _tablet ? 12 : 14,
-        color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+        fontSize: _kStatLabelFont,
+        color: DataLabStyle.subTextColor,
       ),
     );
     final labelWidget = labelTip == null
@@ -2322,13 +2306,14 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       value,
       style: SDSTextStyle.bold.copyWith(
         fontSize: valueSize ?? _statValueFont,
-        color: SDSColor.snowliveWhite,
+        color: DataLabStyle.text,
       ),
     );
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         boxShadow: DataLabStyle.cardShadow,
       ),
@@ -2362,18 +2347,22 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: labelWidget),
+                if (headerControl != null) ...[
+                  headerControl,
+                  if (distKey != null || topPctKey != null)
+                    const SizedBox(width: 8),
+                ],
                 if (distKey != null)
                   _distToggleBtn(distKey)
                 else if (topPctKey != null)
                   _topPctChip(topPctKey),
               ],
             ),
-            if (!hideValue) const SizedBox(height: 4),
+            if (!hideValue) SizedBox(height: _labelValueGap),
             if (!hideValue) valueWidget,
           ],
           // 값과의 간격은 컨트롤 줄이 직접 품는다([_aggControlRow]) —
           // 드롭다운 칩이냐 글이냐에 따라 필요한 여백이 다르다.
-          if (controlRow != null) controlRow,
           // 분포 보기가 켜진 카드는 차트 자리를 전체유저 분포로 교체한다.
           if (showDist)
             Expanded(
@@ -2426,8 +2415,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   child: Text(
                     axisCaption,
                     style: SDSTextStyle.regular.copyWith(
-                      fontSize: 10,
-                      color: SDSColor.snowliveWhite.withOpacity(0.35),
+                      fontSize: _kChartAxisFont,
+                      color: DataLabStyle.subTextColor,
                     ),
                   ),
                 ),
@@ -2445,8 +2434,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 Text(
                   caption,
                   style: SDSTextStyle.regular.copyWith(
-                    fontSize: 11,
-                    color: SDSColor.snowliveWhite.withOpacity(0.3),
+                    fontSize: _kChartCaptionFont,
+                    color: DataLabStyle.subTextColor,
                   ),
                 ),
                 if (captionTip != null) ...[
@@ -2464,7 +2453,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 차트 축·보조 문구 — 목업 PC 10 / 타블렛 10에서 **둘 다 +2**.
   TextStyle get _axisLabelStyle => SDSTextStyle.regular.copyWith(
     fontSize: 12,
-    color: SDSColor.snowliveWhite.withOpacity(0.2),
+    color: DataLabStyle.subTextColor,
   );
 
   // ───────────────────────── 내 라이딩 ─────────────────────────
@@ -2554,6 +2543,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 번호 열 폭 — "번호" 머리글과 가장 큰 번호가 모두 안 잘리게 글자 폭을
   /// 실측해 자동으로 맞춘다(말줄임 방지).
   static const double _kNoColMin = 44;
+  static const double _kNoColMinMobile = 40;
   double get _noColW {
     var maxSeq = 0;
     for (final t in _tracks) {
@@ -2571,9 +2561,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     }
 
     final content = math.max(textW('번호'), textW('$maxSeq'));
-    // 셀 좌우 패딩(_gHeadCell/_gDataCell = 10*2) + 약간의 여유.
-    final w = content + 20 + 6;
-    return w < _kNoColMin ? _kNoColMin : w;
+    // 여기서 돌려주는 값은 **PC 기준 폭**이다 — 모바일 몫은 [_colW]가 다시
+    // 깎으므로 여기서 _cellPad를 쓰면 두 번 깎여 머리글이 잘린다.
+    // 모바일은 측정 여유만 줄여 번호와 슬로프명을 붙인다.
+    final w = content + _kCellPad * 2 + (_mobile ? 2 : 6);
+    final min = _mobile ? _kNoColMinMobile : _kNoColMin;
+    return w < min ? min : w;
   }
 
   /// '경로' 열 폭(버튼 + 좌우 여백).
@@ -2589,16 +2582,40 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   ];
 
   /// 왼쪽 고정 열(번호~총점) / 가로 스크롤 열(경로~).
-  List<_GridCol> get _pinnedCols => [
-    for (final c in _visibleCols)
-      if (c.pinned) c,
-  ];
-  List<_GridCol> get _scrollCols => [
-    for (final c in _visibleCols)
-      if (!c.pinned) c,
-  ];
+  List<_GridCol> get _pinnedCols {
+    final pinned = [
+      for (final c in _visibleCols)
+        if (c.pinned) c,
+    ];
+    // 모바일은 폭이 좁아 고정 열이 많으면 볼 수 있는 자리가 안 남는다 —
+    // 앞의 둘(번호·슬로프)까지만 세우고 시간부터는 같이 스크롤한다.
+    return _mobile && pinned.length > 2 ? pinned.take(2).toList() : pinned;
+  }
 
-  double _sumW(List<_GridCol> cs) => cs.fold<double>(0, (a, x) => a + x.width);
+  /// 고정 열에서 빠진 열은 **여기로 와야 한다** — `!c.pinned`로 두면
+  /// 모바일에서 고정을 줄였을 때 그 열(시간)이 어디에도 안 그려지고,
+  /// 표 폭 계산에는 들어가 끝에 그만큼 빈칸이 남는다.
+  List<_GridCol> get _scrollCols {
+    final pinned = {for (final c in _pinnedCols) c.label};
+    return [
+      for (final c in _visibleCols)
+        if (!pinned.contains(c.label)) c,
+    ];
+  }
+
+  /// 셀 좌우 여백 = 열 사이 간격의 절반. 모바일만 좁힌다.
+  static const double _kCellPad = 10;
+  static const double _kCellPadMobile = 8;
+  double get _cellPad => _mobile ? _kCellPadMobile : _kCellPad;
+
+  /// 열 폭. 모바일은 **줄어든 여백만큼만** 폭을 깎는다 — 글자가 쓰는 자리
+  /// (폭 - 여백 2개)는 그대로라 말줄임이 새로 생기지 않는다. 경로 열은
+  /// 여백 없이 버튼만 들어가 있어 손대면 버튼이 두 줄이 된다 → 제외.
+  double _colW(_GridCol c) => (_mobile && !c.route)
+      ? c.width - (_kCellPad - _kCellPadMobile) * 2
+      : c.width;
+
+  double _sumW(List<_GridCol> cs) => cs.fold<double>(0, (a, x) => a + _colW(x));
 
   Widget _ridingCard() => _mobile ? _mobileRidingSection() : _wideRidingCard();
 
@@ -2613,6 +2630,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: DataLabStyle.cardBg,
+          border: Border.all(color: DataLabStyle.cardBorder),
           borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
         ),
         child: Row(
@@ -2622,13 +2640,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 '내 라이딩',
                 style: SDSTextStyle.bold.copyWith(
                   fontSize: 16,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ),
             _fieldChip(fontSize: 13),
             const SizedBox(width: 6),
-            _smallChip('여러 경로 한 번에 보기', _openMultiRoute, fontSize: 13),
+            _smallChip(
+              '여러 경로 보기',
+              _openMultiRoute,
+              fontSize: 13,
+              background: DataLabStyle.text,
+              textColor: DataLabStyle.onPage,
+            ),
           ],
         ),
       ),
@@ -2649,7 +2673,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               textAlign: TextAlign.center,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 14,
-                color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+                color: DataLabStyle.subTextColor,
               ),
             ),
           ),
@@ -2661,9 +2685,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         // 날짜별 카드로 쪼개면 스티키 오버레이(_stickyGroupHeader)가 측정할
         // 표(_tableKey)가 없어 날짜·헤더 고정이 안 걸린다 — 반드시 한 덩어리로.
         Container(
-          padding: const EdgeInsets.all(16),
+          // 왼쪽은 카드가 여백을 갖고(좁게), 오른쪽은 0이라 표가 카드 끝까지
+          // 닿는다 — 끝까지 밀었을 때 나올 여백은 표가 쓴다([_tableInset]).
+          padding: const EdgeInsets.fromLTRB(12, 16, 0, 16),
           decoration: BoxDecoration(
             color: DataLabStyle.cardBg,
+            border: Border.all(color: DataLabStyle.cardBorder),
             borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
           ),
           clipBehavior: Clip.antiAlias,
@@ -2692,13 +2719,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 style: SDSTextStyle.bold.copyWith(
                   // 목업은 PC 16 / 타블렛 16 → 둘 다 +2.
                   fontSize: 18,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ),
             _fieldChip(),
             const SizedBox(width: 16),
-            _smallChip('여러 경로 한 번에 보기', _openMultiRoute, fontSize: 14),
+            _smallChip(
+              '여러 경로 한 번에 보기',
+              _openMultiRoute,
+              fontSize: 14,
+              background: DataLabStyle.text,
+              textColor: DataLabStyle.onPage,
+            ),
           ],
         ),
         const SizedBox(height: 20),
@@ -2717,9 +2750,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     : '조건에 맞는 라이딩이 없어요.',
                 style: SDSTextStyle.regular.copyWith(
                   fontSize: 14,
-                  color: SDSColor.snowliveWhite.withOpacity(
-                    DataLabStyle.subText,
-                  ),
+                  color: DataLabStyle.subTextColor,
                 ),
               ),
             ),
@@ -2741,12 +2772,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     children: [
       for (final g in _byDate) ...[
         const SizedBox(height: _kMobileDateTopGap),
-        // 카드 보기는 날짜가 카드 **밖**에 선다(목업 201:91372).
+        // 카드 보기는 날짜가 카드 **밖**(어두운 페이지 배경)에 선다
+        // (목업 201:91372) → 글자는 흰색이다.
         Text(
           g.key,
           style: SDSTextStyle.bold.copyWith(
             fontSize: 15,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.onPage,
           ),
         ),
         const SizedBox(height: 10),
@@ -2778,6 +2810,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
         color: DataLabStyle.cardBg,
+        border: Border.all(color: DataLabStyle.cardBorder),
         borderRadius: BorderRadius.circular(DataLabStyle.cardRadius),
       ),
       child: Column(
@@ -2794,7 +2827,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   overflow: TextOverflow.ellipsis,
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -2803,7 +2836,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                 '${t['score'] ?? 0}점',
                 style: SDSTextStyle.bold.copyWith(
                   fontSize: 16,
-                  color: SDSColor.snowliveWhite,
+                  color: DataLabStyle.text,
                 ),
               ),
             ],
@@ -2813,17 +2846,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           Text(
             _hmAmPm(_hm(_when(t))),
             style: SDSTextStyle.regular.copyWith(
-              fontSize: 12,
-              color: SDSColor.snowliveWhite.withOpacity(0.45),
+              fontSize: 13,
+              color: DataLabStyle.text.withOpacity(0.45),
             ),
           ),
           const SizedBox(height: 12),
           const Divider(height: 1, color: DataLabStyle.tableLine),
           const SizedBox(height: 12),
           // 제목에 없는 **전체 필드**를 라벨/값으로 나열(숨김 필드는 제외).
-          ..._mobileRideRows(t, listCols),
+          _mobileRideGrid(t, listCols),
           if (t['viewable'] == true) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _openRideDialog(
@@ -2841,7 +2874,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   '경로 보기',
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 14,
-                    color: SDSColor.snowliveWhite,
+                    color: DataLabStyle.text,
                   ),
                 ),
               ),
@@ -2854,35 +2887,72 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 모바일 카드 본문 줄 목록 — 턴 4열은 '턴 횟수(숏/미들/롱)' 한 줄로 합치고,
   /// 반경/밸런스 라벨은 띄어쓰기해서 보여준다.
-  List<Widget> _mobileRideRows(
-    Map<String, dynamic> t,
-    List<_GridCol> listCols,
-  ) {
+  /// 카드 안 항목 — 라벨 위, 값 아래로 쌓아 한 줄에 [_kRideGridPerRow]개씩.
+  /// 좌우로 벌려 두면 라벨과 값이 멀어 어느 값이 뭔지 눈이 따라가기 어렵다.
+  static const int _kRideGridPerRow = 3;
+
+  Widget _mobileRideGrid(Map<String, dynamic> t, List<_GridCol> listCols) {
+    final items = [
+      for (final c in listCols) (label: c.label, value: c.text!(t)),
+    ];
     final rows = <Widget>[];
-    for (final c in listCols) {
-      // 숏/미들/롱 턴은 '턴 횟수' 줄에 합쳐지므로 개별 줄은 건너뛴다.
-      if (c.key == 'turn_short' ||
-          c.key == 'turn_medium' ||
-          c.key == 'turn_long') {
-        continue;
-      }
-      if (c.key == 'turn_count') {
-        final cnt = _turnNum(t['turn_count']);
-        final sh = _turnNum(t['turn_short']);
-        final md = _turnNum(t['turn_medium']);
-        final lg = _turnNum(t['turn_long']);
-        rows.add(_mobileRideRow('턴 횟수(숏/미들/롱)', '$cnt번($sh/$md/$lg)'));
-        continue;
-      }
-      final label = c.key == 'turn_radius_avg'
-          ? '턴 평균반경'
-          : c.key == 'turn_symmetry'
-          ? '턴 밸런스'
-          : c.label;
-      rows.add(_mobileRideRow(label, c.text!(t)));
+    for (var i = 0; i < items.length; i += _kRideGridPerRow) {
+      final chunk = items.skip(i).take(_kRideGridPerRow).toList();
+      final last = i + _kRideGridPerRow >= items.length;
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: last ? 0 : _kRideGridRowGap),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var j = 0; j < _kRideGridPerRow; j++)
+                Expanded(
+                  // 칸을 똑같이 나누면 마지막 값이 일찍 끝나 오른쪽이 늘 비어
+                  // 보인다 — 앞 칸을 넓혀 마지막 값의 **시작점**을 오른쪽으로
+                  // 민다. 마지막 칸은 가장 긴 값('27.8km/h')이 들어갈 만큼만.
+                  flex: _kRideGridFlex[j],
+                  child: j < chunk.length
+                      ? _mobileRideCell(chunk[j].label, chunk[j].value)
+                      : const SizedBox.shrink(),
+                ),
+            ],
+          ),
+        ),
+      );
     }
-    return rows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    );
   }
+
+  static const double _kRideGridRowGap = 14;
+  static const List<int> _kRideGridFlex = [3, 3, 2];
+
+  Widget _mobileRideCell(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: 13,
+          color: DataLabStyle.subTextColor,
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: 15,
+          color: DataLabStyle.text.withOpacity(0.85),
+        ),
+      ),
+    ],
+  );
 
   /// "HH:MM"(24시간) → "h:MM am/pm".
   String _hmAmPm(String hm) {
@@ -2897,36 +2967,6 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   int _turnNum(dynamic v) => (v is num) ? v.toInt() : 0;
-
-  /// 카드 안의 라벨(좌) — 값(우) 한 줄.
-  Widget _mobileRideRow(String label, String value, {bool strong = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style: SDSTextStyle.regular.copyWith(
-                  fontSize: 14,
-                  color: SDSColor.snowliveWhite.withOpacity(
-                    DataLabStyle.subText,
-                  ),
-                ),
-              ),
-            ),
-            Text(
-              value,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 14,
-                color: strong
-                    ? SDSColor.snowliveWhite
-                    : SDSColor.snowliveWhite.withOpacity(0.85),
-              ),
-            ),
-          ],
-        ),
-      );
 
   /// 표의 최소 폭 = 좌우 여백 + 보이는 열 폭 합. 자리가 이보다 좁으면 **가로로
   /// 스크롤**한다(고정 열은 왼쪽에 붙어 있고 나머지만 스크롤). 숨김 필드로 열이
@@ -2960,6 +3000,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               for (var i = 0; i < groups[gi].value.length; i++)
                 _tableRow(
                   groups[gi].value[i],
+                  index: i,
                   last: i == groups[gi].value.length - 1,
                 ),
               const SizedBox(height: _kGroupGap),
@@ -2993,57 +3034,81 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   ) {
     final ctrl = _hCtrl(gi);
     final rows = g.value;
-    return Stack(
-      children: [
-        Padding(
-          padding: EdgeInsets.only(left: _stickyContentW),
-          child: ScrollConfiguration(
-            // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
-            behavior: const _TableScrollBehavior(),
-            child: SingleChildScrollView(
-              controller: ctrl,
-              scrollDirection: Axis.horizontal,
-              // 끝에서 튕기지 않고 딱 멈춘다 — macOS/iOS 기본은 Bouncing이라
-              // 오른쪽 끝을 지나쳤다 되돌아온다.
-              physics: const ClampingScrollPhysics(),
-              child: SizedBox(
-                width: full - _stickyContentW,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: _kDateHeadH),
-                    _tableHeader(skipSticky: true),
-                    for (var i = 0; i < rows.length; i++)
-                      _tableRow(
-                        rows[i],
-                        skipSticky: true,
-                        last: i == rows.length - 1,
+    return AnimatedBuilder(
+      animation: ctrl,
+      builder: (context, _) {
+        final off = ctrl.hasClients ? ctrl.offset : 0.0;
+        // 번호 열이 접힌 만큼 고정 영역이 좁아지고, 그 자리를 스크롤 열이
+        // 메운다. 스크롤 콘텐츠 폭은 그대로라 열 정렬은 흐트러지지 않는다.
+        final fold = _foldT(off);
+        final stickyW = _stickyW(fold);
+        final fade = (off / _kStickyFadeW).clamp(0.0, 1.0);
+        return Stack(
+          children: [
+            Padding(
+              padding: EdgeInsets.only(left: stickyW),
+              child: ScrollConfiguration(
+                // 웹 기본값에는 마우스 드래그가 없어 손으로 끌 수 없다.
+                behavior: const _TableScrollBehavior(),
+                child: SingleChildScrollView(
+                  controller: ctrl,
+                  scrollDirection: Axis.horizontal,
+                  // 끝에서 튕기지 않고 딱 멈춘다 — macOS/iOS 기본은 Bouncing이라
+                  // 오른쪽 끝을 지나쳤다 되돌아온다.
+                  physics: const ClampingScrollPhysics(),
+                  child: SizedBox(
+                    width: full - _stickyContentW,
+                    // 끝 여백은 행 **바깥**이어야 한다 — 행 안쪽 패딩으로 두면
+                    // 줄무늬 배경이 거기까지 칠해져 여백으로 안 보인다(왼쪽은
+                    // 카드 패딩이라 배경 밖이다).
+                    child: Padding(
+                      padding: EdgeInsets.only(right: _tableInset.right),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SizedBox(height: _kDateHeadH),
+                          _tableHeader(skipSticky: true),
+                          for (var i = 0; i < rows.length; i++)
+                            _tableRow(
+                              rows[i],
+                              index: i,
+                              skipSticky: true,
+                              last: i == rows.length - 1,
+                            ),
+                          const SizedBox(height: _kGroupGap),
+                        ],
                       ),
-                    const SizedBox(height: _kGroupGap),
-                  ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        SizedBox(
-          width: _stickyContentW + _kStickyFadeW,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _dateHead(g.key, pinned: true),
-              _stickyCell(header: true),
-              for (var i = 0; i < rows.length; i++)
-                _stickyCell(track: rows[i], last: i == rows.length - 1),
-              const ColoredBox(
-                color: DataLabStyle.cardBg,
-                child: SizedBox(height: _kGroupGap, width: double.infinity),
+            SizedBox(
+              width: stickyW + _kStickyFadeW,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _dateHead(g.key, pinned: true),
+                  _stickyCell(header: true, fade: fade, fold: fold),
+                  for (var i = 0; i < rows.length; i++)
+                    _stickyCell(
+                      track: rows[i],
+                      index: i,
+                      last: i == rows.length - 1,
+                      fade: fade,
+                      fold: fold,
+                    ),
+                  const ColoredBox(
+                    color: DataLabStyle.cardBg,
+                    child: SizedBox(height: _kGroupGap, width: double.infinity),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-        _endFade(ctrl),
-      ],
+            ),
+            _endFade(ctrl),
+          ],
+        );
+      },
     );
   }
 
@@ -3057,9 +3122,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       child: AnimatedBuilder(
         animation: ctrl,
         builder: (context, _) {
-          // 첫 프레임엔 컨트롤러가 아직 안 붙었다 — 그때 '남은 거리 1px'로
-          // 두면 페이드가 거의 투명하게 계산돼 안 보인다.
-          final left = ctrl.hasClients
+          // 첫 프레임엔 컨트롤러가 아직 안 붙었거나, 붙었어도 **크기가 아직
+          // 안 잡혀** maxScrollExtent가 null이다(hasClients만 보면 터진다).
+          // 그때는 '아직 더 있다'로 보고 페이드를 그대로 둔다 — '남은 거리
+          // 0'으로 두면 페이드가 깜빡 사라졌다 돌아온다.
+          final ready = ctrl.hasClients && ctrl.position.hasContentDimensions;
+          final left = ready
               ? ctrl.position.maxScrollExtent - ctrl.offset
               : _kEndFadeW;
           // 끝 _kEndFadeW 구간에서 서서히 걷힌다(뚝 끊기지 않게).
@@ -3093,8 +3161,25 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 고정 열(번호~총점)이 글자를 그리는 폭. 표 왼쪽 여백은 타블렛 10 / PC 20이라
   /// const가 될 수 없다.
   double get _stickyContentW => _tableInset.left + _sumW(_pinnedCols);
+
+  /// 모바일만 — 가로로 밀면 고정 열 중 **첫 열(번호)**을 접어 넣는다.
+  /// 슬로프명은 그대로 왼쪽에 남아 어느 줄인지 계속 알 수 있다.
+  double get _leadFoldW {
+    if (!_mobile) return 0;
+    final p = _pinnedCols;
+    return p.length > 1 ? _colW(p.first) : 0;
+  }
+
+  /// 가로 스크롤 양 → 접힘 정도(0 펼침 ~ 1 완전히 접힘).
+  double _foldT(double offset) {
+    final f = _leadFoldW;
+    return f <= 0 ? 0 : (offset / f).clamp(0.0, 1.0);
+  }
+
+  /// 접힌 만큼 좁아진 고정 열 폭.
+  double _stickyW(double t) => _stickyContentW - _leadFoldW * t;
   static const double _kTimeColW = 78;
-  static const double _kTimeColWMobile = 58;
+  static const double _kTimeColWMobile = 64;
 
   double get _timeColW => _mobile ? _kTimeColWMobile : _kTimeColW;
 
@@ -3104,7 +3189,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 표 오른쪽 끝 페이드 폭. 끝까지 민 뒤에는 걷힌다.
   /// 40으로는 글자 한 칸도 못 덮어 "잘렸다"로 보인다 — 열 하나는 가릴 폭.
-  static const double _kEndFadeW = 72;
+  static const double _kEndFadeW = 40;
 
   /// 날짜 머리글 한 덩어리(글줄 18 + 아래 간격)와 그룹 사이 간격.
   static const double _kDateHeadH = 45;
@@ -3117,10 +3202,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       _ymdDotStr(key),
       maxLines: 1,
       softWrap: false,
-      style: SDSTextStyle.bold.copyWith(
-        fontSize: 16,
-        color: SDSColor.snowliveWhite,
-      ),
+      style: SDSTextStyle.bold.copyWith(fontSize: 16, color: DataLabStyle.text),
     );
     if (!pinned) {
       return SizedBox(
@@ -3148,17 +3230,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   /// 꼭 칠한다. 열은 [_pinnedCols]를 그대로 그린다.
   Widget _stickyCell({
     Map<String, dynamic>? track,
+    int index = 0,
     bool header = false,
     bool last = false,
+    double fade = 1,
+    double fold = 0,
   }) {
-    final bg = header ? DataLabStyle.chipBg : DataLabStyle.cardBg;
+    final bg = header ? DataLabStyle.chipBg : _rowBg(index);
     const line = Border(bottom: BorderSide(color: DataLabStyle.tableLine));
     return SizedBox(
       height: _rowH,
       child: Row(
         children: [
           Container(
-            width: _stickyContentW,
+            width: _stickyW(fold),
             padding: EdgeInsets.only(left: _tableInset.left),
             decoration: BoxDecoration(
               color: bg,
@@ -3166,17 +3251,26 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             ),
             child: Row(
               children: [
-                for (final c in _pinnedCols)
-                  header ? _gHeadCell(c) : _gDataCell(c, track!),
+                for (var i = 0; i < _pinnedCols.length; i++)
+                  _foldable(
+                    _pinnedCols[i],
+                    header
+                        ? _gHeadCell(_pinnedCols[i])
+                        : _gDataCell(_pinnedCols[i], track!),
+                    fold: i == 0 ? fold : 0,
+                  ),
               ],
             ),
           ),
           // 페이드 — 행 구분선은 여기까지 이어 그려야 선이 끊겨 보이지 않는다.
+          // 맨 왼쪽(밀기 전)에는 가릴 게 없어 투명하게 둔다.
           Container(
             width: _kStickyFadeW,
             decoration: BoxDecoration(
               border: header ? null : line,
-              gradient: LinearGradient(colors: [bg, bg.withOpacity(0)]),
+              gradient: LinearGradient(
+                colors: [bg.withOpacity(fade), bg.withOpacity(0)],
+              ),
             ),
           ),
         ],
@@ -3186,18 +3280,18 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   /// 열 머리글 셀 — 고정폭, 좌측 정렬(사용자 확정).
   Widget _gHeadCell(_GridCol c) => SizedBox(
-    width: c.width,
+    width: _colW(c),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: EdgeInsets.symmetric(horizontal: _cellPad),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
           c.label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: SDSTextStyle.regular.copyWith(
+          style: SDSTextStyle.bold.copyWith(
             fontSize: _cellFont,
-            color: SDSColor.snowliveWhite.withOpacity(DataLabStyle.subText),
+            color: DataLabStyle.subTextColor,
           ),
         ),
       ),
@@ -3208,7 +3302,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   Widget _gDataCell(_GridCol c, Map<String, dynamic> t) {
     if (c.route) {
       return SizedBox(
-        width: c.width,
+        width: _colW(c),
         child: Align(
           alignment: Alignment.centerLeft,
           child: t['viewable'] == true
@@ -3221,15 +3315,16 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   fontSize: _mobile ? 12 : 14,
                   vertical: _mobile ? 6 : 9,
                   background: DataLabStyle.rowButtonBg,
+                  borderColor: DataLabStyle.rowButtonBorder,
                 )
               : const SizedBox.shrink(),
         ),
       );
     }
     return SizedBox(
-      width: c.width,
+      width: _colW(c),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.symmetric(horizontal: _cellPad),
         child: Align(
           alignment: Alignment.centerLeft,
           child: Text(
@@ -3239,8 +3334,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
             style: SDSTextStyle.regular.copyWith(
               fontSize: _cellFont,
               color: c.strong
-                  ? SDSColor.snowliveWhite
-                  : SDSColor.snowliveWhite.withOpacity(0.8),
+                  ? DataLabStyle.text
+                  : DataLabStyle.text.withOpacity(0.8),
             ),
           ),
         ),
@@ -3248,27 +3343,32 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// PC는 좌 20 / 우 10(버튼이 끝에 붙게). 타블렛은 폭이 빠듯해 좌우 10이다.
+  /// PC·타블렛은 좌우 10. 모바일은 왼쪽 여백을 카드가 갖고 있어 0이고,
+  /// 오른쪽은 **끝까지 밀었을 때** 마지막 열 뒤에 남는 여백이다.
   EdgeInsets get _tableInset => _mobile
-      ? const EdgeInsets.symmetric(horizontal: 8)
+      ? const EdgeInsets.only(right: 12)
       : const EdgeInsets.symmetric(horizontal: 10);
 
   /// 표 행·헤더 높이와 글자 — PC 54/14, 타블렛 41/13(목업).
   /// 목업 타블렛은 41이지만 좁은 화면에서 답답해 48로 키웠다(사용자 확정).
-  double get _rowH => _mobile ? 40 : (_tablet ? 48 : 54);
+  double get _rowH => _mobile ? 48 : (_tablet ? 48 : 54);
 
   /// 통계 카드 값 — PC 24 / 타블렛 20(목업).
-  double get _statValueFont => _tablet ? 20 : 24;
+  /// 제목↔큰 숫자 간격. 모바일은 카드가 전체폭이라 둘이 붙어 보인다.
+  double get _labelValueGap =>
+      _mobile ? _kLabelValueGapMobile : _kLabelValueGap;
+
+  /// 카드 제목 밑 큰 수치 — 폭에 상관없이 **24**로 통일한다(사용자 확정).
+  /// 좁은 화면에서 20으로 줄이면 카드마다 숫자 크기가 달라 보인다.
+  double get _statValueFont => 24;
 
   /// 목업은 PC 12 / 타블렛 13이지만 화면에서 작아 **둘 다 +2** 했다(사용자 확정).
-  double get _cellFont => _mobile ? 12 : (_tablet ? 15 : 14);
+  double get _cellFont => _mobile ? 13 : (_tablet ? 15 : 14);
 
   /// 열 머리글 한 줄. [skipSticky]면 고정 열(번호~총점)을 빼고 스크롤 열만.
   Widget _tableHeader({bool skipSticky = false}) => Container(
     height: _rowH,
-    padding: skipSticky
-        ? EdgeInsets.only(right: _tableInset.right)
-        : _tableInset,
+    padding: skipSticky ? EdgeInsets.zero : _tableInset,
     decoration: const BoxDecoration(color: DataLabStyle.chipBg),
     child: Row(
       children: [
@@ -3278,19 +3378,26 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     ),
   );
 
+  /// 한 줄 걸러 바탕을 아주 옅게 밝힌다 — 열이 많아 눈이 줄을 놓치기 쉽다.
+  /// 고정 열([_stickyCell])은 바탕을 직접 칠하므로 같은 색을 섞어 쓴다.
+  static final Color _kRowStripe = SDSColor.gray100.withOpacity(0.4);
+  Color _rowBg(int index) => index.isOdd
+      ? Color.alphaBlend(_kRowStripe, DataLabStyle.cardBg)
+      : DataLabStyle.cardBg;
+
   /// [last]면 아래 구분선을 그리지 않는다 — 묶음 끝에 선이 떠 있어 보인다.
   /// [skipSticky]면 고정 열(번호~총점)을 빼고 스크롤 열만 그린다.
   Widget _tableRow(
     Map<String, dynamic> t, {
+    int index = 0,
     bool skipSticky = false,
     bool last = false,
   }) {
     return Container(
       height: _rowH,
-      padding: skipSticky
-          ? EdgeInsets.only(right: _tableInset.right)
-          : _tableInset,
+      padding: skipSticky ? EdgeInsets.zero : _tableInset,
       decoration: BoxDecoration(
+        color: index.isOdd ? _kRowStripe : null,
         border: last
             ? null
             : const Border(bottom: BorderSide(color: DataLabStyle.tableLine)),
@@ -3317,7 +3424,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     VoidCallback onTap, {
     double fontSize = 15,
     double vertical = (_kChipHeight - 16) / 2,
-    Color background = SDSColor.gray900,
+    Color background = DataLabStyle.chipBg,
+    Color textColor = DataLabStyle.text,
+    Color? borderColor,
   }) => DataLabHover(
     builder: (hovered) => InkWell(
       onTap: onTap,
@@ -3327,6 +3436,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         padding: EdgeInsets.symmetric(horizontal: 12, vertical: vertical),
         decoration: BoxDecoration(
           color: background,
+          border: borderColor == null ? null : Border.all(color: borderColor),
           borderRadius: BorderRadius.circular(6),
         ),
         // 글줄 16 고정 — 폰트 메트릭에 따라 버튼 높이가 들쭉날쭉하지 않게.
@@ -3336,8 +3446,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: fontSize,
             height: 16 / fontSize,
-            // 어두운 바탕이라 바탕 대신 글자를 죽여 hover를 표시한다.
-            color: SDSColor.snowliveWhite.withOpacity(
+            // 바탕 대신 글자를 죽여 hover를 표시한다.
+            color: textColor.withOpacity(
               hovered ? DataLabStyle.hoverContentOpacity : 1,
             ),
           ),
@@ -3435,68 +3545,113 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   static const double _kPcTopBarH = 96;
   static const double _kPcTopBarPadV = 12;
 
+  /// 표 날짜 머리글이 **고정될 때만** 날짜줄 위에 두는 여백.
+  static const double _kPinTopPad = 10;
+
+  /// 바 밑단 선이 다 짙어지는 스크롤 거리(타이틀이 안 움직이는 타블렛용).
+  static const double _kTopBarLineIn = 24;
+
+  /// 타이틀 글상자 절반 높이 — PC 32pt / 타블렛 24pt 기준.
+  double get _titleHalf => _tablet ? 17.0 : 22.5;
+
+  /// 타이틀 상단 여백 — 웹 공통 홈 값(PC 58 / 타블렛 20).
+  double get _titleTop =>
+      _tablet ? webHomePagePadding(context).top : _kPcTitleTop;
+
+  /// 바 안 콘텐츠 윗여백. 줄 높이는 배지(72)가 정하므로, 타블렛은 타이틀이
+  /// 제 여백(20)에 놓이도록 역산한다.
+  double get _topBarPadV =>
+      _tablet ? _titleTop + _titleHalf - _kBadgeSize / 2 : _kPcTopBarPadV;
+
+  /// 맨 위에서 줄이 제자리보다 아래에 놓이는 거리. 타블렛은 타이틀 여백이
+  /// 작아 내려갈 자리가 없다.
+  double get _filterDrop => _tablet ? 0.0 : _kPcFilterDrop;
+
+  /// PC 타이틀 상단 여백 — 웹 공통 홈(webHomePagePadding) 58과 같은 값.
+  static const double _kPcTitleTop = 58;
+
+  /// 맨 위에서 타이틀·필터·배지가 바 안 제자리보다 아래에 놓이는 거리.
+  /// 스크롤을 이만큼 내리면 제자리에 닿아 고정된다.
+  static const double _kPcFilterDrop = _kPcTitleTop - _kPcTopBarH / 2 + 22.5;
+
   /// PC — 필터칩 + 배지를 한 줄로 묶어 **카드 우측 끝**에 맞춰 띄운다.
   /// 타블렛 — 목업대로 **필터칩은 바닥 가운데**, 배지는 우측 상단에 따로 띄운다.
   List<Widget> _floatingControls(double avail) {
-    if (_tablet) {
+    if (_mobile) {
       return [
-        // 모바일은 필터가 상단 바로 올라가 있어 바닥 칩 줄이 없다.
-        if (!_mobile)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: _kTabletBarBottom,
-            child: Center(child: _filterChips()),
-          ),
-        if (_mobile) _mobileStickyBar(),
+        _mobileStickyBar(),
         // 탭·보기 전환 중 — 내용을 치우지 않고 **위에 겹쳐서** 띄운다.
         // 치우면 페이지 높이가 줄었다 늘며 스크롤이 튄다.
-        if (_mobile && _mobileSwitching)
+        if (_mobileSwitching)
           const Positioned.fill(
             child: IgnorePointer(child: Center(child: DataLabLoadingBox())),
           ),
         // 모바일(데이터랩 웹뷰)은 오픈채팅 버튼이 없으므로 배지를 **그 원래
         // 자리(우하단)**에 둔다. 크기도 그 버튼(53)에 맞춘다.
-        if (_mobile)
-          Positioned(
-            right: _kOpenChatRight,
-            bottom: _kOpenChatBottom,
-            child: _badge(size: _kOpenChatSize),
-          )
-        else
-          Positioned(right: _pagePad, top: _pagePad, child: _badge()),
+        Positioned(
+          right: _kOpenChatRight,
+          bottom: _kOpenChatBottom,
+          child: _badge(size: _kOpenChatSize),
+        ),
       ];
     }
-    // PC — 떠 있는 오버레이가 아니라 **화면 상단에 배경 있는 바로 고정**(사용자 요청).
-    // 바는 블록 폭 안에서 필터칩+뱃지를 우측 끝(카드 우측선)에 맞춘다.
+    // PC·타블렛 — 떠 있는 오버레이가 아니라 **화면 상단에 배경 있는 바로
+    // 고정**(사용자 요청). 바는 블록 폭 안에서 타이틀을 왼쪽, 필터칩+뱃지를
+    // 우측 끝(카드 우측선)에 맞춘다.
+    final maxDrop = _filterDrop;
     return [
-      Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        child: Container(
-          height: _kPcTopBarH,
-          color: SDSColor.gray900,
-          padding: EdgeInsets.symmetric(
-            horizontal: _blockSideGap(avail),
-            vertical: _kPcTopBarPadV,
-          ),
-          alignment: Alignment.centerRight,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _filterChips(),
-              const SizedBox(width: _kBadgeGap),
-              _badge(),
-            ],
-          ),
+      AnimatedBuilder(
+        animation: _scrollCtrl,
+        builder: (context, child) {
+          final offset = _scrollCtrl.hasClients ? _scrollCtrl.offset : 0.0;
+          // 맨 위에서는 필터·배지를 타이틀 줄에 나란히 두고, 스크롤을 내리면
+          // 그만큼 끌어올려 바 안 제자리에 멈춘다. 타블렛은 타이틀 여백이
+          // 작아 내려갈 자리가 없다(maxDrop 0) → 처음부터 제자리다.
+          final drop = maxDrop <= 0
+              ? 0.0
+              : (maxDrop - offset).clamp(0.0, maxDrop);
+          // 선은 타이틀이 올라붙는 흐름에 맞춰 같이 짙어진다 —
+          // 제자리(drop 0)에 닿는 순간 100%. 내려갈 자리가 없으면 스크롤
+          // 자체를 기준으로 삼는다.
+          final lineOp = maxDrop > 0
+              ? 1 - drop / maxDrop
+              : (offset / _kTopBarLineIn).clamp(0.0, 1.0);
+          return Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: _kPcTopBarH,
+              decoration: BoxDecoration(
+                color: DataLabStyle.barBg,
+                border: Border(
+                  bottom: BorderSide(
+                    color: DataLabStyle.barLine.withOpacity(lineOp),
+                  ),
+                ),
+              ),
+              padding: EdgeInsets.symmetric(
+                horizontal: _blockSideGap(avail),
+                vertical: _topBarPadV,
+              ),
+              // 바 밖(타이틀 줄)까지 내려가므로 잘리지 않게 그대로 넘긴다.
+              child: Transform.translate(offset: Offset(0, drop), child: child),
+            ),
+          );
+        },
+        child: Row(
+          children: [
+            // 타이틀도 한 줄에 묶는다 — 맨 위에서는 제자리에 있고 스크롤하면
+            // 필터·배지와 함께 바로 끌려 올라간다.
+            Expanded(child: _header()),
+            _filterChips(),
+            const SizedBox(width: _kBadgeGap),
+            _badge(),
+          ],
         ),
       ),
     ];
   }
-
-  /// 바닥에서 띄우는 높이(목업 44).
-  static const double _kTabletBarBottom = 44;
 
   Widget _filterChips() => Row(
     mainAxisSize: MainAxisSize.min,
@@ -3519,6 +3674,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     onTap: _openFieldMenu,
     padding: const EdgeInsets.symmetric(horizontal: 10),
     shadow: false,
+    onLight: true,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3527,10 +3683,13 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
         const Icon(
           Icons.filter_list_rounded,
           size: 16,
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
         const SizedBox(width: 5),
-        Text(_fieldChipLabel, style: dataLabChipTextStyle),
+        Text(
+          _fieldChipLabel,
+          style: dataLabChipTextStyle.copyWith(color: DataLabStyle.text),
+        ),
       ],
     ),
   );
@@ -3549,26 +3708,41 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       if (c.key != null) MapEntry(c.key!, c.label),
   ];
 
+  /// 표시할 필드 고르기 — 껍데기·버튼은 날짜 선택 팝업과 같은 공통 스타일로
+  /// 간다(흰 카드 · 라운드 16 · 우상단 X · 하단 확인). 모바일은 바텀시트.
   Future<void> _openFieldMenu() async {
+    final sheet = _mobile;
     await showWebOverlayModal<void>(
       context: context,
+      alignment: sheet ? Alignment.bottomCenter : Alignment.center,
+      padding: sheet ? EdgeInsets.zero : const EdgeInsets.all(24),
       builder: (_, close) => StatefulBuilder(
         builder: (ctx, setLocal) => Material(
-          color: DataLabStyle.cardBg,
-          borderRadius: BorderRadius.circular(12),
+          color: SDSColor.snowliveWhite,
+          borderRadius: sheet
+              ? const BorderRadius.vertical(top: Radius.circular(16))
+              : BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 520),
+            constraints: BoxConstraints(
+              maxWidth: sheet ? double.infinity : _kFieldMenuW,
+              maxHeight: 560,
+            ),
+            // 닫기 X는 두지 않는다 — 바로 아래 '전체' 줄과 겹치고, 하단
+            // 확인 버튼이 같은 일을 한다(바깥을 눌러도 닫힌다).
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                  padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
                   child: Text(
                     '표시할 필드',
+                    textAlign: TextAlign.center,
                     style: SDSTextStyle.bold.copyWith(
                       fontSize: 16,
-                      color: SDSColor.snowliveWhite,
+                      height: 24 / 16,
+                      color: SDSColor.gray900,
                     ),
                   ),
                 ),
@@ -3577,67 +3751,43 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        // 맨 위 '전체' — 하나라도 꺼져 있으면 꺼진 모양이고,
+                        // 누르면 전부 켠다. 다 켜져 있으면 전부 끈다.
+                        _fieldMenuAllRow(setLocal),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 24),
+                          child: Divider(height: 1, color: SDSColor.gray100),
+                        ),
                         for (final f in _toggleFields)
-                          Builder(
-                            builder: (_) {
-                              final shown = !_hiddenFields.contains(f.key);
-                              return InkWell(
-                                onTap: () {
-                                  setLocal(() {
-                                    if (!_hiddenFields.remove(f.key)) {
-                                      _hiddenFields.add(f.key);
-                                    }
-                                  });
-                                  setState(() {});
-                                  _persistToggles();
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 10,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        shown
-                                            ? Icons.check_box_rounded
-                                            : Icons
-                                                  .check_box_outline_blank_rounded,
-                                        size: 20,
-                                        color: shown
-                                            ? SDSColor.snowliveBlue
-                                            : SDSColor.gray500,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(
-                                        f.value,
-                                        style: SDSTextStyle.regular.copyWith(
-                                          fontSize: 14,
-                                          color: SDSColor.snowliveWhite
-                                              .withOpacity(shown ? 1.0 : 0.45),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                          _fieldMenuRow(f, setLocal),
                       ],
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
+                  padding: const EdgeInsets.fromLTRB(10, 20, 10, 10),
+                  child: SizedBox(
+                    height: 48,
+                    child: ElevatedButton(
                       onPressed: () => close(),
+                      style:
+                          ElevatedButton.styleFrom(
+                            backgroundColor: SDSColor.snowliveBlue,
+                            elevation: 0,
+                            splashFactory: NoSplash.splashFactory,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ).copyWith(
+                            overlayColor: const WidgetStatePropertyAll(
+                              DataLabStyle.hoverScrim,
+                            ),
+                          ),
                       child: Text(
-                        '닫기',
+                        '확인',
                         style: SDSTextStyle.bold.copyWith(
-                          fontSize: 14,
-                          color: SDSColor.snowliveBlue,
+                          fontSize: 16,
+                          color: SDSColor.snowliveWhite,
                         ),
                       ),
                     ),
@@ -3650,6 +3800,75 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       ),
     );
   }
+
+  /// 전체 켜기/끄기 한 줄.
+  Widget _fieldMenuAllRow(StateSetter setLocal) {
+    final allOn = _hiddenFields.isEmpty;
+    return _fieldMenuTile(
+      label: '전체',
+      checked: allOn,
+      bold: true,
+      onTap: () {
+        setLocal(() {
+          _hiddenFields.clear();
+          if (allOn) {
+            // 다 켜진 상태에서 누르면 전부 끈다.
+            _hiddenFields.addAll(_toggleFields.map((f) => f.key));
+          }
+        });
+        setState(() {});
+        _persistToggles();
+      },
+    );
+  }
+
+  /// 필드 한 줄 — 체크 에셋은 앱과 같은 것을 쓴다(머티리얼 아이콘 금지).
+  Widget _fieldMenuRow(MapEntry<String, String> f, StateSetter setLocal) {
+    final shown = !_hiddenFields.contains(f.key);
+    return _fieldMenuTile(
+      label: f.value,
+      checked: shown,
+      onTap: () {
+        setLocal(() {
+          if (!_hiddenFields.remove(f.key)) _hiddenFields.add(f.key);
+        });
+        setState(() {});
+        _persistToggles();
+      },
+    );
+  }
+
+  Widget _fieldMenuTile({
+    required String label,
+    required bool checked,
+    required VoidCallback onTap,
+    bool bold = false,
+  }) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+      child: Row(
+        children: [
+          Image.asset(
+            checked
+                ? 'assets/imgs/icons/icon_check_filled.png'
+                : 'assets/imgs/icons/icon_check_unfilled.png',
+            width: 20,
+            height: 20,
+          ),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: (bold ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
+              fontSize: 14,
+              // 꺼진 항목도 글자는 또렷하게 — 상태는 체크 아이콘으로만 구분한다.
+              color: SDSColor.gray900,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _badge({double size = _kBadgeSize}) => DataLabHover(
     builder: (hovered) => Opacity(
@@ -3694,6 +3913,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
       '내 결제 정보',
       () => showDataLabPaymentInfoPopup(context, _vm),
       vertical: 12,
+      background: DataLabStyle.chipOnPageBg,
+      textColor: DataLabStyle.onPage,
     ),
   );
 
@@ -3770,16 +3991,21 @@ const double _kChipHeight = 36;
 TextStyle get dataLabChipTextStyle => SDSTextStyle.bold.copyWith(
   fontSize: 13,
   height: 16 / 13,
-  color: SDSColor.snowliveWhite,
+  color: DataLabStyle.onPage,
 );
 
 Widget dataLabChipShell({
   required Widget child,
   required VoidCallback? onTap,
   EdgeInsets padding = const EdgeInsets.only(left: 14, right: 9),
+
   /// 상단 필터 바는 콘텐츠 위에 떠 있어 그림자가 필요하다.
   /// 카드 안에 있는 칩은 띄울 이유가 없어 끈다.
   bool shadow = true,
+
+  /// 흰 카드 **안**에 들어가는 칩. 상단 바(어두운 배경)용 블랙 알약이
+  /// 아니라 흰 알약 + 연회색 테두리로 간다.
+  bool onLight = false,
 }) => DataLabHover(
   builder: (hovered) => GestureDetector(
     behavior: HitTestBehavior.opaque,
@@ -3789,8 +4015,12 @@ Widget dataLabChipShell({
       alignment: Alignment.center,
       padding: padding,
       decoration: BoxDecoration(
-        color: SDSColor.gray900,
-        border: Border.all(color: DataLabStyle.chipBorder),
+        color: onLight ? DataLabStyle.cardBg : DataLabStyle.chipOnPageBg,
+        border: Border.all(
+          color: onLight
+              ? DataLabStyle.chipBorder
+              : DataLabStyle.chipOnPageBorder,
+        ),
         borderRadius: BorderRadius.circular(29),
         boxShadow: shadow
             ? [
@@ -3810,6 +4040,80 @@ Widget dataLabChipShell({
     ),
   ),
 );
+
+/// 카드 보기 전환 알약(요일별/슬로프별 등) — 상단 필터 칩과 같은 공통 메뉴를
+/// 쓴다(PC는 앵커 드롭다운, 타블렛·모바일은 딤 패널). 알약 생김새만 카드용으로
+/// 작게 간다.
+class DataLabModeChip extends StatefulWidget {
+  final List<String> options;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  const DataLabModeChip({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  State<DataLabModeChip> createState() => _DataLabModeChipState();
+}
+
+class _DataLabModeChipState extends State<DataLabModeChip> {
+  final LayerLink _link = LayerLink();
+
+  Future<void> _open() async {
+    final picked = await showWebFilterMenu<int>(
+      context: context,
+      link: _link,
+      values: [for (var i = 0; i < widget.options.length; i++) i],
+      labelOf: (i) => widget.options[i],
+      centerSheetOnTablet: true,
+    );
+    if (picked == null) return;
+    widget.onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => CompositedTransformTarget(
+    link: _link,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _open,
+      child: Container(
+        height: _kHeaderChipH,
+        alignment: Alignment.center,
+        // 셰브론은 글리프 양옆에 자체 여백이 있어, 오른쪽을 왼쪽과 같이 주면
+        // 눈으로는 더 벌어져 보인다 → 오른쪽만 줄인다.
+        padding: const EdgeInsets.only(left: 10, right: 6),
+        decoration: BoxDecoration(
+          color: DataLabStyle.chipBg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.options[widget.value],
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: 12,
+                color: DataLabStyle.text,
+              ),
+            ),
+            // 화살표·간격은 상단 필터 칩([DataLabDropChip])과 같은 값.
+            const SizedBox(width: 1),
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: DataLabStyle.text,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 /// 스키장·슬로프 필터 칩 — **트리거만 담은 위젯**이어야 공통 메뉴 앵커가 맞는다.
 class DataLabDropChip extends StatefulWidget {
@@ -3844,6 +4148,7 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
       values: keys,
       labelOf: (v) => widget.items[v == _all ? null : v] ?? '',
       title: widget.title,
+      centerSheetOnTablet: true,
     );
     if (picked == null) return;
     widget.onChanged(picked == _all ? null : picked);
@@ -3865,7 +4170,7 @@ class _DataLabDropChipState extends State<DataLabDropChip> {
           const Icon(
             Icons.keyboard_arrow_down_rounded,
             size: 16,
-            color: SDSColor.snowliveWhite,
+            color: DataLabStyle.onPage,
           ),
         ],
       ),
@@ -3944,7 +4249,7 @@ class _BalanceMirrorPainter extends CustomPainter {
         text: '${value.toStringAsFixed(0)}%',
         style: SDSTextStyle.bold.copyWith(
           fontSize: (r * 0.62).clamp(14.0, 30.0),
-          color: SDSColor.snowliveWhite,
+          color: DataLabStyle.text,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -3957,8 +4262,8 @@ class _BalanceMirrorPainter extends CustomPainter {
         text: TextSpan(
           text: t,
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 11,
-            color: SDSColor.snowliveWhite.withOpacity(0.6),
+            fontSize: _kChartCaptionFont,
+            color: DataLabStyle.text.withOpacity(0.6),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4089,7 +4394,7 @@ class _TurnFanPainter extends CustomPainter {
           Offset(cx, cy - rPx),
           Offset(cx, cy - toPx(0)),
           Paint()
-            ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+            ..color = DataLabStyle.text.withOpacity(0.12)
             ..strokeWidth = 1,
         );
         void sideLabel(String t, bool right_) {
@@ -4097,8 +4402,8 @@ class _TurnFanPainter extends CustomPainter {
             text: TextSpan(
               text: t,
               style: SDSTextStyle.bold.copyWith(
-                fontSize: 10,
-                color: SDSColor.snowliveWhite.withOpacity(0.6),
+                fontSize: _kChartAxisFont,
+                color: DataLabStyle.text.withOpacity(0.6),
               ),
             ),
             textDirection: TextDirection.ltr,
@@ -4136,9 +4441,9 @@ class _TurnFanPainter extends CustomPainter {
       text: TextSpan(
         text: '${items.length}런 · $totalTurns턴',
         style: SDSTextStyle.regular.copyWith(
-          fontSize: 10,
+          fontSize: _kChartAxisFont,
           height: _kFanAxisLineH / 10,
-          color: SDSColor.snowliveWhite.withOpacity(0.35),
+          color: DataLabStyle.text.withOpacity(0.35),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -4148,7 +4453,7 @@ class _TurnFanPainter extends CustomPainter {
     // 바닥 눈금 — 0 / 중간 / 최대(m).
     // 선 농도는 옆 '턴 평균 반경' 카드의 가운데 선과 같은 값(흰색 12%).
     final tickPaint = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+      ..color = DataLabStyle.text.withOpacity(0.12)
       ..strokeWidth = 1;
     canvas.drawLine(Offset(cx - rPx, cy), Offset(cx + rPx, cy), tickPaint);
     for (final m in [0.0, maxM / 2, maxM]) {
@@ -4156,9 +4461,9 @@ class _TurnFanPainter extends CustomPainter {
         text: TextSpan(
           text: m == 0 ? '0' : '${m.toStringAsFixed(0)}m',
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 10,
+            fontSize: _kChartAxisFont,
             height: _kFanAxisLineH / 10,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4226,7 +4531,7 @@ class _TurnBalanceBarsPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: right_ ? Alignment.centerLeft : Alignment.centerRight,
             end: right_ ? Alignment.centerRight : Alignment.centerLeft,
-            colors: [Color.lerp(color, Colors.black, 0.45)!, color],
+            colors: [Color.lerp(color, Colors.black, 0.25)!, color],
           ).createShader(fillRect),
       );
     }
@@ -4239,7 +4544,7 @@ class _TurnBalanceBarsPainter extends CustomPainter {
       Offset(cx, top - 4),
       Offset(cx, top + kDataLabBarW + 4),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.22)
+        ..color = DataLabStyle.text.withOpacity(0.22)
         ..strokeWidth = 1,
     );
 
@@ -4249,9 +4554,9 @@ class _TurnBalanceBarsPainter extends CustomPainter {
         text: TextSpan(
           text: t,
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 11,
+            fontSize: _kChartCaptionFont,
             height: labelH / 11,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4324,7 +4629,7 @@ class _SpeedGaugePainter extends CustomPainter {
         ..shader = SweepGradient(
           startAngle: start,
           endAngle: start + sweep,
-          colors: [Color.lerp(color, Colors.black, 0.45)!, color],
+          colors: [Color.lerp(color, Colors.black, 0.25)!, color],
         ).createShader(rect),
     );
 
@@ -4332,7 +4637,7 @@ class _SpeedGaugePainter extends CustomPainter {
     // 눈금 — 흰색 계열로 두되 농도를 낮춘다. 트랙과 같은 검정으로 두면
     // 트랙 위(안 채운 구간)의 눈금이 같은 색에 묻혀 안 보인다.
     final tickPaint = Paint()
-      ..color = SDSColor.snowliveWhite.withOpacity(0.22)
+      ..color = DataLabStyle.text.withOpacity(0.22)
       ..strokeWidth = 2;
     Offset? zeroRight; // 눈금 '0'의 오른쪽 끝(세로 가운데)
     for (var i = 0; i <= 5; i++) {
@@ -4356,8 +4661,8 @@ class _SpeedGaugePainter extends CustomPainter {
           text: (scaleMax * i / 5).round().toString(),
           // 같은 카드의 km/h와 같은 크기.
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 10,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            fontSize: _kChartAxisFont,
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4380,7 +4685,7 @@ class _SpeedGaugePainter extends CustomPainter {
     final np = Offset(-nd.dy, nd.dx); // 바늘에 수직
     final hub = Offset(cx, cy - baseHalf);
     final tip = Offset(cx, cy) + nd * (r - sw - 2);
-    final needle = Paint()..color = SDSColor.snowliveWhite;
+    final needle = Paint()..color = DataLabStyle.text;
     canvas.drawPath(
       Path()
         ..moveTo(hub.dx + np.dx * baseHalf, hub.dy + np.dy * baseHalf)
@@ -4400,8 +4705,8 @@ class _SpeedGaugePainter extends CustomPainter {
         text: TextSpan(
           text: 'km/h',
           style: SDSTextStyle.regular.copyWith(
-            fontSize: 10,
-            color: SDSColor.snowliveWhite.withOpacity(0.5),
+            fontSize: _kChartAxisFont,
+            color: DataLabStyle.text.withOpacity(0.5),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4452,8 +4757,8 @@ class _TurnBalanceSPainter extends CustomPainter {
       botFrac = (value / 100.0).clamp(0.12, 1.0);
     }
 
-    final availH = size.height * 0.82;
-    final availW = size.width * 0.8;
+    final availH = size.height * 0.95;
+    final availW = size.width * 0.9;
     var base = availH / (2 * (topFrac + botFrac));
     if (base > availW / 2) base = availW / 2;
     final rTop = base * topFrac;
@@ -4468,7 +4773,7 @@ class _TurnBalanceSPainter extends CustomPainter {
       Offset(cx, topY),
       Offset(cx, topY + totalH),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.12)
+        ..color = DataLabStyle.text.withOpacity(0.12)
         ..strokeWidth = 1,
     );
 
@@ -4489,7 +4794,7 @@ class _TurnBalanceSPainter extends CustomPainter {
 
     // 위(밝음)→아래(어둠) 그라데이션 스트로크.
     final light = Color.lerp(color, SDSColor.snowliveWhite, 0.35)!;
-    final dark = Color.lerp(color, SDSColor.snowliveBlack, 0.35)!;
+    final dark = Color.lerp(color, SDSColor.snowliveBlack, 0.2)!;
     final rect = Rect.fromLTWH(0, topY, size.width, totalH);
     canvas.drawPath(
       path,
@@ -4519,8 +4824,8 @@ class _TurnBalanceSPainter extends CustomPainter {
         text: TextSpan(
           text: t,
           style: SDSTextStyle.bold.copyWith(
-            fontSize: 11,
-            color: SDSColor.snowliveWhite.withOpacity(0.85),
+            fontSize: _kChartCaptionFont,
+            color: DataLabStyle.text.withOpacity(0.85),
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -4616,7 +4921,7 @@ class _RadiusSemiPainter extends CustomPainter {
     }
     if (avgR > 0) {
       final dash = Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.85)
+        ..color = DataLabStyle.text.withOpacity(0.85)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6;
       const seg = 56;
@@ -4635,7 +4940,7 @@ class _RadiusSemiPainter extends CustomPainter {
       Offset(cx - maxR, cy),
       Offset(cx + maxR, cy),
       Paint()
-        ..color = SDSColor.snowliveWhite.withOpacity(0.15)
+        ..color = DataLabStyle.text.withOpacity(0.15)
         ..strokeWidth = 1,
     );
   }
@@ -4698,10 +5003,7 @@ class _InfoDotState extends State<_InfoDot> {
             child: Material(
               color: Colors.transparent,
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: SDSColor.snowliveBlack.withOpacity(0.92),
                   borderRadius: BorderRadius.circular(8),
@@ -4709,8 +5011,10 @@ class _InfoDotState extends State<_InfoDot> {
                 child: Text(
                   widget.tip,
                   style: SDSTextStyle.regular.copyWith(
-                    fontSize: 12,
-                    color: SDSColor.snowliveWhite,
+                    // 카드 제목(_kStatLabelFont)과 같은 14 — 좁은 화면에서
+                    // 12면 설명이 읽기 불편하다.
+                    fontSize: _kStatLabelFont,
+                    color: DataLabStyle.text,
                     height: 1.45,
                   ),
                 ),
@@ -4741,7 +5045,7 @@ class _InfoDotState extends State<_InfoDot> {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: SDSColor.snowliveWhite.withOpacity(0.4),
+            color: DataLabStyle.text.withOpacity(0.4),
             width: 1,
           ),
         ),
@@ -4750,7 +5054,7 @@ class _InfoDotState extends State<_InfoDot> {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 10,
             height: 1.0,
-            color: SDSColor.snowliveWhite.withOpacity(0.6),
+            color: DataLabStyle.text.withOpacity(0.6),
           ),
         ),
       ),
