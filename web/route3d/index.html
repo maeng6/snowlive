@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>스노우라이브 · 3D 라이딩 경로 (soft)</title>
+<meta name="claude:search" content="스노우라이브 데이터랩의 3D 라이딩 경로 화면 시안. 실제 지형 위에 눈에 눌린 자국처럼 스키·보드 궤적이 그려지고, 드래그로 돌려 보고 타임라인을 끌어 재생할 수 있다. 부드러운 무광 눈 질감의 소프트 3D 룩. 라이딩 경로 3D 뷰어, 슬로프 궤적 데모.">
+<style>
+  :root{ --navy:#0A1A3A; --blue:#3D83ED; --ink:rgba(10,26,58,.78); }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--navy)}
+  /* 하늘: 위는 차분한 회청, 지평선은 밝게. 안개 색과 맞춘다 */
+  body{background:linear-gradient(180deg,#C9D2DF 0%,#DDE3EC 45%,#E8ECF2 100%)}
+  canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  /* 속도계 HUD(임베드) — 앱(Flutter)이 매 프레임 다시 그리면 같은 메인 스레드를 나눠 써서 3D가 끊겨,
+     뷰어가 직접 그린다. 앱과 같은 Pretendard(앱 빌드의 폰트 파일)를 쓴다. */
+  canvas#hud2d{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none}
+  body.embed canvas#hud2d{display:block}
+  @font-face{font-family:'SLPretendard';src:url('/assets/assets/fonts/Pretendard-ExtraBold.otf') format('opentype');font-weight:800}
+  @font-face{font-family:'SLPretendard';src:url('/assets/assets/fonts/Pretendard-Bold.otf') format('opentype');font-weight:600 700}
+  @font-face{font-family:'SLPretendard';src:url('/assets/assets/fonts/Pretendard-Regular.otf') format('opentype');font-weight:300 400}
+  .hud{position:absolute;left:0;right:0;padding:0 16px;z-index:5;pointer-events:none}
+  .hud.top{top:max(14px, env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .card{display:inline-flex;align-items:center;gap:8px;background:rgba(255,255,255,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;color:var(--navy);
+    box-shadow:0 6px 24px rgba(60,45,30,.08);pointer-events:auto}
+  .card .muted{color:var(--ink);font-weight:500}
+  .hud.bottom{bottom:max(18px, env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;align-items:center}
+  .bar{display:flex;align-items:center;gap:10px;width:min(100%,520px);background:rgba(255,255,255,.62);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:8px 12px;box-shadow:0 6px 24px rgba(60,45,30,.08);pointer-events:auto}
+  .bar button{border:0;background:var(--navy);color:#fff;width:34px;height:34px;border-radius:50%;cursor:pointer;flex:none;
+    display:flex;align-items:center;justify-content:center;padding:0}
+  .bar button svg{display:block}
+  /* 재생 바: 진행 구간은 스노우라이브 파랑, 남은 구간은 회색. 진행 비율은 JS가 --p로 넘긴다 */
+  .bar input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:16px;background:transparent;cursor:pointer;--p:0%}
+  .bar input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;
+    background:linear-gradient(to right, var(--blue) 0 var(--p), #D3D9E3 var(--p) 100%)}
+  .bar input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:#D3D9E3}
+  .bar input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--blue)}
+  .bar input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid #fff;margin-top:-6px;box-shadow:0 1px 3px rgba(10,26,58,.25)}
+  .bar input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 1px 3px rgba(10,26,58,.25)}
+  /* 보드/스키 묶음과 '처음 시점'을 나눠 8 띄운다(디자인은 같은 알약) */
+  .ctrls{display:flex;align-items:center;gap:8px}
+  .bar .t{font-size:12px;font-weight:600;min-width:84px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+  .seg{display:inline-flex;background:rgba(255,255,255,.62);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.7);border-radius:999px;padding:4px;pointer-events:auto;box-shadow:0 6px 24px rgba(60,45,30,.08)}
+  .seg button{border:0;background:transparent;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;font-family:inherit}
+  .seg button.on{background:var(--navy);color:#fff}
+  #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--ink);z-index:9;background:rgba(232,236,242,.6)}
+  /* 스노우라이브 데이터랩에 끼워 넣을 때(?embed=1): 위쪽 표시는 앱 화면(칩 줄)이 대신하고,
+     아래 재생 바는 앱의 바닥 탭 줄 위로 올린다(--bottom = 탭 줄이 차지하는 높이, px). */
+  body.embed .hud.top{display:none}
+  body.embed .hud.bottom{bottom:calc(var(--bottom, 0px) + 12px)}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud2d"></canvas>
+<div id="vignette" style="position:absolute;inset:0;pointer-events:none;z-index:2;background:radial-gradient(120% 90% at 50% 45%, transparent 60%, rgba(40,55,90,.14) 100%)"></div>
+<div id="loading">지형 불러오는 중…</div>
+<div class="hud top">
+  <div class="card">펭귄 <span class="muted">휘닉스파크 · 2025.12.07</span></div>
+  <div class="card"><span class="muted" id="stat">—</span></div>
+</div>
+<div class="hud bottom">
+  <div class="ctrls">
+    <div class="seg"><button id="gBoard" class="on">보드</button><button id="gSki">스키</button></div>
+    <div class="seg"><button id="vReset">처음 시점</button></div>
+  </div>
+  <div class="bar">
+    <button id="play" aria-label="재생"></button>
+    <input id="scrub" type="range" min="0" max="1000" value="1000">
+    <div class="t" id="time">0:00</div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const Q = new URLSearchParams(location.search);
+const SLOPE = Q.get('slope') || 'penguin';
+const base = `assets/${SLOPE}/`;
+// ---------- 스노우라이브 데이터랩 임베드 ----------
+// ?embed=1 이면 부모(Flutter 웹)가 같은 출처 postMessage로 라이딩을 넘긴다:
+//   부모 ← {type:'route3d-ready'}  /  부모 → {type:'route3d-ride', ride:{slope:{axis}, samples:{lat,lng,t}}}
+//   부모 → {type:'route3d-speed', value} (재생 배속)
+// ride가 null이면(테스트용 ?terrain3d=demo) 같은 폴더 ride.json을 쓴다.
+const EMBED = Q.get('embed') === '1';
+const FOLLOW = Q.get('follow') === '1';   // 루트추적: 카메라가 라이더 뒤를 따라간다
+let playSpeed = Number(Q.get('speed') || 12);
+if (EMBED) {
+  document.body.classList.add('embed');
+  document.body.style.setProperty('--bottom', (Number(Q.get('bottom')) || 0) + 'px');
+  // 위쪽 표시(슬로프명·거리·속도)는 숨긴다 — 속도·점수·거리는 앱이 기존 3D와 같은
+  // 속도계로 그린다(route3d-progress 로 진행 비율·속도를 넘긴다).
+}
+let hudData = null;   // 앱이 넘긴 속도계 자료 {spd:[km/h, samples.t와 같은 길이], score, distance} — 데모면 null
+function waitRide(){
+  return new Promise(res=>{
+    addEventListener('message', (e)=>{
+      if (e.origin !== location.origin || !e.data) return;
+      if (e.data.type === 'route3d-ride'){ hudData = e.data.hud || null; res(e.data.ride || null); }
+    });
+    parent.postMessage({ type: 'route3d-ready' }, location.origin);
+  });
+}
+addEventListener('message', (e)=>{
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === 'route3d-speed' && Number(e.data.value) > 0) playSpeed = Number(e.data.value);
+});
+const [meta, ride, bandImg] = await Promise.all([
+  fetch(base+'terrain.json').then(r=>r.json()),
+  (EMBED ? waitRide() : Promise.resolve(null)).then(r => r || fetch(base+'ride.json').then(x=>x.json())),
+  new Promise(res=>{ const im=new Image(); im.onload=()=>res(im); im.src=base+'band.png'; }),
+]);
+// 높이: Uint16 양자화(heights_u16_b64 + hmin + hstep, 용량 절반 · 오차 1cm 미만)가
+// 있으면 그걸 풀고, 예전 Float32(heights_b64)·heights.bin 도 그대로 읽는다.
+const b64bytes = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+const hbufFull = meta.heights_u16_b64
+  ? (()=>{ const q = new Uint16Array(b64bytes(meta.heights_u16_b64).buffer), f = new Float32Array(q.length);
+           for(let i=0;i<q.length;i++) f[i] = meta.hmin + q[i]*meta.hstep; return f; })()
+  : meta.heights_b64
+  ? new Float32Array(b64bytes(meta.heights_b64).buffer)
+  : new Float32Array(await (await fetch(base+'heights.bin')).arrayBuffer());
+
+// ---------- 좌표: 로컬 m (x 동, y 북) → three (x, up=z, -y) ----------
+const F = meta.fine, P = meta.proj;
+const toXY = (lng, lat) => [(lng-P.lng0)*P.mlng, (lat-P.lat0)*P.mlat];
+// 폰(터치 기기)은 지형 격자를 슬로프 주변 세밀 영역만 한 칸 걸러(2.4m → 4.8m) 삼각형을 약 1/4로 줄인다.
+// 원본 고도 자료가 그보다 거칠어 모양 차이는 거의 없고, 눈 결·자국·색은 텍스처라 그대로다.
+// 자국 띠·인형 높이(heightAt)도 같은 격자를 써서 땅에 묻히지 않는다. ?lite=0/1 로 강제.
+const LITE = Q.get('lite') ? Q.get('lite') === '1' : matchMedia('(pointer: coarse)').matches;
+const keepIdx = a => a.map((v,i)=>i).filter(i => !LITE || i === 0 || i === a.length-1 || i % 2 === 0
+  || a[i+1] - a[i] > 5 || a[i] - a[i-1] > 5);
+const kx = keepIdx(meta.xs), ky = keepIdx(meta.ys);
+const xs = kx.map(i => meta.xs[i]), ys = ky.map(j => meta.ys[j]), nx = xs.length, ny = ys.length;
+const hbuf = LITE ? (()=>{ const f = new Float32Array(nx*ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) f[j*nx+i] = hbufFull[ky[j]*meta.nx + kx[i]]; return f; })() : hbufFull;
+function heightAt(x, y){            // 격자 쌍선형 샘플 (지형 위에 자국·마커를 올릴 때)
+  // 정렬된 격자라 이진 탐색(첫 v>x 위치) — 추적 카메라·그림자가 프레임마다 수백 번 부른다.
+  const upper = (a, v) => { let lo = 0, hi = a.length; while (lo < hi){ const m = (lo+hi)>>1; if (a[m] > v) hi = m; else lo = m+1; } return lo < a.length ? lo : -1; };
+  let i = upper(xs, x); if(i<=0) i = i<0 ? nx-1 : 1; if(i>=nx) i=nx-1;
+  let j = upper(ys, y); if(j<=0) j = j<0 ? ny-1 : 1; if(j>=ny) j=ny-1;
+  const tx=(x-xs[i-1])/(xs[i]-xs[i-1]), ty=(y-ys[j-1])/(ys[j]-ys[j-1]);
+  const h=(ii,jj)=>hbuf[jj*nx+ii];
+  return (h(i-1,j-1)*(1-tx)+h(i,j-1)*tx)*(1-ty) + (h(i-1,j)*(1-tx)+h(i,j)*tx)*ty;
+}
+
+// ---------- 지형 메시 ----------
+const pos = new Float32Array(nx*ny*3), uv = new Float32Array(nx*ny*2);
+for(let j=0;j<ny;j++) for(let i=0;i<nx;i++){
+  const k=j*nx+i; pos[k*3]=xs[i]; pos[k*3+1]=hbuf[k]; pos[k*3+2]=-ys[j];
+  uv[k*2]=(xs[i]-F.xmin)/(F.xmax-F.xmin); uv[k*2+1]=(ys[j]-F.ymin)/(F.ymax-F.ymin);
+}
+const idx = new Uint32Array((nx-1)*(ny-1)*6); let q=0;
+for(let j=0;j<ny-1;j++) for(let i=0;i<nx-1;i++){
+  const a=j*nx+i, b=a+1, c=a+nx, d=c+1;
+  idx[q++]=a; idx[q++]=b; idx[q++]=c; idx[q++]=b; idx[q++]=d; idx[q++]=c;   // 위쪽(+y)을 보는 감김 순서
+}
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
+geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
+geo.setIndex(new THREE.BufferAttribute(idx,1));
+geo.computeVertexNormals();
+
+// ---------- 텍스처: 색(슬로프 띠 + 자국 톤), 범프(자국 홈) — 둘 다 캔버스라 스크럽마다 다시 그린다 ----------
+const CW = 2048, CH = Math.round(CW*(F.ymax-F.ymin)/(F.xmax-F.xmin));
+const mpp = (F.xmax-F.xmin)/CW;                        // m / px
+const baseColor = document.createElement('canvas'); baseColor.width=CW; baseColor.height=CH;
+{ // 슬로프 안: 밝고 매끈한 눈, 밖: 살짝 차갑고 어두운 눈.
+  // band.png는 위가 ymax(북)이고 캔버스·텍스처(flipY)도 위가 ymax라 그대로 그린다.
+  // 뒤집으면 슬로프 띠가 남북으로 거울처럼 어긋난다.
+  const c = baseColor.getContext('2d');
+  const tmp = document.createElement('canvas'); tmp.width=bandImg.width; tmp.height=bandImg.height;
+  const tc = tmp.getContext('2d'); tc.drawImage(bandImg,0,0);
+  const d = tc.getImageData(0,0,tmp.width,tmp.height), px = d.data;
+  // 밖: 차갑고 어두운 눈 / 안: 밝은 정설면. 슬로프 경계가 잘 보이게 밖을 #DAE0EA보다
+  // 어둡게 둔다(스노우라이브 확정 전 조정 중 — ?outside=RRGGBB 로 바로 바꿔 볼 수 있다).
+  const hex = h => [0,2,4].map(i=>parseInt(h.slice(i,i+2),16));
+  // 추적 모드는 가까이·비스듬히 봐서 경계가 넓게 번져 보이므로 밖을 한 단계 더 어둡게.
+  const A = hex((Q.get('outside')||(FOLLOW ? 'A3AEC0' : 'B8C1D0')).replace('#','')), B=[0xF7,0xF9,0xFC];
+  for(let i=0;i<px.length;i+=4){ const f=px[i]/255; px[i]=A[0]+(B[0]-A[0])*f; px[i+1]=A[1]+(B[1]-A[1])*f; px[i+2]=A[2]+(B[2]-A[2])*f; px[i+3]=255; }
+  tc.putImageData(d,0,0);
+  c.imageSmoothingEnabled = true; c.imageSmoothingQuality='high';
+  c.drawImage(tmp,0,0,CW,CH);
+}
+const baseBump = document.createElement('canvas'); baseBump.width=CW; baseBump.height=CH;
+{ // 눈 표면의 고운 결: 저진폭 노이즈를 살짝 흐려서
+  const c = baseBump.getContext('2d'); const d = c.createImageData(CW, CH); const px = d.data;
+  let seed = 7; const rnd = () => (seed = (seed*1664525+1013904223)>>>0) / 4294967296;
+  for(let i=0;i<px.length;i+=4){ const v = 128 + (rnd()-0.5)*Number(Q.get('grain')||14); px[i]=px[i+1]=px[i+2]=v; px[i+3]=255; }
+  c.putImageData(d,0,0);
+  c.filter = 'blur(0.8px)'; c.drawImage(baseBump,0,0); c.filter = 'none';
+}
+// 메모리: 눈 결은 회색 한 채널만 쓰므로 바이트 배열(CW×CH, 약 4MB)로 남기고 캔버스(RGBA+비트맵,
+// 수십 MB)는 바로 비운다. 보드/스키 전환 때 자국 텍스처를 다시 만들 때도 이 배열을 쓴다.
+const bumpR = (()=>{ const d = baseBump.getContext('2d').getImageData(0,0,CW,CH).data, a = new Uint8Array(CW*CH);
+  for(let i=0,j=0;j<a.length;i+=4,j++) a[j]=d[i]; return a; })();
+baseBump.width = baseBump.height = 0;
+const colorTex = new THREE.CanvasTexture(baseColor); colorTex.colorSpace = THREE.SRGBColorSpace;
+// 메모리: GPU에 한 번 올린 뒤에는 원본 캔버스가 필요 없어 비운다(색은 다시 그리지 않는다).
+colorTex.onUpdate = () => { colorTex.onUpdate = null; baseColor.width = baseColor.height = 1; };
+colorTex.wrapS=colorTex.wrapT=THREE.ClampToEdgeWrapping; colorTex.anisotropy=8;
+
+// ---------- 라이딩 자국 ----------
+const S = ride.samples;
+let route = S.lat.map((la,i)=>toXY(S.lng[i], la));
+const smooth = (pts,k)=>pts.map((_,i)=>{ let sx=0,sy=0,n=0; for(let d=-k;d<=k;d++){ const j=Math.min(pts.length-1,Math.max(0,i+d)); sx+=pts[j][0]; sy+=pts[j][1]; n++; } return [sx/n, sy/n]; });
+route = smooth(smooth(route, 4), 2);
+// 스플라인 재표본: 원본 샘플 사이를 Catmull-Rom 곡선으로 잇고 1m 간격 점으로 바꾼다(각진 꺾임·속도 편차에 따른 점 간격 차이가 사라짐)
+function catmull(P, spacing){
+  const out=[], tOut=[];
+  for(let i=0;i<P.length-1;i++){
+    const p0=P[Math.max(0,i-1)], p1=P[i], p2=P[i+1], p3=P[Math.min(P.length-1,i+2)];
+    const n=Math.max(2, Math.round(Math.hypot(p2[0]-p1[0], p2[1]-p1[1])/spacing));
+    for(let k=0;k<n;k++){
+      const t=k/n, t2=t*t, t3=t2*t;
+      out.push([0.5*((2*p1[0])+(-p0[0]+p2[0])*t+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3),
+                0.5*((2*p1[1])+(-p0[1]+p2[1])*t+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3)]);
+      tOut.push(S.t[i]+(S.t[i+1]-S.t[i])*t);
+    }
+  }
+  out.push(P[P.length-1]); tOut.push(S.t[S.t.length-1]);
+  return [out, tOut];
+}
+const [routeR, tR] = catmull(route, 1.0);
+route = routeR;
+const cum=[0]; for(let i=1;i<route.length;i++) cum.push(cum[i-1]+Math.hypot(route[i][0]-route[i-1][0], route[i][1]-route[i-1][1]));
+const total = cum[cum.length-1], T = tR[tR.length-1];
+const unit = meta.unit;
+let gear = Q.get('gear') === 'ski' ? 'ski' : 'board';   // 앱이 백그라운드에서 돌아와 다시 띄울 때 이전 선택을 넘긴다
+const toPx = ([x,y]) => [ (x-F.xmin)/mpp, (F.ymax-y)/mpp ];
+function strokePath(c, pts, width, style, alpha){
+  if(pts.length<2) return;
+  c.save(); c.globalAlpha=alpha; c.strokeStyle=style; c.lineWidth=width; c.lineCap='round'; c.lineJoin='round';
+  c.beginPath(); const p0=toPx(pts[0]); c.moveTo(p0[0],p0[1]);
+  for(let i=1;i<pts.length;i++){ const p=toPx(pts[i]); c.lineTo(p[0],p[1]); }
+  c.stroke(); c.restore();
+}
+function offsetLines(pts, off){ // 스키: 궤적 법선 방향으로 ±off m
+  const L=[],R=[];
+  for(let i=0;i<pts.length;i++){
+    const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)];
+    let tx=b[0]-a[0], ty=b[1]-a[1]; const l=Math.hypot(tx,ty)||1; tx/=l; ty/=l;
+    L.push([pts[i][0]-ty*off, pts[i][1]+tx*off]); R.push([pts[i][0]+ty*off, pts[i][1]-tx*off]);
+  }
+  return [L,R];
+}
+// ---------- 자국 텍스처: GPU 공개 방식 ----------
+// 전체 궤적을 한 번만 굽는다. RGBA = (R 눈 결 높이, G 자국 홈·테두리 변위, B·A 진행 거리 16bit).
+// 재생·스크럽은 셰이더 uniform(uProgress) 하나만 바꾸므로 프레임마다 캔버스를 다시 그리거나 텍스처를 올리지 않는다 → 끊김 없음
+let grooveTex = null; const uProgress = { value: 1.0 }; // 눌린 곳 푸른 톤. 추적 카메라는 가까이·비스듬히 봐서 흐린 톤(밝은 눈과 약 6% 차이, ACES 톤매핑이 밝은
+// 쪽 차이를 더 눌러 준다)이면 안 보인다 → 더 진한 색·세기로(?tint=RRGGBB, ?gain= 으로 바로 조정).
+const uTint = { value: new THREE.Color(Q.get('tint') ? '#'+Q.get('tint') : (FOLLOW ? 0x8A9EC0 : 0x9AACC8)) };
+const uGain = { value: Number(Q.get('gain') || (FOLLOW ? 1.3 : 1.45)) };   // 추적 모드는 위에 자국 띠가 따로 있어 은은하게
+function buildGrooveTexture(){
+  // 자국 폭은 전체를 내려다볼 때 보이도록 실제보다 훨씬 굵다(보드 약 10m). 추적 카메라는 라이더
+  // 바로 뒤라 그 폭이면 길처럼 넓게 번져 자국으로 안 읽혀서 1/4로 줄인다(텍스처 0.5~0.7m/px라 더 좁으면 깨진다).
+  const lines = gear==='ski' ? offsetLines(route, FOLLOW ? 0.45 : 1.4*unit) : [route];   // 추적: 자국 띠(±0.45m)와 같은 자리
+  const w = (gear==='ski' ? (FOLLOW ? 1.2 : 2.2)*unit : (FOLLOW ? 1.6 : 4.6)*unit)/mpp;   // 3D 루트: 보드 6.5→4.6 · 스키 3.0→2.2(조금 얇게)   // 자국 폭(m)/px
+  const gc = document.createElement('canvas'); gc.width=CW; gc.height=CH; const g = gc.getContext('2d');
+  g.fillStyle='#808080'; g.fillRect(0,0,CW,CH);
+  for(const ln of lines){
+    for(let k=3;k>=1;k--) strokePath(g, ln, w*(1.6+k*0.35), '#fff', .07);   // 밀려난 눈 테두리(살짝 솟음)
+    for(let k=10;k>=1;k--) strokePath(g, ln, w*(k/10)*1.6, '#000', .075);   // 홈: 가우시안 단면 10겹
+  }
+  // 진행 거리: 구간마다 16bit(상위=R, 하위=G) 색으로 굵게 칠해 두면 셰이더가 uProgress 와 비교해 그 지점까지만 보여준다
+  const pc = document.createElement('canvas'); pc.width=CW; pc.height=CH; const p = pc.getContext('2d');
+  // 뒤에서부터(먼 미래 구간 먼저) 칠해 겹치는 곳은 먼저 지나는 구간 값이 남게 한다. 앞에서부터 칠하면
+  // 곧 지나갈 구간의 둥근 끝이 방금 지나온 자리(반폭만큼)를 덮어 라이더 뒤 자국이 비어 보였다.
+  // 폭은 밀려난 눈 테두리(최대 2.65w)까지 덮어야 한다 — 좁으면 테두리가 앞길에 미리 점선처럼 보인다.
+  p.fillStyle='#000'; p.fillRect(0,0,CW,CH); p.lineCap='round'; p.lineJoin='round'; p.lineWidth = w*2.65 + 6;   // +6px: 선 가장자리 안티에일리어싱 픽셀은 값이 낮게 섞여 미리 드러나므로 테두리 밖으로 뺀다
+  for(const ln of lines){
+    for(let i=ln.length-2;i>=0;i--){
+      const v = Math.round(cum[i]/total*65535);
+      p.strokeStyle = `rgb(${v>>8},${v&255},0)`;
+      const a=toPx(ln[i]), b=toPx(ln[i+1]); p.beginPath(); p.moveTo(a[0],a[1]); p.lineTo(b[0],b[1]); p.stroke();
+    }
+  }
+  const Gd = g.getImageData(0,0,CW,CH).data, Pd = p.getImageData(0,0,CW,CH).data;
+  gc.width = gc.height = pc.width = pc.height = 0;   // 메모리: 작업용 캔버스는 바로 비운다
+  const data = grooveTex ? grooveTex.image.data : new Uint8Array(CW*CH*4);
+  for(let i=0,j=0;i<data.length;i+=4,j++){ data[i]=bumpR[j]; data[i+1]=Gd[i]; data[i+2]=Pd[i]; data[i+3]=Pd[i+1]; }
+  if(!grooveTex){
+    grooveTex = new THREE.DataTexture(data, CW, CH, THREE.RGBAFormat, THREE.UnsignedByteType);
+    grooveTex.flipY = true; grooveTex.wrapS=grooveTex.wrapT=THREE.ClampToEdgeWrapping;
+    grooveTex.generateMipmaps = true; grooveTex.minFilter = THREE.LinearMipmapLinearFilter; grooveTex.magFilter = THREE.LinearFilter; grooveTex.anisotropy = 8;
+  }
+  grooveTex.needsUpdate = true;
+}
+buildGrooveTexture();
+// 셰이더 패치: 범프 높이 = 눈 결 + 자국 변위×공개(reveal), 색 = 바탕색 × 눌린 곳 푸른 톤
+function patchShader(sh){
+  // 자국은 캐릭터 발밑까지 꽉 채운다(전에는 전체 길이의 0.3%, 수 m 앞에서 흐려져 틈이 보였다).
+  // 각 구간 값이 구간 시작 거리라 발밑 구간은 통째로 보이고, 앞쪽 1m만 부드럽게 끊는다.
+  sh.uniforms.uProgress = uProgress; sh.uniforms.uFade = { value: 1.0/total }; sh.uniforms.uTint = uTint; sh.uniforms.uGain = uGain;
+  const pars = THREE.ShaderChunk.bumpmap_pars_fragment
+    .replace('uniform float bumpScale;', `uniform float bumpScale; uniform float uProgress; uniform float uFade; uniform vec3 uTint; uniform float uGain;
+      vec4 grooveTexel(vec2 uv){ return texture2D(bumpMap, uv); }
+      float grooveReveal(vec4 t){ float param = (t.b*255.0*256.0 + t.a*255.0)/65535.0; return 1.0 - smoothstep(uProgress, uProgress+uFade, param); }
+      float grooveH(vec2 uv){ vec4 t = grooveTexel(uv); return t.r + (t.g-0.5)*grooveReveal(t); }`)
+    .replace(/texture2D\( bumpMap, ([^)]*) \)\.x/g, 'grooveH($1)');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <bumpmap_pars_fragment>', pars)
+    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment + `
+      { vec4 t = grooveTexel(vBumpMapUv); float pressed = clamp((0.5-t.g)*2.0*uGain, 0.0, 1.0)*grooveReveal(t); diffuseColor.rgb *= mix(vec3(1.0), uTint, pressed*0.9); }`);
+}
+
+// ---------- 씬 ----------
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('gl'), antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, Number(Q.get('dpr')||1.5)));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = Number(Q.get('exp')||1.1);
+renderer.shadowMap.enabled = Q.get('shadow')!=='off'; renderer.shadowMap.type = Q.get('shadow')==='pcf' ? THREE.PCFSoftShadowMap : THREE.VSMShadowMap;
+renderer.shadowMap.autoUpdate = false;   // 지형·해가 고정이라 그림자는 첫 프레임에 한 번만 굽는다
+const scene = new THREE.Scene();
+const FOG = new THREE.Color(0xDDE3EC);
+const mat = new THREE.MeshStandardMaterial({ color:0xffffff, map:colorTex, bumpMap:grooveTex, bumpScale:Number(Q.get('bump')||4), roughness:1.0, metalness:0 });
+mat.onBeforeCompile = patchShader;
+const terrain = new THREE.Mesh(geo, mat); terrain.receiveShadow = true; terrain.castShadow = true; scene.add(terrain);
+
+// 조명: 반구광(하늘/눈 반사) + 낮게 옆에서 드는 해(부드러운 그림자)
+scene.add(new THREE.HemisphereLight(0xDCE6F5, 0xC4C9D4, Number(Q.get('hemi')||1.5)));
+const sun = new THREE.DirectionalLight(0xFFF3E6, Number(Q.get('sun')||1.9)); sun.castShadow = true;
+// 그림자 맵: 능선 그림자를 한 번 굽는 용도. 4096은 부드러운 그림자(VSM) 텍스처 두 장이 약 300MB라
+// 폰 1024(약 20MB) · PC 2048(약 75MB)로 둔다. 흐림 반경(텍셀 단위)은 해상도에 비례해 줄여 같은 부드러움.
+const SHADOW_SIZE = Number(Q.get('smap')) || (LITE ? 1024 : 2048);
+sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE); sun.shadow.radius = Number(Q.get('srad')) || Math.max(1, 4*SHADOW_SIZE/4096); sun.shadow.blurSamples = 16; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 1.5;
+scene.add(sun); scene.add(sun.target);
+
+// 카메라: 출구 쪽에서 비스듬히 위를 보며(블렌더 렌더와 같은 구도), 조작은 OrbitControls
+const camera = new THREE.PerspectiveCamera(27, innerWidth/innerHeight, 5, 20000);
+// 트랙패드: 두 손가락 벌리기/오므리기(브라우저가 ctrlKey 달린 wheel로 보냄)만 확대·축소, 두 손가락
+// 밀기는 이동(팬). 마우스 휠(세로만, 큰 정수 단위)은 그대로 확대·축소. OrbitControls보다 먼저 받아야 해서
+// 캡처 단계에 단다.
+renderer.domElement.addEventListener('wheel', e => {
+  if (FOLLOW) return;                                                // 추적 모드는 아래 확대·축소 전용 처리
+  if (e.ctrlKey) return;                                             // 핀치 → OrbitControls가 확대·축소
+  const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+  if (mouseWheel) return;                                            // 마우스 휠 → 확대·축소
+  e.preventDefault(); e.stopImmediatePropagation();
+  const k = camera.position.distanceTo(controls.target) * 0.0016;   // 멀리 볼수록 많이 움직인다
+  const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+  const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+  const mv = right.multiplyScalar(e.deltaX * k).add(fwd.multiplyScalar(-e.deltaY * k));
+  controls.target.add(mv); camera.position.add(mv);
+  controls.update();
+}, { capture: true, passive: false });
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+// 이동(팬): 마우스 오른쪽 드래그·Shift+왼쪽 드래그 / 터치 두 손가락. 바닥면을 따라 움직이고
+// (screenSpacePanning=false) 중심점은 지형 높이를 따라가며 슬로프 주변 세밀 영역 밖으로는 못 나간다.
+controls.enablePan = true; controls.screenSpacePanning = false; controls.panSpeed = 0.8;
+controls.minPolarAngle = THREE.MathUtils.degToRad(20); controls.maxPolarAngle = THREE.MathUtils.degToRad(72);
+controls.minDistance = 60; controls.maxDistance = 2600;     // 가까이 들여다볼 수 있게 60m까지
+const r3 = route.map(([x,y])=>new THREE.Vector3(x, heightAt(x,y), -y));
+const center = r3.reduce((a,v)=>a.add(v), new THREE.Vector3()).multiplyScalar(1/r3.length);
+let dir = new THREE.Vector2(meta.exit[0]-meta.entry[0], meta.exit[1]-meta.entry[1]).normalize();
+dir = dir.rotateAround(new THREE.Vector2(), THREE.MathUtils.degToRad(30));
+function resetView(){
+  const elev = THREE.MathUtils.degToRad(22);
+  let dist = 900;
+  for(let it=0; it<30; it++){
+    camera.position.set(center.x + dir.x*dist*Math.cos(elev), center.y + dist*Math.sin(elev), center.z - dir.y*dist*Math.cos(elev));
+    camera.lookAt(center); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+    let minx=1,maxx=-1,miny=1,maxy=-1;
+    for(const v of r3){ const p=v.clone().project(camera); minx=Math.min(minx,p.x); maxx=Math.max(maxx,p.x); miny=Math.min(miny,p.y); maxy=Math.max(maxy,p.y); }
+    const span = Math.max((maxx-minx)/2, (maxy-miny)/2);   // NDC 기준 프레임 대비 비율
+    if(span>0.78 && span<0.86) break;
+    dist *= Math.pow(span/0.82, 0.8);
+  }
+  controls.target.copy(center); controls.update();
+}
+resetView();
+// 해: 카메라 시선의 왼쪽에서 낮게(블렌더와 동일한 방향)
+{
+  const side = new THREE.Vector3(-dir.y, 0, -dir.x).normalize();   // 시선 왼쪽 (three 좌표)
+  const se = THREE.MathUtils.degToRad(Number(Q.get('sunElev')||42));
+  sun.position.copy(center).addScaledVector(side, 1500*Math.cos(se)).add(new THREE.Vector3(0, 1500*Math.sin(se), 0));
+  sun.target.position.copy(center);
+  const sc = sun.shadow.camera; sc.left=-700; sc.right=700; sc.top=700; sc.bottom=-700; sc.near=200; sc.far=3200; sc.updateProjectionMatrix();
+}
+function clampTarget(){
+  const t = controls.target;
+  const x = Math.max(F.xmin, Math.min(F.xmax, t.x)), y = Math.max(F.ymin, Math.min(F.ymax, -t.z));
+  const h = heightAt(x, y);
+  if (x !== t.x || -y !== t.z || Math.abs(h - t.y) > 0.01){
+    const dx = x - t.x, dz = -y - t.z, dy = h - t.y;
+    t.set(x, h, -y); camera.position.x += dx; camera.position.z += dz; camera.position.y += dy;
+  }
+}
+controls.addEventListener('change', clampTarget);
+// 터치 조작(지도 앱처럼): 한 손가락 = 이동, 두 손가락 = 벌리기·오므리기 확대 + 비틀기 회전(동시에)
+// + 두 손가락을 같이 위아래로 밀면 내려다보는 각도. OrbitControls의 터치 처리는 끄고 직접 계산한다.
+// 추적 모드는 아래 추적 전용 처리(확대·축소만)를 쓴다.
+if (!FOLLOW){
+  controls.touches = { ONE: -1, TWO: -1 };
+  const el = renderer.domElement, sph = new THREE.Spherical(), off = new THREE.Vector3();
+  const fwd = new THREE.Vector3(), right = new THREE.Vector3();
+  let t0 = null;   // 직전 터치 상태 {n, x, y, dist, ang}
+  const state = ts => {
+    if (ts.length === 1) return { n: 1, x: ts[0].clientX, y: ts[0].clientY };
+    const a = ts[0], b = ts[1];
+    return { n: 2, x: (a.clientX+b.clientX)/2, y: (a.clientY+b.clientY)/2,
+             dist: Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), ang: Math.atan2(b.clientY-a.clientY, b.clientX-a.clientX) };
+  };
+  const panBy = (dx, dy) => {                                         // 화면 이동량 → 바닥면 이동(손가락을 따라감)
+    const dist = camera.position.distanceTo(controls.target);
+    const k = 2*dist*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)) / innerHeight;
+    camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); right.set(-fwd.z, 0, fwd.x);
+    off.copy(right).multiplyScalar(-dx*k).addScaledVector(fwd, dy*k);
+    controls.target.add(off); camera.position.add(off);
+  };
+  const orbit = (dTheta, dPhi, zoom) => {
+    off.copy(camera.position).sub(controls.target); sph.setFromVector3(off);
+    sph.theta += dTheta;
+    sph.phi = Math.max(controls.minPolarAngle, Math.min(controls.maxPolarAngle, sph.phi + dPhi));
+    sph.radius = Math.max(controls.minDistance, Math.min(controls.maxDistance, sph.radius * zoom));
+    off.setFromSpherical(sph); camera.position.copy(controls.target).add(off); camera.lookAt(controls.target);
+  };
+  el.addEventListener('touchstart', e => { t0 = state(e.touches); }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const t = state(e.touches);
+    if (!t0 || t0.n !== t.n){ t0 = t; return; }                       // 손가락 수가 바뀌면 기준만 새로
+    if (t.n === 1) panBy(t.x - t0.x, t.y - t0.y);
+    else {
+      let da = t.ang - t0.ang; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
+      panBy(t.x - t0.x, 0);                                           // 두 손가락 가로 이동은 옆으로
+      orbit(da, (t.y - t0.y) * 0.004, t0.dist / t.dist);              // 비틀기 = 회전, 세로 = 기울기, 벌리기 = 확대
+    }
+    t0 = t; controls.update(); dirty = true;
+  }, { passive: false });
+  el.addEventListener('touchend', e => { t0 = e.touches.length ? state(e.touches) : null; }, { passive: true });
+}
+// 추적 카메라는 라이더에 가까워(약 50m) 거리 기준 안개면 몇백 m 앞이 다 흐려진다 → 멀리 본 것처럼 고정.
+// 안개는 한 개를 두고 거리만 바꾼다 — 매 프레임 새로 만들면 쓰레기 수거(GC)로 가끔 프레임이 튄다.
+const FOG_NEAR = Number(Q.get('fogNear')||1.3), FOG_FAR = Number(Q.get('fogFar')||5.5);
+scene.fog = new THREE.Fog(FOG, 1, 2);
+function updateFog(){ const d = FOLLOW ? 260 : camera.position.distanceTo(controls.target); scene.fog.near = d*FOG_NEAR; scene.fog.far = d*FOG_FAR; }
+
+// 현재 위치 마커 — 기본은 스키어·보더 인형, ?marker=pin 이면 핀.
+// 둘 다 단위 크기로 만들고 카메라 거리에 비례해 키워 줌과 상관없이 화면에서 비슷한 크기로 보인다.
+// 그림자 맵은 첫 프레임에만 구워(움직이는 마커 그림자는 안 맞는다) 대신 발밑에 옅은 원을 깐다.
+const MARKER_MODE = Q.get('marker') === 'pin' ? 'pin' : 'rider';
+const marker = new THREE.Group();          // 위치(지면) — 크기만 바꾼다
+const heading = new THREE.Group();         // 진행 방향·경사·기울기 회전
+marker.add(heading);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(0.75, 32),
+  new THREE.MeshBasicMaterial({ color: 0x0A1A3A, transparent: true, opacity: .22, depthWrite: false }));
+ground.rotation.x = -Math.PI/2; ground.position.y = 0.04; marker.add(ground);
+const pin = new THREE.Group();
+{
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0x3D83ED, roughness: .45 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), pinMat); head.position.y = 2.35;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.66, 1.9, 32), pinMat);
+  tip.rotation.x = Math.PI; tip.position.y = 0.95;                      // 끝이 y=0(지면)
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.38, 24, 16), new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: .6 }));
+  dot.position.y = 2.35; pin.userData.dot = dot;
+  pin.add(head, tip, dot);
+}
+// ---------- 인형: 둥근 도형으로 조립한 미니어처(로컬 +z = 진행 방향, 발바닥 = y 0) ----------
+const RM = {
+  jacket: new THREE.MeshStandardMaterial({ color: 0x3D83ED, roughness: .7 }),
+  pants:  new THREE.MeshStandardMaterial({ color: 0x1B2A4A, roughness: .8 }),
+  helmet: new THREE.MeshStandardMaterial({ color: 0xF4F6FA, roughness: .5 }),
+  goggle: new THREE.MeshStandardMaterial({ color: 0x0A1A3A, roughness: .3 }),
+  glove:  new THREE.MeshStandardMaterial({ color: 0x0A1A3A, roughness: .7 }),
+  board:  new THREE.MeshStandardMaterial({ color: 0x0A1A3A, roughness: .6 }),
+  pole:   new THREE.MeshStandardMaterial({ color: 0x8A94A6, roughness: .5 }),
+  lens:   new THREE.MeshStandardMaterial({ color: 0x5FA8FF, roughness: .12, metalness: .7, emissive: 0x0E2A55, emissiveIntensity: .35 }),
+  accent: new THREE.MeshStandardMaterial({ color: 0xF4F6FA, roughness: .6 }),
+  dark:   new THREE.MeshStandardMaterial({ color: 0x0E1830, roughness: .7 }),
+  binding:new THREE.MeshStandardMaterial({ color: 0x2A3550, roughness: .5 }),
+  sole:   new THREE.MeshStandardMaterial({ color: 0x05080F, roughness: .9 }),
+};
+RM.jacket.side = RM.pants.side = THREE.DoubleSide;   // 옷감 통 끝으로 안쪽이 비쳐도 구멍처럼 안 보이게
+// ---------- 사람 인형(키 약 1.75m) ----------
+// 관절 좌표만 정해 두고 그 사이를 끝이 가는 원기둥(seg)으로 잇고 관절엔 구를 넣어 매끈하게 한다.
+// 머리 0.23 · 어깨폭 0.4 · 다리 길이 0.9 정도의 실제 비율. 얼굴은 헬멧·고글로 가린다.
+const V = a => new THREE.Vector3(...a);
+function seg(r1, r2, from, to, m){        // from(r1) → to(r2) 테이퍼 원기둥
+  const a = V(from), b = V(to), d = b.clone().sub(a), L = d.length();
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, L, 14, 1), m);
+  c.position.copy(a).add(b).multiplyScalar(0.5);
+  c.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize());
+  return c;
+}
+// 옷감 통: 양 끝 반지름 사이를 가운데가 살짝 부풀게(bulge) 잇고, 길이 방향으로 잔주름(folds)을 넣어
+// 딱딱한 원통 대신 헐렁하게 걸친 느낌을 낸다(회전체 1개, 삼각형 수백 개).
+function clothSeg(r1, r2, from, to, m, bulge = 0.1, folds = 3){
+  const a = V(from), b = V(to), d = b.clone().sub(a), L = d.length(), N = 10, pts = [];
+  for (let k = 0; k <= N; k++){
+    const t = k/N, base = r1 + (r2 - r1)*t;
+    const r = base * (1 + bulge*Math.sin(Math.PI*t) + 0.035*Math.sin(t*Math.PI*2*folds) * Math.sin(Math.PI*t));
+    pts.push(new THREE.Vector2(r, -L/2 + L*t));
+  }
+  const c = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), m);
+  c.position.copy(a).add(b).multiplyScalar(0.5);
+  c.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize());
+  return c;
+}
+const ball = (r, at, m, sc) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), m); b.position.set(...at); if (sc) b.scale.set(...sc); return b; };
+function limbChain(g, pts, radii, m){     // 관절 점들을 이어 팔·다리를 만든다(옷감 통)
+  for (let i = 0; i < pts.length - 1; i++) g.add(clothSeg(radii[i], radii[i+1], pts[i], pts[i+1], m));
+  // 관절뿐 아니라 양 끝에도 구를 넣는다 — 옷감 통(회전체)은 끝이 뚫려 있어 골반·어깨 쪽에 틈이 보였다
+  for (let i = 0; i < pts.length; i++) g.add(ball(radii[i]*0.98, pts[i], m));
+}
+function torso(g, hip, chest, yaw){       // 골반 → 가슴(어깨 아래). 앞뒤로 납작하게
+  const t = new THREE.Group();
+  const a = V(hip), b = V(chest), d = b.clone().sub(a), L = d.length();
+  // 몸통: 아래 밑단이 살짝 퍼지고 허리 → 가슴으로 부푼 헐렁한 자켓(회전체, 앞뒤로 납작)
+  const prof = [[0.172, 0], [0.165, 0.12], [0.168, 0.35], [0.188, 0.65], [0.192, 0.85], [0.17, 1]]
+    .map(([r, t]) => new THREE.Vector2(r, -L/2 + L*t));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 24), RM.jacket); body.scale.z = 0.74;
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), RM.jacket); sh.scale.set(1.15, 0.6, 0.76); sh.position.y = L/2;
+  const pel = new THREE.Mesh(new THREE.SphereGeometry(0.165, 20, 14), RM.pants); pel.scale.set(1.12, 0.7, 0.82); pel.position.y = -L/2;
+  // 디테일: 밑단 밴드 · 가슴 흰 줄 · 앞 지퍼 · 목깃(자켓 색)
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.178, 0.06, 24, 1), RM.dark); hem.scale.z = 0.75; hem.position.y = -L/2 + 0.03;
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.193, 0.191, 0.024, 24, 1), RM.accent); stripe.scale.z = 0.745; stripe.position.y = L*0.18;
+  const zip = new THREE.Mesh(new THREE.BoxGeometry(0.012, L*0.85, 0.01), RM.dark); zip.position.set(0, 0, 0.18*0.74 + 0.004);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.026, 8, 18), RM.jacket); collar.rotation.x = Math.PI/2; collar.position.y = L/2 + 0.05;
+  t.add(body, sh, pel, hem, stripe, zip, collar);
+  t.position.copy(a).add(b).multiplyScalar(0.5);
+  t.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize());
+  t.rotateY(yaw);                         // 어깨선이 향할 방향(스키어는 정면, 보더는 옆)
+  g.add(t);
+}
+function headSet(at, faceDir){            // 목 가리개 + 헬멧 + 고글(faceDir 쪽)
+  const g = new THREE.Group(); g.position.set(...at);
+  const yaw = Math.atan2(faceDir[0], faceDir[2]);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.13, 22, 16), RM.helmet); helmet.scale.set(0.95, 1.0, 1.08); helmet.position.y = 0.02;
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 12), RM.pants); face.position.set(faceDir[0]*0.03, -0.05, faceDir[2]*0.03);
+  // 고글: 헬멧 곡면을 따라 휜 테(남색) + 그 위 반사 렌즈(파랑) + 뒤로 두른 끈
+  const frame = new THREE.Mesh(new THREE.CylinderGeometry(0.133, 0.133, 0.07, 20, 1, true, yaw - 0.85, 1.7), RM.goggle);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.137, 0.137, 0.052, 20, 1, true, yaw - 0.72, 1.44), RM.lens);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.127, 0.011, 6, 28), RM.goggle); strap.rotation.x = Math.PI/2;
+  for (const m of [frame, lens, strap]){ m.scale.set(0.95, 1, 1.08); m.position.y = 0.005; }
+  frame.material.side = THREE.DoubleSide;
+  // 헬멧 위 통풍 줄 2개
+  for (const sx of [-0.035, 0.035]){
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.1), RM.dark);
+    vent.position.set(sx*Math.cos(yaw), 0.142, -sx*Math.sin(yaw));   // 헬멧 꼭대기(0.15)에 반쯤 묻히게 vent.rotation.y = yaw; g.add(vent);
+  }
+  g.add(face, helmet, frame, lens, strap);
+  return g;
+}
+function boot(g, at, yaw){                // 부츠: 몸통 + 둥근 앞코 + 밑창 + 버클 2줄
+  const b = new THREE.Group(); b.position.set(at[0], 0, at[2]); b.rotation.y = yaw;
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.15, 0.2), RM.glove); shell.position.set(0, 0.125, -0.03);
+  const toe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 12, 1, false, 0, Math.PI), RM.glove);
+  toe.rotation.z = Math.PI/2; toe.rotation.y = Math.PI/2; toe.position.set(0, 0.11, 0.07); toe.scale.set(1, 1, 0.9);
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.3), RM.sole); sole.position.set(0, 0.055, 0.0);
+  b.add(shell, toe, sole);
+  for (const by of [0.15, 0.19]){ const bk = new THREE.Mesh(new THREE.BoxGeometry(0.126, 0.012, 0.05), RM.pole); bk.position.set(0, by, 0.05); b.add(bk); }
+  g.add(b);
+}
+// 손목 장갑 커프 — 아래팔 끝에서 손 쪽으로 짧고 굵게
+function gloveCuff(g, elbow, wrist){
+  const a = V(elbow), b = V(wrist), from = a.clone().lerp(b, 0.72);
+  g.add(seg(0.05, 0.054, from.toArray(), b.toArray(), RM.glove));
+}
+const riderSki = new THREE.Group(), riderBoard = new THREE.Group();
+{ // 스키어: 앞(+z)을 보고 무릎을 굽혀 상체를 숙이고 폴을 쥔다
+  const g = riderSki;
+  for (const sx of [-0.13, 0.13]){
+    const ski = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.035, 1.7), RM.board); ski.position.set(sx, 0.03, 0.12);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.035, 0.2), RM.board); tip.position.set(sx, 0.075, 1.04); tip.rotation.x = -0.5;
+    const bind = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.42), RM.binding); bind.position.set(sx, 0.055, 0.02);
+    const heel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.07), RM.binding); heel.position.set(sx, 0.07, -0.2);
+    g.add(ski, tip, bind, heel);
+    boot(g, [sx, 0, 0.02], 0);
+    g.add(clothSeg(0.09, 0.08, [sx, 0.16, -0.02], [sx, 0.28, 0.05], RM.pants, 0.05, 1));                                    // 바지 밑단(부츠 위)
+    limbChain(g, [[sx, 0.16, -0.02], [sx, 0.5, 0.2], [sx*0.85, 0.86, -0.06]], [0.074, 0.09, 0.106], RM.pants);   // 정강이·허벅지(헐렁한 바지)
+  }
+  torso(g, [0, 0.88, -0.06], [0, 1.34, 0.16], 0);
+  g.add(seg(0.05, 0.05, [0, 1.38, 0.18], [0, 1.47, 0.24], RM.jacket));                                         // 목
+  for (const sx of [-1, 1]){
+    limbChain(g, [[sx*0.19, 1.33, 0.15], [sx*0.25, 1.1, 0.28], [sx*0.23, 0.98, 0.5]], [0.07, 0.064, 0.055], RM.jacket);   // 위팔·아래팔(헐렁한 소매)
+    gloveCuff(g, [sx*0.25, 1.1, 0.28], [sx*0.23, 0.98, 0.5]);
+    g.add(ball(0.05, [sx*0.23, 0.97, 0.53], RM.glove));
+    const top = V([sx*0.23, 1.06, 0.545]), tipP = V([sx*0.34, 0.03, 0.1]), dir = tipP.clone().sub(top).normalize();
+    g.add(seg(0.012, 0.012, top.toArray(), tipP.toArray(), RM.pole));                                             // 폴
+    g.add(seg(0.02, 0.02, top.toArray(), top.clone().addScaledVector(dir, 0.13).toArray(), RM.dark));             // 손잡이
+    const bsk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 14), RM.dark);                      // 바스켓
+    bsk.position.copy(tipP).addScaledVector(dir, -0.09); bsk.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir); g.add(bsk);
+  }
+  g.add(headSet([0, 1.58, 0.3], [0, 0, 1]));
+}
+{ // 보더: 판(+z 방향 길게) 위에 옆(+x)을 보고 서서 무릎을 굽히고 팔을 앞뒤로 편다
+  const g = riderBoard;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.035, 1.35), RM.board); deck.position.y = 0.03; g.add(deck);
+  for (const ez of [-1, 1]){
+    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.035, 20, 1, false, 0, Math.PI), RM.board);
+    nose.position.set(0, 0.03, ez*0.675); nose.rotation.y = ez > 0 ? -Math.PI/2 : Math.PI/2; g.add(nose);
+  }
+  for (const sz of [-0.26, 0.26]){
+    const by = Math.PI/2 + (sz > 0 ? -0.25 : 0.25);
+    boot(g, [0, 0, sz], by);                                                                                    // 발은 판을 가로질러(약간 오리발)
+    // 바인딩: 바닥판 + 종아리 뒤 하이백(무릎 반대쪽, -x) + 발등·앞코 스트랩
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.3), RM.binding); base.position.set(0, 0.06, sz); base.rotation.y = by;
+    const hb = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.26, 0.15), RM.binding); hb.position.set(-0.09, 0.22, sz); hb.rotation.z = -0.28;
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.15), RM.dark); s1.position.set(0.0, 0.2, sz);
+    const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 0.14), RM.dark); s2.position.set(0.1, 0.13, sz);
+    g.add(base, hb, s1, s2);
+    g.add(clothSeg(0.09, 0.08, [0, 0.16, sz], [0.04, 0.28, sz*0.98], RM.pants, 0.05, 1));                                   // 바지 밑단
+    limbChain(g, [[0, 0.16, sz], [0.17, 0.48, sz*0.9], [0.02, 0.84, sz*0.5]], [0.074, 0.09, 0.106], RM.pants);   // 무릎은 +x 쪽(헐렁한 바지)
+  }
+  torso(g, [0.02, 0.86, 0], [0.09, 1.32, 0.02], Math.PI/2);
+  g.add(seg(0.05, 0.05, [0.1, 1.36, 0.03], [0.12, 1.45, 0.05], RM.jacket));
+  for (const ez of [-1, 1]){
+    limbChain(g, [[0.09, 1.31, ez*0.19], [0.12, 1.14, ez*0.4], [0.16, 1.02, ez*0.58]], [0.07, 0.064, 0.055], RM.jacket);
+    gloveCuff(g, [0.12, 1.14, ez*0.4], [0.16, 1.02, ez*0.58]);
+    g.add(ball(0.05, [0.17, 1.0, ez*0.61], RM.glove));
+  }
+  g.add(headSet([0.13, 1.56, 0.07], [0.55, 0, 0.83]));                                                     // 고개는 진행 방향 쪽으로
+}
+heading.add(pin, riderSki, riderBoard);
+// 인형 그림자: 실루엣까지 그리면 딱딱해서, 부드럽게 번지는 두 겹으로만 둔다.
+//  ① 발밑 접지 그림자 — 작고 조금 진하게(땅에 붙어 있는 느낌)
+//  ② 해 반대쪽으로 길게 번지는 흐린 그림자 — 길이는 해 높이로, 너무 길지 않게 제한
+// 둘 다 발밑 지면 기울기에 맞춰 눕히고, 끝은 가우시안처럼 흐려진다.
+const softShadowTex = (()=>{ const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  // alphaMap은 알파가 아니라 밝기(G)를 읽는다 → 검정 바탕에 흰→검정 회색 그라데이션으로 그린다.
+  const g = c.getContext('2d'), gr = g.createRadialGradient(N/2, N/2, 0, N/2, N/2, N/2);
+  for (let i = 0; i <= 10; i++){ const t = i/10, v = Math.round(255*Math.exp(-t*t*3)*(1-t)*(1-t)); gr.addColorStop(t, `rgb(${v},${v},${v})`); }   // 가장자리가 길게 풀리게
+  g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  const tx = new THREE.CanvasTexture(c); return tx; })();
+const shadowMatOf = a => new THREE.MeshBasicMaterial({ color: 0x0A1A3A, alphaMap: softShadowTex, transparent: true, opacity: a,
+  depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const SH_A = Number(Q.get('shA') || 1);                                 // 전체 진하기 배율
+const shadowRoot = new THREE.Group(); shadowRoot.matrixAutoUpdate = false; marker.add(shadowRoot);
+const shContact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMatOf(0.6*SH_A));
+const shCast = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMatOf(0.34*SH_A));
+shadowRoot.add(shContact, shCast);
+const _sunDir = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _w = new THREE.Vector3();
+function updateShadow(){
+  const on = MARKER_MODE === 'rider'; shadowRoot.visible = on; if (!on) return;
+  const m = marker.position, x = m.x, y = -m.z, e = 1.5;
+  const dhdx = (heightAt(x+e, y) - heightAt(x-e, y)) / (2*e), dhdy = (heightAt(x, y+e) - heightAt(x, y-e)) / (2*e);
+  _n.set(-dhdx, 1, dhdy).normalize();                                  // 발밑 지면 법선(z = −y)
+  _sunDir.copy(sun.position).sub(sun.target.position).normalize();
+  _s.copy(_sunDir).addScaledVector(_n, -_n.dot(_sunDir)).negate();      // 그림자 방향 = 해 반대쪽(지면 위)
+  if (_s.lengthSq() < 1e-6) _s.set(1, 0, 0); _s.normalize();
+  _w.crossVectors(_n, _s);
+  const lift = 0.05;
+  shadowRoot.matrix.makeBasis(_s, _w, _n).setPosition(_n.x*lift, _n.y*lift, _n.z*lift);
+  shadowRoot.matrixWorldNeedsUpdate = true;
+  const elev = Math.asin(Math.max(0.15, _n.dot(_sunDir)));
+  const crouch = riderSki.visible ? riderSki.scale.y : riderBoard.scale.y; // 앉으면 그림자도 짧아진다
+  const len = Math.min(3.2, 1.6*crouch/Math.tan(elev));
+  shCast.scale.set(len + 1.6, 1.6, 1); shCast.position.set(len/2 - 0.2, 0, 0);
+  shContact.scale.set(2.0, 1.6, 1);
+}
+function showMarker(){
+  pin.visible = MARKER_MODE === 'pin';
+  ground.visible = MARKER_MODE === 'pin';                              // 둥근 그림자는 핀에만(인형은 실루엣 그림자)
+  riderSki.visible = MARKER_MODE === 'rider' && gear === 'ski';
+  riderBoard.visible = MARKER_MODE === 'rider' && gear === 'board';
+}
+showMarker();
+scene.add(marker);
+const PIN_SCALE = 0.0042;                                                // 카메라 거리 1m 당 마커 크기(m)
+const RIDER_GROW = Number(Q.get('grow') || 0.65);                      // 1이면 화면 크기 고정, 작을수록 확대 때 더 커진다
+const RIDER_SCALE = 0.011;                                               // 사람 인형(키 약 1.6, 숙인 자세)이 멀리서도 보이게 키운다
+let rollNow = 0, rollTarget = 0;
+function updatePin(){
+  const d = camera.position.distanceTo(marker.position);
+  // 핀은 화면에서 늘 같은 크기. 인형은 거리의 0.65제곱으로 키워 확대하면 조금씩 커진다
+  // (거리에 정비례면 화면 크기가 고정이라, 확대해도 자국만 커지고 인형은 그대로 작아 보였다).
+  // 기준: 1000m에서 예전 크기와 같고, 가까울수록 상대적으로 커진다(300m 약 1.5배, 90m 약 1.5배↑).
+  marker.scale.setScalar(MARKER_MODE === 'pin'
+    ? Math.max(1.5, d*PIN_SCALE)
+    : Math.max(1.5, RIDER_SCALE*1000*Math.pow(d/1000, RIDER_GROW)));
+  if (MARKER_MODE === 'pin'){
+    const dot = pin.userData.dot, toCam = camera.position.clone().sub(marker.position).normalize();
+    // 핀은 진행 방향 회전을 받지 않게 heading 회전을 되돌린 좌표로 둔다
+    const inv = heading.quaternion.clone().invert(); toCam.applyQuaternion(inv);
+    dot.position.set(toCam.x*0.72, 2.35 + toCam.y*0.72, toCam.z*0.72);
+  }
+  // 턴 기울기는 부드럽게 따라간다
+  rollNow += (rollTarget - rollNow) * 0.15;
+  heading.rotation.z = MARKER_MODE === 'pin' ? 0 : rollNow;
+  // 턴할 때 잠깐 앉았다가 턴이 끝나면 일어난다 — 기울기가 클수록 깊게(최대 30%).
+  // 완만한 굽이(기울기 0.12rad 미만)에서는 서 있다. 발(y=0) 기준 세로만 눌러 판은 바닥에 붙는다.
+  const crouch = Math.max(0, Math.min(1, (Math.abs(rollNow) - 0.12) / 0.33));
+  for (const g of [riderSki, riderBoard]) g.scale.set(1 + 0.06*crouch, 1 - 0.3*crouch, 1 + 0.06*crouch);
+  updateShadow();
+}
+// 진행 방향(±8m)·경사·턴 곡률로 인형을 돌린다. 핀은 회전 없이 서 있다.
+function orientMarker(upto){
+  const a = r3[Math.max(0, upto-8)], b = r3[Math.min(r3.length-1, upto+8)];
+  const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, hz = Math.hypot(dx, dz) || 1;
+  if (MARKER_MODE === 'pin'){ heading.rotation.set(0, 0, 0); rollTarget = 0; return; }
+  const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, hz) * 0.6;    // 경사의 60%만 따른다(상체가 너무 눕지 않게)
+  heading.rotation.order = 'YXZ'; heading.rotation.y = yaw; heading.rotation.x = pitch;
+  const p0 = r3[Math.max(0, upto-16)], p2 = r3[Math.min(r3.length-1, upto+16)];
+  const h1 = Math.atan2(a.x - p0.x, a.z - p0.z), h2 = Math.atan2(p2.x - b.x, p2.z - b.z);
+  let dh = h2 - h1; while (dh > Math.PI) dh -= 2*Math.PI; while (dh < -Math.PI) dh += 2*Math.PI;
+  rollTarget = Math.max(-0.45, Math.min(0.45, -dh * 1.4));                // 도는 쪽으로 기운다
+}
+
+// ---------- 추적 모드 자국 띠 ----------
+// 자국 텍스처는 1px≈0.5~0.7m라 라이더 바로 뒤에서 보면 아무리 진해도 흐릿하다 → 추적 모드에서는
+// 지형 위에 얇은 띠(메시)를 따로 깔아 거리와 상관없이 가장자리가 또렷하게 한다. 가운데는 진하고
+// 양 끝은 투명(폭 방향 알파 텍스처)이라 칼선처럼 딱딱하지 않다. 그려지는 길이는 drawRange로 진행에 맞춘다.
+const RIBBON_COLOR = new THREE.Color(Q.get('rib') ? '#'+Q.get('rib') : 0x66778F);   // 푸른 기를 살짝 뺀 회남색
+const RIBBON_ALPHA = Number(Q.get('ribA') || 0.6);
+const ribbonAlpha = (()=>{ const N = 16, a = new Uint8Array(N*4);          // 폭 방향: 끝 0 → 가운데 255
+  for (let i = 0; i < N; i++){ const t = 1 - Math.abs((i+0.5)/N*2 - 1), v = Math.round(255*Math.min(1, t*1.8)); a.set([v, v, v, 255], i*4); }
+  const tx = new THREE.DataTexture(a, N, 1); tx.magFilter = tx.minFilter = THREE.LinearFilter; tx.needsUpdate = true; return tx; })();
+const ribbonMat = new THREE.MeshBasicMaterial({ color: RIBBON_COLOR, alphaMap: ribbonAlpha, opacity: RIBBON_ALPHA,
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,   // 감김 방향과 상관없이 보이게
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+let ribbons = [];
+function buildRibbons(){
+  for (const m of ribbons){ scene.remove(m); m.geometry.dispose(); }
+  ribbons = [];
+  if (!FOLLOW) return;
+  const lines = gear === 'ski' ? offsetLines(route, 0.45) : [route];
+  const hw = gear === 'ski' ? 0.2 : 0.5, lift = 0.25;          // 반폭(m): 보드 1m · 스키 0.4m씩
+  for (const ln of lines){
+    const n = ln.length, pos = new Float32Array(n*9), uvs = new Float32Array(n*6), idx = new Uint32Array((n-1)*12);
+    for (let i = 0; i < n; i++){
+      const a = ln[Math.max(0,i-1)], b = ln[Math.min(n-1,i+1)];
+      let tx = b[0]-a[0], ty = b[1]-a[1]; const l = Math.hypot(tx,ty)||1; tx/=l; ty/=l;
+      const nx = -ty, ny = tx, [x, y] = ln[i];
+      [[x+nx*hw, y+ny*hw, 0], [x, y, 0.5], [x-nx*hw, y-ny*hw, 1]].forEach(([px, py, u], k) => {
+        pos.set([px, heightAt(px, py) + lift, -py], (i*3+k)*3);
+        uvs.set([u, 0.5], (i*3+k)*2);
+      });
+    }
+    for (let i = 0; i < n-1; i++){
+      const o = i*3, q = (i+1)*3;
+      idx.set([o, q, o+1, o+1, q, q+1, o+1, q+1, o+2, o+2, q+1, q+2], i*12);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.setDrawRange(0, 0);
+    const m = new THREE.Mesh(g, ribbonMat); m.renderOrder = 1; m.frustumCulled = false;
+    scene.add(m); ribbons.push(m);
+  }
+}
+function updateRibbons(f){ for (const m of ribbons) m.geometry.setDrawRange(0, Math.floor(f)*12); }
+buildRibbons();
+
+// ---------- 인터랙션 ----------
+const scrub = document.getElementById('scrub'), playBtn = document.getElementById('play'), timeEl = document.getElementById('time'), statEl = document.getElementById('stat');
+let playing = false, prog = 1, dirty = true;   // dirty: 다음 프레임을 그려야 하는지
+let lastTimeStr = '', lastStatStr = '', lastScrub = -1, curTms = 0, curSp = 0;
+const fmt = ms => { const s=Math.round(ms/1000); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
+function setProg(p){
+  prog = Math.max(0, Math.min(1, p)); dirty = true;
+  const f = prog*(route.length-1), upto = Math.floor(f), t = f-upto, u1 = Math.min(upto+1, route.length-1);
+  uProgress.value = (cum[upto]+(cum[u1]-cum[upto])*t)/total;
+  updateRibbons(f);
+  marker.position.lerpVectors(r3[upto], r3[u1], t);   // 마커 발밑 = 지면
+  orientMarker(upto);
+  const timeStr = `${fmt(tR[upto]+(tR[u1]-tR[upto])*t)} / ${fmt(T)}`;
+  if (timeStr !== lastTimeStr){ timeEl.textContent = timeStr; lastTimeStr = timeStr; }   // 글자는 바뀔 때만(초 단위)
+  const dist = cum[upto]+(cum[u1]-cum[upto])*t;
+  const a0 = Math.max(0, upto-15), a1 = Math.min(route.length-1, upto+15);          // 속도: ±15m 구간 평균
+  const dt = (tR[a1]-tR[a0])/1000 || 1, sp = (cum[a1]-cum[a0])/dt*3.6;
+  const statStr = `${(dist/1000).toFixed(2)} km · ${sp.toFixed(0)} km/h`;
+  if (!EMBED && statStr !== lastStatStr){ statEl.textContent = statStr; lastStatStr = statStr; }   // 임베드는 상단 카드가 숨겨져 있다
+  // 앱에는 진행 비율과 그 시점의 라이딩 시각(ms)을 넘긴다 — 앱은 기록의 속도값(spd)을 그 시각으로
+  // 찾아 기존 3D와 같은 기준으로 보인다. kmh(다듬은 궤적 기준 계산값)는 데모(기록 없음)에서만 쓴다.
+  // 앱(Flutter)은 이 메시지마다 속도계를 다시 그린다 → 초당 약 12번으로 줄인다(마지막 위치는 바로).
+  curTms = tR[upto]+(tR[u1]-tR[upto])*t; curSp = sp;   // 속도계(HUD)가 읽는다
+  const sv = Math.round(prog*1000);
+  if (sv !== lastScrub){ lastScrub = sv; scrub.value = sv; scrub.style.setProperty('--p', (sv/10).toFixed(1) + '%'); }   // 0.1% 단위로만 다시 칠한다
+}
+// 재생/일시정지 아이콘 — 글자(▶ ❚❚)는 폰트마다 자리가 달라 가운데가 어긋나서 SVG로 그린다.
+// 삼각형은 무게중심이 왼쪽에 쏠려 보여 오른쪽으로 1px 민다.
+const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M4 2.2v9.6c0 .5.55.8.97.53l7.4-4.8a.63.63 0 0 0 0-1.06l-7.4-4.8A.63.63 0 0 0 4 2.2z" fill="#fff"/></svg>';
+const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 14 14"><rect x="3" y="2" width="3" height="10" rx="1" fill="#fff"/><rect x="8" y="2" width="3" height="10" rx="1" fill="#fff"/></svg>';
+const setPlayIcon = on => { playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY; };
+setPlayIcon(false);
+scrub.addEventListener('input', ()=>{ playing=false; setPlayIcon(false); setProg(scrub.value/1000); });
+playBtn.addEventListener('click', ()=>{ if(prog>=1) setProg(0); playing=!playing; setPlayIcon(playing); });
+document.getElementById('vReset').addEventListener('click', resetView);
+for(const [id,g] of [['gBoard','board'],['gSki','ski']]) document.getElementById(id).addEventListener('click', e=>{
+  gear=g; ['gBoard','gSki'].forEach(id=>document.getElementById(id).classList.remove('on')); e.target.classList.add('on'); buildGrooveTexture(); buildRibbons(); showMarker(); setProg(prog);
+});
+// 포스트프로세싱: MSAA + 접촉 음영(GTAO) + 출력. 홈과 둔덕 아래가 살짝 어두워져 소프트 클레이 느낌. ?ao=0 으로 끌 수 있음
+const USE_AO = Q.get('ao')==='1';   // GTAO는 화면 전체 비용이 커서(25fps) 기본 꺼짐. 눈으로는 차이가 거의 없음
+let composer=null, gtao=null;
+function setupComposer(){
+  const dpr = renderer.getPixelRatio();
+  const rt = new THREE.WebGLRenderTarget(innerWidth*dpr, innerHeight*dpr, { samples: 4, type: THREE.HalfFloatType });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  if(USE_AO){
+    gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+    gtao.output = GTAOPass.OUTPUT.Default;
+    gtao.updateGtaoMaterial({ radius: Number(Q.get('aoR')||14), distanceExponent: 1, thickness: 6, scale: 1, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1, rings: 2, samples: 16 });
+    gtao.blendIntensity = Number(Q.get('aoI')||0.6);
+    composer.addPass(gtao);
+  }
+  composer.addPass(new OutputPass());
+}
+function onResize(){ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); if(composer) composer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', onResize);
+renderer.setSize(innerWidth, innerHeight);
+// 메모리: 후처리 버퍼(4배 MSAA·HalfFloat 화면 버퍼, 폰에서 20MB+)는 접촉 음영(?ao=1)을 켤 때만 만든다.
+// 평소엔 렌더러 기본 안티에일리어싱으로 화면에 바로 그린다(눈으로는 차이가 거의 없다).
+if (USE_AO) setupComposer();
+renderer.shadowMap.needsUpdate = true;
+// ---------- 속도계 HUD(임베드) ----------
+// 앱의 지형 3D 속도계(RideSpeedHud, lightBg)와 같은 모양: 오른쪽 아래, 270° 호(바탕 검정 16% ·
+// 채움 흰색→스노우라이브 블루), 가운데 속도, 아래 점수·거리. 오른쪽 20 · 아래 20, 재생 바와 가로로
+// 겹치는 좁은 화면만 그 바·보드/스키 버튼 묶음(116) 위로 올린다. 값이 바뀔 때만 다시 그린다.
+const hudCv = document.getElementById('hud2d'), hudCx = hudCv.getContext('2d');
+const HUD_BOTTOM = Number(Q.get('bottom')) || 0, HUD_FONT = "'SLPretendard','Pretendard',-apple-system,sans-serif";
+let hudKey = '';
+function hudSpeedAt(tMs){            // 기록 속도(samples.t 사이 선형 보간) — 기존 3D·지표와 같은 데이터
+  const sp = hudData.spd, ts = S.t, n = Math.min(ts.length, sp.length);
+  if (!n) return 0; if (tMs <= ts[0]) return sp[0]; if (tMs >= ts[n-1]) return sp[n-1];
+  let lo = 0, hi = n-1; while (hi - lo > 1){ const m = (lo+hi)>>1; if (ts[m] <= tMs) lo = m; else hi = m; }
+  const f = (tMs - ts[lo]) / ((ts[hi]-ts[lo]) || 1); return sp[lo] + (sp[hi]-sp[lo])*f;
+}
+function drawHud(){
+  if (!EMBED) return;
+  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2);
+  const useRec = !!(hudData && hudData.spd && hudData.spd.length);
+  const spd = useRec ? hudSpeedAt(curTms) : curSp;
+  const score = hudData ? (hudData.score || 0) : 0, distTot = hudData ? (hudData.distance || 0) : 0, showDist = !!hudData;
+  const key = [W, H, Math.round(spd), (score*prog).toFixed(1), Math.round(distTot*prog)].join('|');
+  if (key === hudKey) return; hudKey = key;
+  if (hudCv.width !== Math.round(W*dpr) || hudCv.height !== Math.round(H*dpr)){ hudCv.width = Math.round(W*dpr); hudCv.height = Math.round(H*dpr); }
+  const c = hudCx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const barRight = (W + Math.min(W - 32, 520)) / 2, overlaps = W - 20 - 150 < barRight + 8;
+  const availH = H - HUD_BOTTOM - (overlaps ? 116 : 0);
+  const r = Math.max(34, Math.min(54, Math.min(W, availH) * 0.17));
+  const linesH = (score > 0 ? 22 : 0) + (showDist ? 20 : 0);
+  const cx = W - 20 - r, cy = availH - 20 - linesH - 6 - r;
+  const ink = a => `rgba(17,17,17,${a})`, start = 0.75*Math.PI, sweep = 1.5*Math.PI, ratio = Math.max(0, Math.min(1, spd/120));
+  c.lineWidth = 6; c.lineCap = 'round';
+  c.strokeStyle = ink(0.16); c.beginPath(); c.arc(cx, cy, r, start, start + sweep); c.stroke();
+  if (ratio > 0){
+    const lerp = (a, b) => Math.round(a + (b - a)*ratio);
+    c.strokeStyle = `rgb(${lerp(255,0x3D)},${lerp(255,0x83)},${lerp(255,0xED)})`;
+    c.beginPath(); c.arc(cx, cy, r, start, start + sweep*ratio); c.stroke();
+  }
+  // 가운데 속도: 숫자 24 ExtraBold + ' km/h' 12 Bold(70%)
+  c.textBaseline = 'alphabetic';
+  const num = String(Math.round(spd));
+  c.font = `800 24px ${HUD_FONT}`; const wN = c.measureText(num).width;
+  c.font = `600 12px ${HUD_FONT}`; const wU = c.measureText(' km/h').width;
+  const x0 = cx - (wN + wU)/2, base = cy + 8;
+  c.font = `800 24px ${HUD_FONT}`; c.fillStyle = ink(1); c.fillText(num, x0, base);
+  c.font = `600 12px ${HUD_FONT}`; c.fillStyle = ink(0.7); c.fillText(' km/h', x0 + wN, base);
+  // 아래 줄: [이름(Regular 50%)   값(굵게)  / 목표(40%)] — 가운데 정렬, 14px
+  let ly = cy + r + 6;
+  const line = (parts, h) => {
+    let w = 0; for (const p of parts){ c.font = `${p.w} 14px ${HUD_FONT}`; p.width = c.measureText(p.t).width; w += p.width; }
+    let x = cx - w/2; c.textBaseline = 'top';
+    for (const p of parts){ c.font = `${p.w} 14px ${HUD_FONT}`; c.fillStyle = ink(p.a); c.fillText(p.t, x, ly + 2); x += p.width; }
+    ly += h;
+  };
+  if (score > 0) line([{t:'점수   ', w:400, a:0.5}, {t:(score*prog).toFixed(1), w:800, a:1}, {t:` / ${score.toFixed(1)}`, w:600, a:0.4}], 22);
+  if (showDist){
+    const dm = distTot*prog, ds = dm < 1000 ? `${Math.round(dm)}m` : `${(dm/1000).toFixed(2)}km`;
+    line([{t:'거리   ', w:400, a:0.5}, {t:ds, w:700, a:1}], 20);
+  }
+}
+addEventListener('resize', () => { hudKey = ''; });
+if (EMBED && document.fonts) document.fonts.load(`800 24px ${HUD_FONT}`).then(() => { hudKey = ''; });
+
+// ---------- 루트추적(follow) 카메라 ----------
+// 라이더 뒤 FOLLOW_BACK m · 위 FOLLOW_UP m에서 진행 방향 약간 앞을 본다. 방향은 ±30점 구간으로
+// 잡아 짧은 턴에 카메라가 흔들리지 않게 하고, 위치·방향 모두 부드럽게 따라간다.
+const FOLLOW_BACK = 74, FOLLOW_UP = 50, FOLLOW_AHEAD = 16;   // 내려다보는 각도(약 34°)는 그대로, 조금 멀리서
+let followYaw = null, followZoom = 1, followZoomTarget = 1; const _fWant = new THREE.Vector3(), _fLook = new THREE.Vector3();   // 매 프레임 새로 만들지 않게
+function followGoal(){
+  const f = prog*(route.length-1), i = Math.floor(f);
+  const a = r3[Math.max(0, i-30)], b = r3[Math.min(r3.length-1, i+30)];
+  return Math.atan2(b.x - a.x, b.z - a.z);
+}
+function followStep(dt, snap){
+  const goal = followGoal();
+  if (followYaw === null || snap) followYaw = goal;
+  let d = goal - followYaw; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI;
+  followYaw += d * (snap ? 1 : 1 - Math.exp(-dt*2.5));
+  const fx = Math.sin(followYaw), fz = Math.cos(followYaw), m = marker.position;
+  followZoom += (followZoomTarget - followZoom) * (snap ? 1 : 1 - Math.exp(-dt*8));
+  const back = FOLLOW_BACK*followZoom, up = FOLLOW_UP*followZoom;
+  const want = _fWant.set(m.x - fx*back, 0, m.z - fz*back);
+  want.y = Math.max(m.y + up, heightAt(want.x, -want.z) + 6);   // 뒤쪽이 언덕이어도 땅에 안 묻히게
+  // 카메라와 라이더 사이에 둔덕이 있으면 라이더가 가려진다 → 시선이 지형 위로 지날 때까지 올린다.
+  for (let it = 0; it < 24; it++){
+    let blocked = false;
+    for (let k = 1; k < 12; k++){
+      const t = k/12, x = want.x + (m.x - want.x)*t, z = want.z + (m.z - want.z)*t, y = want.y + (m.y + 1.5 - want.y)*t;
+      if (heightAt(x, -z) > y - 1.5){ blocked = true; break; }
+    }
+    if (!blocked) break;
+    want.y += 5;
+  }
+  const look = _fLook.set(m.x + fx*FOLLOW_AHEAD, m.y + 1, m.z + fz*FOLLOW_AHEAD);
+  const k = snap ? 1 : 1 - Math.exp(-dt*4);
+  camera.position.lerp(want, k); controls.target.lerp(look, k);
+  camera.lookAt(controls.target);
+}
+if (FOLLOW){
+  controls.enabled = false;                                  // 돌리기·옮기기는 막고 확대·축소만 연다
+  document.getElementById('vReset').parentElement.style.display = 'none';   // '처음 시점'도 의미가 없어 숨긴다
+  // 확대·축소: 카메라 거리 배율(0.5~2). 휠·트랙패드(밀기/벌리기 모두)·터치 두 손가락 벌리기.
+  const el = renderer.domElement, zoomBy = f => { followZoomTarget = Math.max(0.5, Math.min(2, followZoomTarget*f)); };
+  el.addEventListener('wheel', e => { e.preventDefault(); e.stopImmediatePropagation();
+    zoomBy(Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))); }, { capture: true, passive: false });
+  let pinch0 = 0;
+  const span = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  el.addEventListener('touchstart', e => { if (e.touches.length === 2) pinch0 = span(e.touches); }, { passive: true });
+  el.addEventListener('touchmove', e => { if (e.touches.length === 2 && pinch0 > 0){ e.preventDefault(); const s = span(e.touches); zoomBy(pinch0 / s); pinch0 = s; } }, { passive: false });
+  el.addEventListener('touchend', e => { if (e.touches.length < 2) pinch0 = 0; }, { passive: true });
+  el.style.touchAction = 'none';
+}
+// 셰이더 미리 준비: 자국 띠·그림자·스키 폴처럼 처음엔 안 보이던 것이 재생 중 처음 나타나는 순간
+// 그 자리에서 컴파일하면 0.1~0.2초 멈춘다 → 로딩 때 전부 보이게 해 두고 한 번에 컴파일한다.
+{
+  const vis = [riderSki.visible, riderBoard.visible, pin.visible];
+  riderSki.visible = riderBoard.visible = pin.visible = true;
+  for (const m of ribbons) m.geometry.setDrawRange(0, 12);
+  renderer.compile(scene, camera);
+  [riderSki.visible, riderBoard.visible, pin.visible] = vis;
+}
+// 들어올 때마다 처음부터(▶로 재생). 앱이 백그라운드 해제 뒤 다시 띄울 때만 이전 위치(?start=)에서.
+setProg(Math.max(0, Math.min(1, Number(Q.get('start')) || 0)));
+if (gear === 'ski'){ ['gBoard','gSki'].forEach(id=>document.getElementById(id).classList.toggle('on', id === 'gSki')); }
+// 앱(인앱 웹뷰)이 백그라운드로 가면 앱이 이 iframe을 비워 메모리를 통째로 돌려준다 — 그 전에 지금
+// 위치·장비를 넘겨 둔다(돌아오면 앱이 그 상태로 다시 띄운다).
+if (EMBED) document.addEventListener('visibilitychange', () => {
+  if (document.hidden) parent.postMessage({ type: 'route3d-hidden', prog, gear }, location.origin);
+});
+if (FOLLOW) followStep(0, true);
+document.getElementById('loading').remove();
+let last = performance.now();
+// 필요할 때만 그린다: 재생 중 · 화면을 만지는 중(카메라 움직임·관성) · 추적 카메라가 따라가는 중 ·
+// 턴 기울기가 돌아오는 중 · 크기 변경. 가만히 멈춰 있으면 GPU를 쓰지 않는다(폰 발열·배터리).
+controls.addEventListener('change', () => { dirty = true; });
+addEventListener('resize', () => { dirty = true; });
+const _camPrev = new THREE.Vector3();
+renderer.setAnimationLoop(now=>{
+  const dt = Math.min(0.1, (now-last)/1000); last = now;
+  if(playing){ setProg(prog + dt/ (T/1000) * playSpeed); if(prog>=1){ playing=false; setPlayIcon(false); } }   // 재생 배속(임베드는 앱의 배속 버튼을 따른다)
+  _camPrev.copy(camera.position);
+  if (FOLLOW) followStep(dt, Math.abs(prog - (window.__lastProg ?? prog)) > 0.02); else if (controls.update()) dirty = true;
+  window.__lastProg = prog;
+  if (camera.position.distanceToSquared(_camPrev) > 1e-6) dirty = true;   // 1mm 이상 움직였을 때만(부드러운 따라가기의 끝자락은 무시)
+  if (Math.abs(rollTarget - rollNow) > 1e-3) dirty = true;
+  if (EMBED && hudKey === '') dirty = true;                                   // 글꼴 로드·크기 변경 뒤 속도계 다시 그리기
+  if (!dirty) return;
+  dirty = false;
+  updateFog(); updatePin(); if (composer) composer.render(); else renderer.render(scene, camera);
+  drawHud();
+});
+window.__demo = { scene, camera, mat, sun, setProg, resetView, controls, marker, renderer };
+</script>
+</body>
+</html>

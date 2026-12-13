@@ -192,7 +192,7 @@
   // external=true: 지도 위 '배경' 버튼은 만들지 않고 패널만 둔다 — 버튼은 Flutter
   // 칩 줄에 있고 window.snowliveMapBgToggle()로 연다. 열림/닫힘은
   // window.snowliveMapBgChanged(open)로 Flutter에 알린다(칩 색 반전용).
-  function _snAddBgControl(el, rects, top, pill, external){
+  function _snAddBgControl(el, rects, top, pill, external, panelBottom){
     try{
       el.style.position = 'relative';
       var o1=el.querySelector('.sn-bg-ctrl'); if(o1) o1.remove();
@@ -219,9 +219,10 @@
           'border-radius:16px;background:#fff;border:1px solid '+_bd+';box-shadow:0 1px 4px rgba(0,0,0,.12);'+
           'font:700 12px Pretendard,sans-serif;color:#111;cursor:pointer;user-select:none';
       var panel=document.createElement('div'); panel.className='sn-bg-panel';
-      // 하단 — Flutter 탭/CTA 바 + 이미지/영상 토글(바 위 중앙, 바닥~127)과 겹치지
-      // 않도록 그 위로(bottom:140) 올린다. (바닥 겹침 신고 반영)
-      panel.style.cssText='position:absolute;left:10px;right:10px;bottom:140px;z-index:30;display:none;'+
+      // 하단 — 이미지/영상 토글 바로 위. 화면이 토글 위치(panelBottom = 토글 바닥 + 높이 + 간격)를
+      // 넘기면 그대로, 없으면 140.
+      var _pb=(typeof panelBottom==='number'&&isFinite(panelBottom))?panelBottom:140;
+      panel.style.cssText='position:absolute;left:10px;right:10px;bottom:'+_pb+'px;z-index:30;display:none;'+
         'padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.96);border:1px solid #ECECEC;'+
         'box-shadow:0 2px 10px rgba(0,0,0,.18);align-items:center;gap:10px';
       var lab=document.createElement('span'); lab.textContent='진하기';
@@ -317,7 +318,7 @@
             new kakao.maps.LatLng(minLa-pad, minLn-pad),
             new kakao.maps.LatLng(maxLa+pad, maxLn+pad)) });
         // 흰 음영 세기 조절 '배경' 버튼 + 하단 슬라이더(기억). top은 opts.bgBtnTop(있으면).
-        _snAddBgControl(el, [_whiteRect], (opts && opts.bgBtnTop), !!(opts && opts.bgBtnPill), !!(opts && opts.bgBtnExternal));
+        _snAddBgControl(el, [_whiteRect], (opts && opts.bgBtnTop), !!(opts && opts.bgBtnPill), !!(opts && opts.bgBtnExternal), (opts && opts.bgPanelBottom));
         // 슬로프 경계 폴리곤은 지도 위에 표시하지 않는다(사용자 요청). 진행축만 표시.
         if(_slope && _slope.axis && _slope.axis.length>=2){
           new kakao.maps.Polyline({ map:map, path:_slope.axis.map(function(c){return new kakao.maps.LatLng(c[0],c[1]);}),

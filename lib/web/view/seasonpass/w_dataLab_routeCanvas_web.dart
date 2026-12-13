@@ -7,6 +7,7 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
@@ -80,6 +81,10 @@ class DataLabRouteCanvas extends StatefulWidget {
   /// 지도 위 '배경' 버튼 없이 진하기 패널만 둘지 — 버튼은 화면 칩 줄에 있다.
   final bool mapShadeBtnExternal;
 
+  /// 3D 루트를 지형 3D 뷰어로 볼지(칩 '지형'). 지형 파일이 있는 슬로프에서만
+  /// 뜻이 있다([dataLabTerrainKey]). 꺼져 있으면 기존 3D.
+  final bool terrain3d;
+
   const DataLabRouteCanvas({
     super.key,
     required this.detail,
@@ -99,6 +104,7 @@ class DataLabRouteCanvas extends StatefulWidget {
     this.mapShadeBtnTop,
     this.mapShadeBtnPill = false,
     this.mapShadeBtnExternal = false,
+    this.terrain3d = false,
   });
 
   @override
@@ -120,6 +126,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   }
 
   bool get _hasSamples => widget.detail.samples?.hasData ?? false;
+  bool get _terrainDemo => dataLabTerrainDemo();
+  String? get _terrainKey => dataLabTerrainKey(widget.detail);
 
   /// 2D 루트 배경을 카카오 지도로 볼지(배경만 맵 스타일). 기본은 어두운 2D 배경.
   /// 바깥에서 제어([widget.onBgMapChanged] 있음)면 [widget.bgMap]을 쓴다.
@@ -143,7 +151,18 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     final s = d.samples;
     return switch (widget.tab) {
       DataLabRouteTab.route3d =>
-        _hasSamples
+        widget.terrain3d &&
+                _terrainKey != null &&
+                (_hasSamples || _terrainDemo)
+            ? DataLabTerrain3DView(
+                key: const ValueKey('terrain-route3d'),
+                detail: d,
+                slopeKey: _terrainKey!,
+                bottomInset: widget.bottomInset,
+                speed: widget.speed,
+                demoRide: _terrainDemo,
+              )
+            : _hasSamples
             ? RideRoute3DView(
                 samples: s!,
                 slope: d.slope,
@@ -157,7 +176,21 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
               )
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.tracking =>
-        _hasSamples
+        widget.terrain3d &&
+                _terrainKey != null &&
+                (_hasSamples || _terrainDemo)
+            // 루트추적 + 지형: 같은 지형 뷰어를 카메라가 라이더 뒤를 따라가는 모드로.
+            // 탭마다 키를 달리해 iframe을 새로 띄운다(모드는 주소로 넘긴다).
+            ? DataLabTerrain3DView(
+                key: const ValueKey('terrain-tracking'),
+                detail: d,
+                slopeKey: _terrainKey!,
+                bottomInset: widget.bottomInset,
+                speed: widget.speed,
+                demoRide: _terrainDemo,
+                follow: true,
+              )
+            : _hasSamples
             ? RideRoute3DView(
                 samples: s!,
                 slope: d.slope,
@@ -190,6 +223,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                       shadeButtonTop: widget.mapShadeBtnTop,
                       shadeButtonPill: widget.mapShadeBtnPill,
                       shadeButtonExternal: widget.mapShadeBtnExternal,
+                      // 진하기 패널은 이미지/영상 토글(높이 48) 바로 위 10에.
+                      shadePanelBottom: widget.toggleBottom + 48 + 10,
                     ),
                   ),
                   // 이미지/영상 토글 — 2D 루트와 동일하게 하단 중앙.
@@ -383,4 +418,74 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
       ),
     ),
   );
+}
+
+/// 지형 3D 뷰어용 지형 파일이 있는 슬로프 — 슬로프 번호(slope_id) → 폴더
+/// (`web/route3d/assets/<폴더>/terrain.json·band.png`). 이름은 스키장끼리
+/// 겹칠 수 있어 번호로 맞춘다. 슬로프마다 팀원의 make_assets.py로 구워 넣는다.
+const Map<int, String> kDataLabTerrainSlopes = {
+  101: 'sparrow', // 휘닉스 스패로우
+};
+
+/// 번호를 아직 모르는 슬로프 — API 슬로프 이름 → 폴더. 번호를 알면 위로 옮긴다.
+const Map<String, String> kDataLabTerrainSlopesByName = {
+  '펭귄': 'penguin', // 휘닉스 펭귄(팀원 시안 지형)
+};
+
+/// 테스트용 — 주소에 `terrain3d=demo`가 있으면 어떤 라이딩이든 지형 3D 뷰어를
+/// 펭귄 지형 + 샘플 라이딩으로 고를 수 있다(펭귄 기록이 없어도 룩 확인).
+/// '지형' 칩이 뜨는 탭 — 3D 루트·루트추적.
+bool dataLabIs3DTab(DataLabRouteTab t) =>
+    t == DataLabRouteTab.route3d || t == DataLabRouteTab.tracking;
+
+/// 경로 보기 '조작 방법' 안내 문구. 지형 3D(three.js 뷰어)와 기존 3D(카카오 지도)는
+/// 조작이 달라 나눈다. [touch]면 폰·타블렛(터치), 아니면 PC(트랙패드·마우스).
+/// [follow]는 루트추적(카메라가 라이더를 따라감 — 직접 조작 없음).
+String dataLabGuideMessage({
+  required bool terrain,
+  required bool touch,
+  bool follow = false,
+}) {
+  if (terrain && follow) {
+    return '카메라가 라이더 뒤를 자동으로 따라가요\n'
+        '${touch ? '두 손가락 벌리기·오므리기' : '트랙패드 두 손가락 · 휠'} = 줌인·줌아웃\n'
+        '재생 바를 끌면 원하는 위치로 이동해요';
+  }
+  // 기존 3D도 지형 3D와 같은 조작(원위치만 '처음 시점' 대신 더블클릭).
+  final reset = terrain ? '처음 시점 = 원위치' : '더블클릭 = 원위치';
+  if (touch) {
+    return '한 손가락 드래그 = 이동\n'
+        '두 손가락 비틀기 = 회전\n'
+        '두 손가락 벌리기·오므리기 = 줌인·줌아웃\n'
+        '${terrain ? '두 손가락 위아래 = 기울기\n' : ''}'
+        '$reset';
+  }
+  return '드래그 = 회전\n'
+      '트랙패드 두 손가락 밀기 = 이동\n'
+      '${terrain ? '(마우스: 오른쪽 드래그 또는 shift + 드래그)' : '(마우스: shift + 드래그)'}\n'
+      '트랙패드 두 손가락 벌리기·오므리기 = 줌인·줌아웃\n'
+      '(마우스: 휠)\n'
+      '$reset';
+}
+
+bool dataLabTerrainDemo() {
+  String? q(Uri u) {
+    final v = u.queryParameters['terrain3d'];
+    if (v != null) return v;
+    final f = u.fragment, i = f.indexOf('?');
+    return i < 0 ? null : Uri.splitQueryString(f.substring(i + 1))['terrain3d'];
+  }
+
+  return q(Uri.base) == 'demo';
+}
+
+/// 이 라이딩을 지형 3D 뷰어로 그릴 수 있으면 그 슬로프 폴더
+/// (`web/route3d/assets/<key>/`), 지형 파일이 없는 슬로프면 null.
+String? dataLabTerrainKey(RideDetail d) {
+  if (dataLabTerrainDemo()) return 'penguin';
+  final id = d.slope?.slopeId;
+  if (id != null && kDataLabTerrainSlopes.containsKey(id)) {
+    return kDataLabTerrainSlopes[id];
+  }
+  return kDataLabTerrainSlopesByName[d.slope?.fullname ?? ''];
 }

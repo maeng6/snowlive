@@ -779,8 +779,45 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     return Offset(p.dx.clamp(-mx, mx), p.dy.clamp(-my, my));
   }
 
-  /// alt + 휠일 때만 포인터 위치 기준으로 줌. alt 없는 휠은 다이얼로그 스크롤로 통과.
+  /// 이번 드래그를 이동(팬)으로 쓸지 — 웹에서 shift 또는 오른쪽 버튼으로 누르고 시작했을 때.
+  bool _panDrag = false;
+
+  /// 터치로 시작한 제스처인지 — 터치는 한 손가락 = 이동(지도 앱처럼), 마우스 드래그는 회전.
+  bool _touch = false;
+
+  void _onPointerDown(PointerDownEvent e) {
+    _touch = e.kind == PointerDeviceKind.touch;
+    _panDrag = _touch ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        (e.buttons & kSecondaryMouseButton) != 0;
+  }
+
+  /// 웹: 지형 3D와 같은 조작 — 마우스 휠·트랙패드 벌리기 = 줌, 트랙패드 두 손가락 밀기 = 이동.
+  /// 앱(네이티브): 예전대로 alt + 휠일 때만 줌(그 외 휠은 스크롤로 통과).
   void _onPointerSignal(PointerSignalEvent event) {
+    if (kIsWeb) {
+      if (event is PointerScaleEvent) {
+        GestureBinding.instance.pointerSignalResolver.register(event, (e) {
+          final s = e as PointerScaleEvent;
+          _applyZoom(s.scale, s.localPosition);
+        });
+        return;
+      }
+      if (event is! PointerScrollEvent) return;
+      GestureBinding.instance.pointerSignalResolver.register(event, (e) {
+        final s = e as PointerScrollEvent;
+        final d = s.scrollDelta;
+        // 마우스 휠은 세로로만, 큰 칸 단위(정수 50 이상)로 온다 — 트랙패드는 작고 가로도 섞인다.
+        final mouseWheel =
+            d.dx == 0 && d.dy.abs() >= 50 && d.dy == d.dy.roundToDouble();
+        if (mouseWheel) {
+          _applyZoom(d.dy < 0 ? 1.15 : (1 / 1.15), s.localPosition);
+        } else {
+          setState(() => _vPan = _clampPan(_vPan - d));
+        }
+      });
+      return;
+    }
     if (event is! PointerScrollEvent) return;
     if (!HardwareKeyboard.instance.isAltPressed) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (e) {
@@ -815,6 +852,22 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (kIsWeb) {
+      // 웹: 지형 3D와 같은 조작 — 마우스 드래그 = 회전, shift/오른쪽 드래그 = 이동,
+      // 터치 한 손가락 = 이동, 두 손가락 = 벌리기 줌 + 비틀기 회전(동시에) + 이동.
+      setState(() {
+        if (d.pointerCount >= 2) {
+          _vScale = (_s0 * d.scale).clamp(1.0, 8.0);
+          _manualRot = _r0 - d.rotation;
+          _vPan = _clampPan(_p0 + (d.focalPoint - _f0));
+        } else if (_panDrag) {
+          _vPan = _clampPan(_p0 + (d.focalPoint - _f0));
+        } else {
+          _manualRot = _r0 + (d.focalPoint - _f0).dx * 0.01;
+        }
+      });
+      return;
+    }
     final altDrag =
         kIsWeb && d.pointerCount <= 1 && HardwareKeyboard.instance.isAltPressed;
     setState(() {
@@ -1130,6 +1183,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
               // 줌: alt+휠(웹) / 두 손가락 핀치(앱). 회전: alt+드래그(웹) / 두 손가락 비틀기(앱).
               // 팬: 한 손가락·클릭 드래그. 더블탭: 원위치. alt 없는 휠은 다이얼로그 스크롤로 통과.
               child: Listener(
+                onPointerDown: _onPointerDown,
                 onPointerSignal: _onPointerSignal,
                 child: GestureDetector(
                   onScaleStart: _onScaleStart,
@@ -1838,6 +1892,79 @@ List<Offset> _smoothClosedPoints(List<Offset> p, {int perSeg = 6}) {
 /// 한 줄로 읽힌다.
 const double _kHudFont = 14;
 
+/// 3D 경로의 고정 HUD(오른쪽 아래 속도계 + 실시간 누적 점수·거리)만 따로 그린다.
+/// 기존 3D와 같은 그림을 다른 3D(지형 3D 뷰어 등) 위에도 겹칠 때 쓴다.
+class RideSpeedHud extends StatelessWidget {
+  final double speed; // 현재 속도(km/h)
+  final double peakSpeed; // 최고 속도(km/h)
+  final double progress; // 0~1 — 점수·거리를 이 비율만큼 누적해 보인다
+  final double finalScore;
+  final double finalDistance; // m
+  final double maxSpeed; // 계기판 최대 눈금
+  final double bottomInset;
+  final double rightPad;
+  final double bottomPad;
+
+  /// 밝은 배경 위(지형 3D) — 흰 글자·원을 검정으로.
+  final bool lightBg;
+
+  /// 거리 줄을 보일지(데모처럼 기록과 다른 라이딩이면 끈다).
+  final bool showDistance;
+  const RideSpeedHud({
+    super.key,
+    required this.speed,
+    required this.peakSpeed,
+    required this.progress,
+    this.finalScore = 0,
+    this.finalDistance = 0,
+    this.maxSpeed = 120,
+    this.bottomInset = 0,
+    this.rightPad = 14,
+    this.bottomPad = 20,
+    this.lightBg = false,
+    this.showDistance = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: CustomPaint(
+      size: Size.infinite,
+      painter: _SpeedHudPainter(this),
+    ),
+  );
+}
+
+class _SpeedHudPainter extends CustomPainter {
+  final RideSpeedHud h;
+  _SpeedHudPainter(this.h);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = h.progress.clamp(0.0, 1.0);
+    _drawSpeedometer(
+      canvas,
+      Size(size.width, size.height - h.bottomInset),
+      h.speed,
+      h.maxSpeed,
+      h.finalScore * p,
+      h.finalScore,
+      h.finalDistance * p,
+      h.peakSpeed,
+      true,
+      h.showDistance,
+      h.rightPad,
+      h.bottomPad,
+      h.lightBg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpeedHudPainter old) =>
+      old.h.speed != h.speed ||
+      old.h.progress != h.progress ||
+      old.h.bottomInset != h.bottomInset;
+}
+
 void _drawSpeedometer(
   Canvas canvas,
   Size size,
@@ -1849,17 +1976,33 @@ void _drawSpeedometer(
   double peakSpd = 0,
   bool drawScore = true,
   bool drawDist = true,
+  double rightPad = 14,
+  double bottomPad = 20,
+  // 밝은 배경(지형 3D 눈밭) 위 — 흰 글자·원이 묻혀서 흰색을 검정으로 바꾼다
+  // (진하기는 그대로). 파란 속도 호는 그대로.
+  bool lightBg = false,
 ]) {
   final r = (math.min(size.width, size.height) * 0.17).clamp(34.0, 54.0);
-  final cx = size.width - r - 14;
-  // 아래로 점수(22) + 거리(20) + 바닥 여백(20)이 들어갈 자리를 비운다.
-  final cy = size.height - r - 70;
+  final linesH =
+      (drawScore && finalScore > 0 ? 22.0 : 0.0) + (drawDist ? 20.0 : 0.0);
+  final cx = size.width - r - rightPad;
+  // 아래로 점수(22) + 거리(20) + 바닥 여백이 들어갈 자리를 비운다. 밝은 배경은
+  // 실제로 그리는 줄만큼만 비워 맨 아래 글자 밑이 정확히 [bottomPad]다.
+  final cy = lightBg
+      ? size.height - bottomPad - linesH - 6 - r
+      : size.height - r - (50 + bottomPad);
   final center = Offset(cx, cy);
+  final ink = lightBg ? const Color(0xFF111111) : Colors.white; // 글자·바탕 원 색
   final ratio = (spd / (maxSpd <= 0 ? 1 : maxSpd)).clamp(0.0, 1.0);
   const start = 0.75 * math.pi; // 7시 30분 위치
   const sweep = 1.5 * math.pi; // 270°(아래가 열린 계기판)
   // 블루 테마: 느림=연한 하늘색 → 빠름=스노우라이브 블루.
-  final fillColor = Color.lerp(const Color(0xFF9FD2FF), _kBlue, ratio)!;
+  // 지형 3D(밝은 배경)는 하늘색 대신 흰색에서 시작한다.
+  final fillColor = Color.lerp(
+    lightBg ? Colors.white : const Color(0xFF9FD2FF),
+    _kBlue,
+    ratio,
+  )!;
 
   // 눈금·바늘·최고속도 선·배경 원판은 두지 않는다 — 작은 HUD에서 선이
   // 겹쳐 지저분해지고, 읽는 값은 결국 가운데 숫자다.
@@ -1868,7 +2011,7 @@ void _drawSpeedometer(
     ..style = PaintingStyle.stroke
     ..strokeWidth = 6
     ..strokeCap = StrokeCap.round
-    ..color = Colors.white.withValues(alpha: 0.16);
+    ..color = ink.withValues(alpha: 0.16);
   canvas.drawArc(rect, start, sweep, false, track);
   canvas.drawArc(
     rect,
@@ -1888,17 +2031,17 @@ void _drawSpeedometer(
       children: [
         TextSpan(
           text: spd.round().toString(),
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: ink,
             fontSize: 24,
             fontWeight: FontWeight.w800,
             height: 1.0,
           ),
         ),
-        const TextSpan(
+        TextSpan(
           text: ' km/h',
           style: TextStyle(
-            color: Colors.white70,
+            color: ink.withValues(alpha: 0.7),
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -1928,7 +2071,7 @@ void _drawSpeedometer(
   TextSpan title(String t) => TextSpan(
     text: '$t   ',
     style: TextStyle(
-      color: Colors.white.withValues(alpha: 0.5),
+      color: ink.withValues(alpha: 0.5),
       fontSize: _kHudFont,
       fontWeight: FontWeight.w400,
     ),
@@ -1941,8 +2084,8 @@ void _drawSpeedometer(
       title('점수'),
       TextSpan(
         text: curScore.toStringAsFixed(1),
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: ink,
           fontSize: _kHudFont,
           fontWeight: FontWeight.w800,
         ),
@@ -1950,7 +2093,7 @@ void _drawSpeedometer(
       TextSpan(
         text: ' / ${finalScore.toStringAsFixed(1)}',
         style: TextStyle(
-          color: Colors.white.withValues(alpha: 0.4),
+          color: ink.withValues(alpha: 0.4),
           fontSize: _kHudFont,
           fontWeight: FontWeight.w600,
         ),
@@ -1967,8 +2110,8 @@ void _drawSpeedometer(
       title('거리'),
       TextSpan(
         text: distStr,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: ink,
           fontSize: _kHudFont,
           fontWeight: FontWeight.w700,
         ),

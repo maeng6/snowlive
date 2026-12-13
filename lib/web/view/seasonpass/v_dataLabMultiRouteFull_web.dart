@@ -401,7 +401,7 @@ class _DataLabMultiRouteFullViewWebState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < all.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
+          if (i > 0) const SizedBox(height: 4),
           all[i],
         ],
       ],

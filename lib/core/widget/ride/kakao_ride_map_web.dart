@@ -100,6 +100,10 @@ class KakaoRideMapView extends StatefulWidget {
   /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
   final bool shadeButtonExternal;
 
+  /// 진하기 패널의 바닥 여백(px) — 아래 이미지/영상 토글 바로 위에 띄우려고 화면이 넘긴다.
+  /// 없으면 기본(140).
+  final double? shadePanelBottom;
+
   /// 재생(animate) 배속. 3D 루트와 동일 목록(1·2·4·8·16), 기본 8.
   final double speed;
 
@@ -117,6 +121,7 @@ class KakaoRideMapView extends StatefulWidget {
     this.shadeButtonTop,
     this.shadeButtonPill = false,
     this.shadeButtonExternal = false,
+    this.shadePanelBottom,
     this.speed = 8,
   });
 
@@ -195,6 +200,7 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
       if (widget.shadeButtonTop != null) 'bgBtnTop': widget.shadeButtonTop,
       if (widget.shadeButtonPill) 'bgBtnPill': true,
       if (widget.shadeButtonExternal) 'bgBtnExternal': true,
+      if (widget.shadePanelBottom != null) 'bgPanelBottom': widget.shadePanelBottom,
     };
     try {
       final js = latlng.jsify();

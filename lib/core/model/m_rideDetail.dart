@@ -120,12 +120,19 @@ class RideSamples {
 }
 
 class RideSlope {
+  final int? slopeId;
   final String? fullname;
   final String? nickname;
   final List<List<double>> area; // 외곽 링 [[lng,lat], ...]
   final List<List<double>> axis; // 진행축(상단 entry → 하단 exit)
 
-  RideSlope({this.fullname, this.nickname, required this.area, required this.axis});
+  RideSlope({
+    this.slopeId,
+    this.fullname,
+    this.nickname,
+    required this.area,
+    required this.axis,
+  });
 
   bool get hasPolygon => area.length >= 3 && axis.length >= 2;
 
@@ -141,6 +148,7 @@ class RideSlope {
       }
     }
     return RideSlope(
+      slopeId: (j['slope_id'] as num?)?.toInt(),
       fullname: j['fullname']?.toString(),
       nickname: j['nickname']?.toString(),
       area: ring,

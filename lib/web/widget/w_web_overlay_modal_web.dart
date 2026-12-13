@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_current_route_web.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -81,7 +82,9 @@ Future<T?> showWebOverlayModal<T>({
     // ESC로 닫기 — 배경 탭으로 닫히는 팝업은 ESC로도 닫는다(공통). 내부에
     // autofocus 입력이 있으면 그쪽 포커스를 양보하고, 없으면 우리가 포커스를
     // 잡아 ESC 키를 받는다(_OverlayEscHandler).
-    builder: (entryContext) => _OverlayEscHandler(
+    // WebPointerShield — 지형 3D 뷰어(iframe) 위에 떠도 배경 탭·버튼이 먹게.
+    builder: (entryContext) => WebPointerShield(
+      child: _OverlayEscHandler(
       enabled: barrierDismissible,
       onEscape: close,
       child: _ModalOpenTransition(
@@ -95,6 +98,7 @@ Future<T?> showWebOverlayModal<T>({
           child: builder(entryContext, close),
         ),
       ),
+    ),
     ),
   );
   overlay.insert(entry);

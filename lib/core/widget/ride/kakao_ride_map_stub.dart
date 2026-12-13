@@ -22,6 +22,10 @@ class KakaoRideMapView extends StatelessWidget {
   /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
   /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
   final bool shadeButtonExternal;
+
+  /// 진하기 패널의 바닥 여백(px) — 아래 이미지/영상 토글 바로 위에 띄우려고 화면이 넘긴다.
+  /// 없으면 기본(140).
+  final double? shadePanelBottom;
   final double speed;
   const KakaoRideMapView({
     super.key,
@@ -37,6 +41,7 @@ class KakaoRideMapView extends StatelessWidget {
     this.shadeButtonTop,
     this.shadeButtonPill = false,
     this.shadeButtonExternal = false,
+    this.shadePanelBottom,
     this.speed = 8,
   });
 

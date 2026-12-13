@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
@@ -155,6 +156,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   /// 지도 진하기 패널이 열려 있는지('배경' 칩 색 반전용).
   bool _bgOpen = false;
 
+  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이
+  /// 뜬다(시범: 기존 3D와 번갈아 비교). 처음엔 기존 3D.
+  bool _terrain3d = false;
+
   @override
   void initState() {
     super.initState();
@@ -250,13 +255,30 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         // 앱 웹뷰는 네이티브 뒤로가기 바가 있어 ←가 두 개가 된다 — 웹 쪽은 숨긴다.
         showBack: !webIsInApp(),
         titleSize: dataLabSubHeaderTitleSize(context),
+        // 타이틀은 제 폭만 — 남는 폭은 전부 슬로프명 몫(반반 나누면 짧은 이름도 줄어든다).
+        expandTitle: false,
         actions: [
           if (_slopeFullName.isNotEmpty)
-            Text(
-              _slopeFullName,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: webIsInApp() ? 14 : 15,
-                color: SDSColor.gray900,
+            // 타이틀('라이딩 경로')과 같은 크기, 굵기만 레귤러. 이름이 길면 타이틀과
+            // 16 간격을 지키고 그 안에 들어가게 글자를 줄인다(오른쪽 정렬).
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      _slopeFullName,
+                      maxLines: 1,
+                      style: SDSTextStyle.regular.copyWith(
+                        fontSize: dataLabSubHeaderTitleSize(context),
+                        color: SDSColor.gray900,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
@@ -305,6 +327,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             // 맵 스타일 흰 음영 '배경' 버튼은 위쪽 칩 줄(Flutter)에 있다 — 지도엔
             // 진하기 패널만 둔다.
             mapShadeBtnExternal: true,
+            terrain3d: _terrain3d,
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
             toggleBottom: _kToggleBottom + sb,
@@ -340,6 +363,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           left: 12,
           right: 12,
           top: _kPillTop,
+          // 3D 지형 뷰어(iframe) 위에서도 칩·버튼이 눌리게.
+          child: WebPointerShield(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -354,6 +379,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
               _actionColumn(),
             ],
           ),
+          ),
         ),
         Positioned(
           left: _kBarSide,
@@ -362,7 +388,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           // 셸의 오픈채팅이 탭 줄을 덮지 않도록 가리는 높이를 알린다.
           child: WebBottomFixedBar(
             opaqueHeight: _kBarBottom + _kBarH + sb,
-            child: _tabBar(),
+            child: WebPointerShield(child: _tabBar()),
           ),
         ),
         // 저장 중 — 전체 화면 커스텀 로딩(영상은 진행률 % + 취소 버튼).
@@ -412,6 +438,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     // 지도 흰 음영 진하기 — 패널은 지도(JS)에 있고 여기서 연다.
     if (_tab == DataLabRouteTab.map)
       _togglePill('배경', _bgOpen, kakaoMapBgToggle, check: false),
+    // 3D 스타일 고르기 — 지형 파일이 있는 슬로프만(켜면 지형 3D 뷰어).
+    if (dataLabIs3DTab(_tab) &&
+        _detail != null &&
+        dataLabTerrainKey(_detail!) != null)
+      _togglePill(
+        '지형',
+        _terrain3d,
+        () => setState(() => _terrain3d = !_terrain3d),
+      ),
   ];
 
   Widget _pillStack(List<Widget> items) => Row(
@@ -566,10 +601,11 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Future<void> _openGuide() => showWebBoxPopup(
     context: context,
     title: '조작 방법',
-    message:
-        'alt + 휠 = 줌인·줌아웃\n'
-        'alt + 드래그 = 회전\n'
-        '더블클릭 = 원위치',
+    message: dataLabGuideMessage(
+      terrain: _terrain3d,
+      touch: true,
+      follow: _tab == DataLabRouteTab.tracking,
+    ),
     primaryLabel: '확인',
     filledPrimary: false,
   );

@@ -1,3 +1,4 @@
+import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'dart:math' as math;
@@ -101,12 +102,19 @@ class _RoutePopupState extends State<_RoutePopup> {
   final Set<String> _metrics = {};
   bool _metricMenuOpen = false;
 
+  /// 지표 메뉴를 '지표' 알약 위에 붙이는 연결 — 알약이 줄 맨 왼쪽이라 탭마다 자리가 바뀐다.
+  final LayerLink _metricLink = LayerLink();
+
   /// 턴/반경 토글은 궤적이 보이는 2D 루트·맵 스타일에서만 의미가 있다.
   bool get _turnToggleVisible =>
       _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
 
   /// 2D 루트 배경을 지도로 볼지('배경' 토글). 캔버스 좌하단 대신 **반경 옆**에서 제어.
   bool _bgMap = false;
+
+  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이
+  /// 뜬다(시범: 기존 3D와 번갈아 비교). 처음엔 기존 3D.
+  bool _terrain3d = false;
 
   /// 2D 루트 탭에서 무엇을 저장할지(이미지 vs 영상). 버튼 라벨만 바꾼다.
   bool _videoMode = false;
@@ -184,18 +192,26 @@ class _RoutePopupState extends State<_RoutePopup> {
         // 배속 메뉴가 열려 있으면 바깥 탭으로 닫는다.
         if (_speedMenuOpen)
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _speedMenuOpen = false),
+            // 3D 지형 뷰어(iframe) 위에서도 바깥 탭·메뉴 선택이 먹게 — 이 판이
+            // 화면 전체에 깔려 그 위의 메뉴까지 클릭이 Flutter로 온다.
+            child: WebPointerShield(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => setState(() => _speedMenuOpen = false),
+              ),
             ),
           ),
         if (_speedMenuOpen) _speedMenu(),
         // 지표 선택 메뉴.
         if (_metricMenuOpen)
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _metricMenuOpen = false),
+            // 3D 지형 뷰어(iframe) 위에서도 바깥 탭·메뉴 선택이 먹게 — 이 판이
+            // 화면 전체에 깔려 그 위의 메뉴까지 클릭이 Flutter로 온다.
+            child: WebPointerShield(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => setState(() => _metricMenuOpen = false),
+              ),
             ),
           ),
         if (_metricMenuOpen) _metricMenu(),
@@ -242,6 +258,7 @@ class _RoutePopupState extends State<_RoutePopup> {
           onBgMapChanged: (v) => setState(() => _bgMap = v),
           // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
           showSlopeChip: false,
+          terrain3d: _terrain3d,
         ),
       ),
       // 지표 칩 — 어두운 캔버스 위, 우상단(타블렛 제목이 좌상단이라 겹치지 않게).
@@ -302,11 +319,32 @@ class _RoutePopupState extends State<_RoutePopup> {
     );
   }
 
-  /// 하단바 오른쪽 — 배속 · 턴/반경 · 지표 · 이미지 저장 · 가이드.
+  /// 하단바 오른쪽 — 지표 · 지형 · 배속 · 턴/반경 · 이미지 저장 · 가이드.
   ///
-  /// 줄은 **우측 정렬**이라 왼쪽에 있는 것이 들락거려야 오른쪽 버튼들의
-  /// 자리가 안 흔들린다 → 탭마다 나타났다 사라지는 배속을 맨 앞에 둔다.
+  /// 줄은 **우측 정렬**이라 탭마다 들락거리는 지형·배속·턴/반경에 따라 지표 자리가
+  /// 옮겨진다(지표 맨 왼쪽은 사용자 확정). 지표 메뉴는 지표 알약 위치를 재서 붙인다.
   List<Widget> _barActions() => [
+    // 지표 표시 선택(모든 탭) — 맨 왼쪽. 모바일처럼 체크 토글 모양이고, 하나라도
+    // 켜져 있으면 켜짐으로 보인다(누르면 지표 메뉴).
+    CompositedTransformTarget(
+      link: _metricLink,
+      child: _togglePill(
+        '지표',
+        _metrics.isNotEmpty,
+        () => setState(() => _metricMenuOpen = !_metricMenuOpen),
+      ),
+    ),
+    const SizedBox(width: 8),
+    // 3D 스타일 고르기 — 지형 파일이 있는 슬로프만(켜면 지형 3D 뷰어).
+    if (dataLabIs3DTab(_tab) &&
+        dataLabTerrainKey(widget.detail) != null) ...[
+      _togglePill(
+        '지형',
+        _terrain3d,
+        () => setState(() => _terrain3d = !_terrain3d),
+      ),
+      const SizedBox(width: 8),
+    ],
     if (_speedVisible) ...[_speedDropdown(), const SizedBox(width: 8)],
     // 턴/반경 토글(각각) — 궤적이 보이는 탭에서만.
     if (_turnToggleVisible) ...[
@@ -323,14 +361,6 @@ class _RoutePopupState extends State<_RoutePopup> {
     ],
     // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정). 흰 음영 조절 '배경' 버튼은
     // 맵 스타일 탭에서 지도 위(JS)에 뜬다.
-    // 지표 표시 선택(모든 탭).
-    _pill(
-      '지표',
-      _metrics.isEmpty ? _kPillSoft : SDSColor.snowliveBlack,
-      () => setState(() => _metricMenuOpen = !_metricMenuOpen),
-      textColor: _metrics.isEmpty ? SDSColor.gray900 : SDSColor.snowliveWhite,
-    ),
-    const SizedBox(width: 8),
     // 맵 스타일(지도 배경)에서 이미지/영상 저장 버튼 — PC는 눌러도 앱 저장 안내로 간다.
     // 빈 자리를 남겨 두면 지표와 가이드 사이가 알약 하나만큼 벌어져
     // 더 어색하다 → 없는 탭에서는 자리도 같이 없앤다.
@@ -342,7 +372,8 @@ class _RoutePopupState extends State<_RoutePopup> {
     if (!_turnToggleVisible) _pill('가이드', _kPillSoft, _openGuide),
   ];
 
-  /// 켜짐/꺼짐이 또렷한 토글 알약(턴·반경). 켜지면 검정 채움 + 흰 글자.
+  /// 켜짐/꺼짐이 또렷한 토글 알약(지표·지형·턴·반경). 켜지면 검정 채움 + 흰 글자.
+  /// 모바일 칩과 같은 체크 아이콘(13, 꺼짐 gray400 · 켜짐 흰색)을 앞에 붙인다.
   Widget _togglePill(String label, bool on, VoidCallback onTap) => DataLabHover(
     builder: (hovered) => InkWell(
       onTap: onTap,
@@ -362,13 +393,24 @@ class _RoutePopupState extends State<_RoutePopup> {
           border: Border.all(color: on ? SDSColor.snowliveBlack : _kPillBorder),
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Text(
-          label,
-          style: SDSTextStyle.regular.copyWith(
-            fontSize: _kBarFont,
-            height: 18 / _kBarFont,
-            color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DataLabIcon(
+              'check',
+              size: 13,
+              color: on ? SDSColor.snowliveWhite : SDSColor.gray400,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: SDSTextStyle.regular.copyWith(
+                fontSize: _kBarFont,
+                height: 18 / _kBarFont,
+                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+              ),
+            ),
+          ],
         ),
       ),
     ),
@@ -533,18 +575,24 @@ class _RoutePopupState extends State<_RoutePopup> {
     ),
   );
 
-  /// 지표 선택 메뉴 — 하단바 '지표' 칩 위쪽에 붙는다.
+  /// 지표 선택 메뉴 — 하단바 '지표' 칩 위 8에, 칩 왼쪽 끝에 맞춰 붙는다.
   Widget _metricMenu() => Positioned(
-    right: _tablet ? 24 : 13,
-    bottom: _barH + 8,
-    child: DataLabMetricMenu(
-      selected: _metrics,
-      onToggle: (k) {
-        setState(() {
-          if (!_metrics.add(k)) _metrics.remove(k);
-        });
-        DataLabTogglePrefs.setMetrics(_metrics);
-      },
+    left: 0,
+    top: 0,
+    child: CompositedTransformFollower(
+      link: _metricLink,
+      targetAnchor: Alignment.topLeft,
+      followerAnchor: Alignment.bottomLeft,
+      offset: const Offset(0, -8),
+      child: DataLabMetricMenu(
+        selected: _metrics,
+        onToggle: (k) {
+          setState(() {
+            if (!_metrics.add(k)) _metrics.remove(k);
+          });
+          DataLabTogglePrefs.setMetrics(_metrics);
+        },
+      ),
     ),
   );
 
@@ -601,14 +649,15 @@ class _RoutePopupState extends State<_RoutePopup> {
 
   // ───────────────────────── 액션 ─────────────────────────
 
-  /// 조작법 — 3D 뷰의 도움말(i) 말풍선에 있던 내용 그대로.
+  /// 조작법 — 지형 3D가 켜져 있으면 그 조작법, 아니면 기존 3D(카카오) 조작법.
   Future<void> _openGuide() => showWebBoxPopup(
     context: context,
     title: '조작 방법',
-    message:
-        'alt + 휠 = 줌인·줌아웃\n'
-        'alt + 드래그 = 회전\n'
-        '더블클릭 = 원위치',
+    message: dataLabGuideMessage(
+      terrain: _terrain3d,
+      touch: false,
+      follow: _tab == DataLabRouteTab.tracking,
+    ),
     primaryLabel: '확인',
     filledPrimary: false,
   );

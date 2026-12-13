@@ -86,7 +86,7 @@ class DataLabMetricOverlay extends StatelessWidget {
           : CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 6),
+          if (i > 0) const SizedBox(height: 4),
           rows[i],
         ],
       ],
