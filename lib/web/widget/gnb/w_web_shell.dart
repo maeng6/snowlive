@@ -1,3 +1,4 @@
+import 'package:com.snowlive/web/util/web_in_app.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/web_profile_nav_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
@@ -180,21 +181,8 @@ class _WebAppShellState extends State<WebAppShell>
     return Obx(() => _buildShell(context));
   }
 
-  /// 앱 인앱 웹뷰 여부 — 앱이 URL에 붙인 inapp=1로 판정.
-  /// 해시 라우팅이라 쿼리가 fragment에 실릴 수 있어 양쪽 모두 확인한다.
-  bool get _isInApp {
-    try {
-      final b = Uri.base;
-      if (b.queryParameters['inapp'] == '1') return true;
-      final frag = b.fragment;
-      final qi = frag.indexOf('?');
-      if (qi >= 0 &&
-          Uri.splitQueryString(frag.substring(qi + 1))['inapp'] == '1') {
-        return true;
-      }
-    } catch (_) {}
-    return false;
-  }
+  /// 앱 인앱 웹뷰 여부 — [webIsInApp](한 번 확인되면 화면을 옮겨도 유지).
+  bool get _isInApp => webIsInApp();
 
   Widget _buildShell(BuildContext context) {
     final screenType = context.screenType;

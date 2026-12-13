@@ -261,7 +261,10 @@ class _DatePopupState extends State<_DatePopup> {
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: sheet ? double.infinity : _kCardW,
-        height: _cardHeight(sheet),
+        // 시트는 하단 safe area만큼 길어진다 — 버튼은 그 위, 흰 바탕은 바닥까지.
+        height:
+            _cardHeight(sheet) +
+            (sheet ? MediaQuery.of(context).padding.bottom : 0),
         // 가로 좌표는 실제 폭에서 뽑는다 — 시트는 기기 폭(375 등)이라 카드
         // 기준 고정값(390)을 그대로 쓰면 넘친다.
         child: LayoutBuilder(
@@ -448,7 +451,7 @@ class _DatePopupState extends State<_DatePopup> {
 
   Widget _monthNav() => Row(
     children: [
-      _navArrow(Icons.chevron_left_rounded, _canPrev, () => _moveMonth(-1)),
+      _navArrow('chevron_left', _canPrev, () => _moveMonth(-1)),
       Expanded(
         child: Center(
           child: Text(
@@ -460,18 +463,18 @@ class _DatePopupState extends State<_DatePopup> {
           ),
         ),
       ),
-      _navArrow(Icons.chevron_right_rounded, _canNext, () => _moveMonth(1)),
+      _navArrow('chevron_right', _canNext, () => _moveMonth(1)),
     ],
   );
 
-  Widget _navArrow(IconData icon, bool on, VoidCallback onTap) => SizedBox(
+  Widget _navArrow(String icon, bool on, VoidCallback onTap) => SizedBox(
     width: 32,
     height: 32,
     child: IconButton(
       padding: EdgeInsets.zero,
       splashRadius: 18,
       onPressed: on ? onTap : null,
-      icon: Icon(
+      icon: DataLabIcon(
         icon,
         size: 22,
         color: on ? SDSColor.gray900 : SDSColor.gray300,

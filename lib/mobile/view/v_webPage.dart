@@ -198,8 +198,17 @@ class _WebPageState extends State<WebPage> {
     try {
       final h = u.host.toLowerCase();
       final isSlWeb = h.contains('snowlive.kr') || h.endsWith('.web.app');
-      if (isSlWeb && u.queryParameters['inapp'] != '1') {
-        u = u.replace(queryParameters: {...u.queryParameters, 'inapp': '1'});
+      if (isSlWeb) {
+        // sab — 하단 safe area 높이(논리 px). 웹뷰가 화면 맨 아래까지 깔리므로
+        // 웹이 이 값을 safe area로 받아 버튼만 그 위로 계산한다(없는 기기는 0).
+        // initState라 MediaQuery 대신 플랫폼 뷰에서 직접 읽는다.
+        final view = WidgetsBinding.instance.platformDispatcher.views.first;
+        final sab = (view.viewPadding.bottom / view.devicePixelRatio).round();
+        u = u.replace(queryParameters: {
+          ...u.queryParameters,
+          'inapp': '1',
+          'sab': '$sab',
+        });
       }
     } catch (_) {}
     return u;
@@ -222,14 +231,12 @@ class _WebPageState extends State<WebPage> {
     );
 
     final double statusBarH = MediaQuery.of(context).padding.top;
-    // 안드로이드 하단 제스처/내비 바(세이프영역) — 웹뷰가 그 아래로 깔리지 않게
-    // 그만큼 흰 띠를 깔아 올린다(데이터랩 하단 버튼이 시스템 바에 가리던 문제).
-    final double bottomH = MediaQuery.of(context).padding.bottom;
-
     // AppBar(+PreferredSize)+SafeArea 조합이 안드로이드에서 뒤로가기 바 아래
     // 흰 띠(세이프영역 같은 여백)를 만들어, 이를 걷어내고 직접 쌓는다.
     //   상태바 스페이서(흰색) → 뒤로가기 바(44, 흰색) → 웹뷰(남은 전부)
-    // 웹뷰가 바 바로 아래부터 화면 끝까지 틈 없이 채운다.
+    // 웹뷰가 바 바로 아래부터 화면 끝까지 틈 없이 채운다. 하단 safe area(홈
+    // 인디케이터·내비 바)도 웹뷰가 덮고, 스노우라이브 웹은 URL의 `sab`로 버튼
+    // 위치를 계산한다([_withInAppFlag]).
     // Android 시스템 뒤로가기도 웹뷰 히스토리백으로 — canPop:false로 가로채
     // _handleBack(웹뷰 goBack→없으면 페이지 pop)을 돌린다.
     return PopScope(
@@ -264,7 +271,6 @@ class _WebPageState extends State<WebPage> {
                 ),
               ),
               Expanded(child: WebViewWidget(controller: _controller)),
-              if (bottomH > 0) Container(height: bottomH, color: Colors.white),
             ],
           ),
         ),

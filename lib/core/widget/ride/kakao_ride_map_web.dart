@@ -20,6 +20,28 @@ external void _snowliveRideMap(
 @JS('snowliveRideMapMulti')
 external void _snowliveRideMapMulti(web.HTMLElement el, JSAny data);
 
+@JS('snowliveMapBgToggle')
+external void _snowliveMapBgToggle();
+
+@JS('snowliveMapBgChanged')
+external set _snowliveMapBgChanged(JSFunction? f);
+
+/// 지도 흰 음영 '진하기' 패널 열기/닫기(지도 위 버튼 대신 화면 칩에서 부른다).
+void kakaoMapBgToggle() {
+  try {
+    _snowliveMapBgToggle();
+  } catch (_) {}
+}
+
+/// 진하기 패널이 열리고 닫힐 때(바깥 터치로 닫힌 경우 포함) 알림. null이면 해제.
+void kakaoMapBgListen(void Function(bool open)? onChanged) {
+  try {
+    _snowliveMapBgChanged = onChanged == null
+        ? null
+        : ((JSBoolean open) => onChanged(open.toDart)).toJS;
+  } catch (_) {}
+}
+
 /// RideImuEvent 리스트 → JS 턴오버레이가 읽는 [{t,radius,side}] 평면 리스트.
 List<dynamic> _imuJson(List<RideImuEvent> imu) => [
   for (final e in imu) {'t': e.t, 'radius': e.radius, 'side': e.side},
@@ -71,6 +93,13 @@ class KakaoRideMapView extends StatefulWidget {
   /// 모바일 맵 스타일 탭은 좌상단 알약열(지표·턴·반경)에 가려지므로 반경 아래로 내린다.
   final double? shadeButtonTop;
 
+  /// '배경' 버튼을 화면 알약(지표·턴·반경)과 같은 모양으로 그릴지(모바일).
+  final bool shadeButtonPill;
+
+  /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
+  /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
+  final bool shadeButtonExternal;
+
   /// 재생(animate) 배속. 3D 루트와 동일 목록(1·2·4·8·16), 기본 8.
   final double speed;
 
@@ -86,6 +115,8 @@ class KakaoRideMapView extends StatefulWidget {
     this.showTurns = false,
     this.showRadius = false,
     this.shadeButtonTop,
+    this.shadeButtonPill = false,
+    this.shadeButtonExternal = false,
     this.speed = 8,
   });
 
@@ -162,6 +193,8 @@ class _KakaoRideMapViewState extends State<KakaoRideMapView> {
       'speed': widget.speed,
       'rideMs': rideMs,
       if (widget.shadeButtonTop != null) 'bgBtnTop': widget.shadeButtonTop,
+      if (widget.shadeButtonPill) 'bgBtnPill': true,
+      if (widget.shadeButtonExternal) 'bgBtnExternal': true,
     };
     try {
       final js = latlng.jsify();
@@ -193,6 +226,13 @@ class KakaoMultiTrackMapView extends StatefulWidget {
   /// 모바일은 좌상단 알약열(지표·턴·반경)에 가려지므로 반경 아래로 내린다.
   final double? shadeButtonTop;
 
+  /// '배경' 버튼을 화면 알약(지표·턴·반경)과 같은 모양으로 그릴지(모바일).
+  final bool shadeButtonPill;
+
+  /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
+  /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
+  final bool shadeButtonExternal;
+
   const KakaoMultiTrackMapView({
     super.key,
     required this.lines,
@@ -200,6 +240,8 @@ class KakaoMultiTrackMapView extends StatefulWidget {
     this.showTurns = false,
     this.showRadius = false,
     this.shadeButtonTop,
+    this.shadeButtonPill = false,
+    this.shadeButtonExternal = false,
   });
 
   @override
@@ -278,6 +320,8 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
         'showTurns': widget.showTurns,
         'showRadius': widget.showRadius,
         if (widget.shadeButtonTop != null) 'bgBtnTop': widget.shadeButtonTop,
+      if (widget.shadeButtonPill) 'bgBtnPill': true,
+      if (widget.shadeButtonExternal) 'bgBtnExternal': true,
       }.jsify();
       if (js != null) _snowliveRideMapMulti(el, js);
     } catch (_) {}

@@ -46,6 +46,28 @@ bool _isInAppWeb() {
   }
 }
 
+/// 앱 인앱 웹뷰가 넘긴 하단 safe area 높이(URL `sab`, 논리 px). 앱은 웹뷰를 화면
+/// 맨 아래까지 깔고 이 값을 알려 준다 — 웹은 이걸 MediaQuery.padding.bottom으로
+/// 받아 SafeArea를 쓰는 버튼만 그 위로 계산한다(값이 없거나 0이면 바닥에 붙는다).
+/// 예전 앱은 `sab` 없이 자기가 흰 띠를 깔아 주므로 0이 맞다.
+double _inAppSafeBottom() {
+  try {
+    String? v = Uri.base.queryParameters['sab'];
+    if (v == null) {
+      final frag = Uri.base.fragment;
+      final qi = frag.indexOf('?');
+      if (qi >= 0) v = Uri.splitQueryString(frag.substring(qi + 1))['sab'];
+    }
+    final d = double.tryParse(v ?? '') ?? 0;
+    return d.clamp(0, 80).toDouble();
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// 부팅 때 한 번 읽어 둔다([main]) — 웹 안에서 화면을 옮기면 해시 쪽 쿼리가 빠질 수 있다.
+double _bootInAppSafeBottom = 0;
+
 EdgeInsets _readSafeInsets() {
   try {
     final el = html.document.getElementById('safe-probe');
@@ -79,6 +101,7 @@ void main() async {
   // 소셜 로그인 리다이렉트 결과(#/login?sl_token=..)는 GetX 초기 라우팅이 URL을
   // 재작성하기 전에 미리 읽어 보관한다. 결과가 있으면 initialRoute를 /login으로.
   _socialRedirectPending = captureSocialRedirectAtBootstrap();
+  _bootInAppSafeBottom = _inAppSafeBottom();
 
   _trackSafeInsets();
   await initializeDateFormatting('ko', null);
@@ -216,7 +239,15 @@ class SnowliveWebApp extends StatelessWidget {
             // env(safe-area-inset-*)를 읽어 온다). 일반 브라우저 탭은 인셋이 0이라
             // 영향 없음. 풀스크린 오버레이(이미지 뷰어 등)는 이 Overlay보다 상위
             // rootOverlay로 열려 edge-to-edge를 유지한다.
-            OverlayEntry(builder: (_) => SafeArea(child: WebAppShell(child: child!))),
+            // 인앱 웹뷰는 하단을 자르지 않는다 — 웹 화면이 홈 인디케이터 영역까지 깔리고,
+            // 아래쪽 버튼·시트만 MediaQuery.padding.bottom(앱이 넘긴 `sab`)으로 그 위에
+            // 놓인다. 여기서 소비하면 화면 전체가 잘리고 버튼은 0을 받는다.
+            OverlayEntry(
+              builder: (_) => SafeArea(
+                bottom: !_isInAppWeb(),
+                child: WebAppShell(child: child!),
+              ),
+            ),
           ],
         );
         // [Flutter 웹 프레임워크 버그 우회] 브라우저 창이 포커스를 받을 때
@@ -243,14 +274,14 @@ class SnowliveWebApp extends StatelessWidget {
               // 엔진이 주는 padding(지원 시)과 probe 인셋을 max로 합친다 — 어느 쪽도
               // 0으로 덮지 않아, 엔진이 이미 safe-area를 주면 그대로 살리고 아니면 probe가 보충.
               final base = MediaQuery.of(context);
-              // 인앱 웹뷰는 네이티브가 이미 SafeArea 안에 띄우므로 상/하 인셋을 0으로
-              // 눌러 뒤로가기 바 아래 흰 띠(안드로이드 WebView의 env 상단 인셋)를 없앤다.
+              // 인앱 웹뷰: 상단은 0(네이티브 뒤로가기 바 아래라 안드로이드 WebView의 env
+              // 상단 인셋이 흰 띠를 만든다), 하단은 앱이 넘긴 `sab`([_inAppSafeBottom]).
               final inApp = _isInAppWeb();
               final merged = EdgeInsets.fromLTRB(
                 math.max(base.padding.left, insets.left),
                 inApp ? 0 : math.max(base.padding.top, insets.top),
                 math.max(base.padding.right, insets.right),
-                inApp ? 0 : math.max(base.padding.bottom, insets.bottom),
+                inApp ? _bootInAppSafeBottom : math.max(base.padding.bottom, insets.bottom),
               );
               return MediaQuery(
                 data: base.copyWith(textScaler: TextScaler.linear(1.0), padding: merged),

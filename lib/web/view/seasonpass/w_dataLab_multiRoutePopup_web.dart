@@ -665,7 +665,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
       child: const SizedBox(
         width: 48,
         height: 48,
-        child: Icon(Icons.close, size: 22, color: SDSColor.gray900),
+        child: Center(
+          child: DataLabIcon('close', size: 22, color: SDSColor.gray900),
+        ),
       ),
     ),
   );

@@ -15,12 +15,12 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
-import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/datalab_route_capture_web.dart';
 import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
 import 'package:com.snowlive/web/util/web_image_save_web.dart';
@@ -39,10 +39,13 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28).
-/// 상단 16 · 높이 34로 맞췄다 — 사용자 확정.
+/// 상단 16 · 높이 32 · 간격 6(사용자 확정).
 const double _kPillTop = 16;
-const double _kPillH = 34;
-const double _kPillGap = 8;
+const double _kPillH = kDataLabMapPillH;
+const double _kPillGap = 6;
+
+/// 위쪽 칩 줄 ↔ 지표 값 칩 사이(사용자 확정).
+const double _kMetricValuesGap = 30;
 
 /// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).
 const double _kBarSide = 12;
@@ -61,21 +64,20 @@ const double _kTabRadius = 4;
 /// 탭 글자 — 한 칸은 68이고 제일 긴 `맵 스타일`이 13에서 47.9다(좌우 10씩 남는다).
 const double _kTabFont = 13;
 
-/// 알약 글자 — 아래 탭 줄과 같은 단계로 맞춘다(목업도 13).
+/// 알약 글자 — 아래 탭 줄과 같은 13.
 const double _kPillFont = 13;
 const double _kPillLineH = 16;
 
 /// 알약 안쪽 좌우 여백과, 배속 알약의 글자↔화살표 간격(목업 200:88055).
 const double _kPillPadH = 12;
-const double _kPillChevronGap = 6;
-const double _kPillChevron = 16;
+const double _kPillChevronGap = 1;
+const double _kPillChevron = 18;
 
 /// 알약 앞 아이콘 — `가이드`는 라이브톡 `슬로프 현황`과 같은 에셋·크기·색이다.
 /// `이미지 저장`은 전용 에셋이 없어 구글 Material 아이콘을 쓴다
 /// (2D 루트의 이미지/영상 토글도 같은 이유로 Material 아이콘이다).
 const String _kInfoIcon = 'assets/imgs/icons/icon_header_info.png';
 const double _kPillIcon = 16;
-const double _kPillIconGap = 2;
 
 /// 2D 루트 토글 — 오른쪽 셸 오픈채팅 버튼과 **상하 중앙을 맞춘다**(사용자 확정).
 /// 오픈채팅은 하단 고정 UI(탭 줄 12+48=60) 위 16에 서므로 중심이 76 + 55/2.
@@ -111,7 +113,6 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
 
   DataLabRouteTab _tab = DataLabRouteTab.map;
   double _speed = kDataLabRouteDefaultSpeed;
-  bool _speedMenuOpen = false;
   bool _videoMode = false;
   bool _saving = false;
 
@@ -130,7 +131,6 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   bool _showTurns = false;
   bool _showRadius = false;
   final Set<String> _metrics = {};
-  bool _metricMenuOpen = false;
 
   /// 2D 루트 배경을 지도로 볼지(알약 '배경' 토글). 캔버스 대신 여기서 제어한다.
   bool _bgMap = false;
@@ -147,14 +147,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       dataLabRouteSpeedVisible(_tab) ||
       (_tab == DataLabRouteTab.map && _videoMode);
 
-  /// 세로 알약 열에서 '배속'이 몇 번째인지(메뉴를 그 알약 아래에 띄우기 위함).
-  int get _speedPillIndex {
-    var i = 1; // 지표 다음
-    if (_turnToggleVisible) i += 2; // 턴·반경
-    if (_tab == DataLabRouteTab.map) i += 1; // 맵 스타일 '배경' 버튼 자리(JS 오버레이)
-    if (_showSaveTab) i += 1; // 이미지/영상 저장
-    return i;
-  }
+
+  /// 지표 값이 놓이는 영역의 위쪽 끝 — 위쪽 칩 줄 아래로 이만큼 띄운다.
+  static const double _metricValuesTop = _kPillTop + _kPillH + _kMetricValuesGap;
+
+
+  /// 지도 진하기 패널이 열려 있는지('배경' 칩 색 반전용).
+  bool _bgOpen = false;
 
   @override
   void initState() {
@@ -162,6 +161,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     _slopeName = Get.parameters['slope'] ?? '';
     _loadToggles();
     _load();
+    // 지도 진하기 패널이 열리고 닫히면(바깥 터치 포함) '배경' 칩 색을 맞춘다.
+    kakaoMapBgListen((open) {
+      if (mounted) setState(() => _bgOpen = open);
+    });
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
       if (status == WebAuthStatus.authenticated) _load();
@@ -170,6 +173,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
 
   @override
   void dispose() {
+    kakaoMapBgListen(null);
     _authWorker?.dispose();
     super.dispose();
   }
@@ -239,16 +243,19 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Widget _header() => ColoredBox(
     color: SDSColor.snowliveWhite,
     child: Padding(
-      padding: webSubPagePadding(context, bottom: 16),
+      padding: dataLabSubHeaderPadding(context),
       child: WebPageHeader(
         title: '라이딩 경로',
         onBack: _back,
+        // 앱 웹뷰는 네이티브 뒤로가기 바가 있어 ←가 두 개가 된다 — 웹 쪽은 숨긴다.
+        showBack: !webIsInApp(),
+        titleSize: dataLabSubHeaderTitleSize(context),
         actions: [
           if (_slopeFullName.isNotEmpty)
             Text(
               _slopeFullName,
               style: SDSTextStyle.bold.copyWith(
-                fontSize: 15,
+                fontSize: webIsInApp() ? 14 : 15,
                 color: SDSColor.gray900,
               ),
             ),
@@ -279,6 +286,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
       );
     }
+    // 하단 safe area — 탭 줄·토글·3D 바닥 UI를 그만큼 올린다(없으면 0).
+    final sb = MediaQuery.of(context).padding.bottom;
     return Stack(
       children: [
         Positioned.fill(
@@ -293,85 +302,69 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             // 배경(지도) 전환은 좌상단 알약으로 옮겨 여기서 제어한다.
             bgMap: _bgMap,
             onBgMapChanged: (v) => setState(() => _bgMap = v),
-            // 맵 스타일 흰 음영 '배경' 버튼을 좌상단 알약열(지표·턴·반경) 아래로 내려
-            // 가려지지 않게 한다 = 반경 아래.
-            mapShadeBtnTop: _kPillTop + 3 * (_kPillH + _kPillGap),
+            // 맵 스타일 흰 음영 '배경' 버튼은 위쪽 칩 줄(Flutter)에 있다 — 지도엔
+            // 진하기 패널만 둔다.
+            mapShadeBtnExternal: true,
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
-            toggleBottom: _kToggleBottom,
+            toggleBottom: _kToggleBottom + sb,
             // 탭 줄이 캔버스 위에 떠 있어 3D 뷰 바닥 UI를 그만큼 올린다.
-            bottomInset: _kBarBottom + _kBarH,
+            bottomInset: _kBarBottom + _kBarH + sb,
             // 2D 궤적 painter는 자기 배경(#0B1220)을 칠한다 — 여백을 주면
             // 캔버스 배경(#1D1E1F)이 테두리처럼 비쳐 목업과 달라진다.
             routePadding: EdgeInsets.zero,
             // 위는 떠 있는 알약 줄(20+28) 아래로, 아래는 탭 줄 위로 비운다.
-            chartPadding: const EdgeInsets.fromLTRB(20, 60, 20, 72),
+            chartPadding: EdgeInsets.fromLTRB(20, 60, 20, 72 + sb),
           ),
         ),
-        // 지표 값은 **좌상단**, 버튼 알약은 **우상단**으로 나눠 둔다
-        // (한쪽에 몰면 알약 줄이 길어져 값 칩을 덮는다).
+        // 지표 값 — 왼쪽, 위쪽 칩 줄 아래 30부터. 지표를 많이 켜 길어져도
+        // 바닥 탭 줄 위까지만 쓴다.
         if (_metrics.isNotEmpty)
           Positioned(
             left: 12,
-            top: _kPillTop,
-            child: DataLabMetricOverlay(
-              record: _detail!.record,
-              metrics: _metrics,
-              alignEnd: false,
+            right: 12,
+            top: _metricValuesTop,
+            bottom: _kBarBottom + _kBarH + sb + _kPillGap,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: DataLabMetricOverlay(
+                record: _detail!.record,
+                metrics: _metrics,
+                alignEnd: false,
+              ),
             ),
           ),
-        Positioned(right: 12, top: _kPillTop, child: _pillColumn()),
+        // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)
+        // / 오른쪽: 실행(저장·배속·가이드, 세로).
+        Positioned(
+          left: 12,
+          right: 12,
+          top: _kPillTop,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DataLabChipScroller(
+                  height: _kPillH,
+                  gap: _kPillGap,
+                  children: _toggleChips(),
+                ),
+              ),
+              const SizedBox(width: _kPillGap),
+              _actionColumn(),
+            ],
+          ),
+        ),
         Positioned(
           left: _kBarSide,
           right: _kBarSide,
-          bottom: _kBarBottom,
+          bottom: _kBarBottom + sb,
           // 셸의 오픈채팅이 탭 줄을 덮지 않도록 가리는 높이를 알린다.
           child: WebBottomFixedBar(
-            opaqueHeight: _kBarBottom + _kBarH,
+            opaqueHeight: _kBarBottom + _kBarH + sb,
             child: _tabBar(),
           ),
         ),
-        // 배속 메뉴가 열려 있으면 바깥을 눌러 닫는다.
-        if (_speedMenuOpen)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _speedMenuOpen = false),
-            ),
-          ),
-        if (_speedMenuOpen)
-          Positioned(
-            // '배속' 알약의 세로 위치 바로 아래로 연다(탭마다 열 구성이 달라 동적 계산).
-            right: 12,
-            top:
-                _kPillTop +
-                _speedPillIndex * (_kPillH + _kPillGap) +
-                _kPillH +
-                8,
-            child: _speedMenu(),
-          ),
-        // 지표 선택 메뉴.
-        if (_metricMenuOpen)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _metricMenuOpen = false),
-            ),
-          ),
-        if (_metricMenuOpen)
-          Positioned(
-            right: 12,
-            top: _kPillTop + _kPillH + 8,
-            child: DataLabMetricMenu(
-              selected: _metrics,
-              onToggle: (k) {
-                setState(() {
-                  if (!_metrics.add(k)) _metrics.remove(k);
-                });
-                DataLabTogglePrefs.setMetrics(_metrics);
-              },
-            ),
-          ),
         // 저장 중 — 전체 화면 커스텀 로딩(영상은 진행률 % + 취소 버튼).
         if (_saving)
           Positioned.fill(
@@ -387,170 +380,129 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
 
   // ───────────────────────── 알약 줄 ─────────────────────────
 
-  /// 좌상단 **세로** 알약 열(사용자 확정): 지표 · 턴 · 반경 · 배경 · (이미지 저장
-  /// · 배속 · 가이드는 탭에 따라). 2D 루트에서 `영상`을 고르면 저장 버튼은 숨긴다.
-  Widget _pillColumn() {
-    // 저장은 2D 루트 + 맵 스타일 탭에서(둘 다 이미지/영상 지원).
-    final showSave =
-        _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
-    final items = <Widget>[
-      _togglePill(
-        '지표',
-        _metrics.isNotEmpty,
-        () => setState(() => _metricMenuOpen = !_metricMenuOpen),
+  /// 위쪽 액션 그룹 — 이미지/영상 저장 · 배속 · 가이드(탭에 따라).
+  /// 위쪽 오른쪽 액션 — 이미지/영상 저장 · 배속 · 가이드(탭에 따라), **가로**로.
+  Widget _actionColumn() => _pillStack([
+    if (_showSaveTab)
+      _pill(
+        _saving ? '저장 중…' : (_videoMode ? '영상 저장' : '이미지 저장'),
+        _saving ? () {} : _saveImage,
+        leading: _saveIcon(),
       ),
-      if (_turnToggleVisible) ...[
-        _togglePill('턴', _showTurns, () {
-          setState(() => _showTurns = !_showTurns);
-          DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
-        }),
-        _togglePill('반경', _showRadius, () {
-          setState(() => _showRadius = !_showRadius);
-          DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
-        }),
-      ],
-      // 흰 음영 조절 '배경' 버튼(맵 스타일 탭, 지도 위 JS 오버레이)은
-      // 왼쪽에 뜬다 — 알약 줄이 오른쪽으로 옮겨져 더는 겹치지 않는다.
-      if (showSave)
-        _pill(
-          _saving ? '저장 중…' : (_videoMode ? '영상 저장' : '이미지 저장'),
-          _saving ? () {} : _saveImage,
-          leading: _saveIcon(),
-        ),
-      if (_speedVisibleTab) _speedPill(),
-      // 가이드는 3D·루트추적에서만.
-      if (!_turnToggleVisible) _pill('가이드', _openGuide, leading: _infoIcon()),
-    ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(height: _kPillGap),
-          items[i],
-        ],
-      ],
-    );
-  }
+    if (_speedVisibleTab)
+      _speedPill(),
+    // 가이드는 3D·루트추적에서만.
+    if (!_turnToggleVisible) _pill('가이드', _openGuide, leading: _infoIcon()),
+  ]);
 
-  /// 켜짐이 또렷한 토글 알약(턴·반경·지표). 켜지면 검정 채움 + 흰 글자.
-  Widget _togglePill(String label, bool on, VoidCallback onTap) => Material(
-    color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
-    borderRadius: BorderRadius.circular(_kPillH / 2),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(_kPillH / 2),
-      child: Container(
-        height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: SDSTextStyle.bold.copyWith(
-            fontSize: _kPillFont,
-            height: _kPillLineH / _kPillFont,
-            color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-          ),
-        ),
-      ),
-    ),
+  /// 위쪽 칩 줄 — 지표 · 턴 · 반경 · 배경(맵 스타일). 지표가 맨 앞이라 넘쳐도
+  /// 항상 보인다.
+  List<Widget> _toggleChips() => [
+    _togglePill('지표', _metrics.isNotEmpty, _openMetricSheet),
+    if (_turnToggleVisible) ...[
+      _togglePill('턴', _showTurns, () {
+        setState(() => _showTurns = !_showTurns);
+        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
+      }),
+      _togglePill('반경', _showRadius, () {
+        setState(() => _showRadius = !_showRadius);
+        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
+      }),
+    ],
+    // 지도 흰 음영 진하기 — 패널은 지도(JS)에 있고 여기서 연다.
+    if (_tab == DataLabRouteTab.map)
+      _togglePill('배경', _bgOpen, kakaoMapBgToggle, check: false),
+  ];
+
+  Widget _pillStack(List<Widget> items) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (var i = 0; i < items.length; i++) ...[
+        if (i > 0) const SizedBox(width: _kPillGap),
+        items[i],
+      ],
+    ],
   );
 
+  /// 켜짐이 또렷한 토글 알약(턴·반경·지표). 켜지면 검정 채움 + 흰 글자.
+  Widget _togglePill(
+    String label,
+    bool on,
+    VoidCallback onTap, {
+    bool check = true,
+  }) => DataLabMapToggle(label: label, on: on, onTap: onTap, check: check);
+
   /// [leading]을 주면 글자 앞에 붙는다(라이브톡 `슬로프 현황`과 같은 배치).
-  Widget _pill(String label, VoidCallback onTap, {Widget? leading}) => Material(
+  Widget _pill(String label, VoidCallback onTap, {Widget? leading}) =>
+      DataLabMapPill(label: label, onTap: onTap, leading: leading);
+
+  // 알약 앞 아이콘(가이드·저장)은 글자보다 한 단계 옅은 gray500.
+  Widget _infoIcon() => Image.asset(
+    _kInfoIcon,
+    width: _kPillIcon,
+    height: _kPillIcon,
+    color: SDSColor.gray500,
+  );
+
+  // 다운로드 아이콘(공용) — 폰트·에셋 비의존 CustomPaint라 어느 브라우저서든 보인다.
+  Widget _saveIcon() =>
+      const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray500);
+
+  Widget _speedPill() => dataLabPillShadow(Material(
     color: SDSColor.snowliveWhite,
-    borderRadius: BorderRadius.circular(_kPillH / 2),
+    shape: const StadiumBorder(side: BorderSide(color: SDSColor.gray200)),
     child: InkWell(
-      onTap: onTap,
+      onTap: _openSpeedSheet,
       borderRadius: BorderRadius.circular(_kPillH / 2),
       child: Container(
         height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
+        // 화살표 글리프 양옆에 자체 여백이 있어 오른쪽만 줄인다(필터 칩과 같다).
+        padding: const EdgeInsets.only(left: _kPillPadH, right: 9),
+        // 다른 알약과 같이 세로 가운데(없으면 Row가 위에 붙는다).
         alignment: Alignment.center,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (leading != null) ...[
-              leading,
-              const SizedBox(width: _kPillIconGap),
-            ],
+            // 글자는 다른 알약과 같은 13 bold, 화살표는 필터 칩과 같은 ⌄(원 없이).
             Text(
-              label,
-              // 지표·턴·반경 토글과 같은 bold.
+              _speedLabel(_speed),
               style: SDSTextStyle.bold.copyWith(
                 fontSize: _kPillFont,
                 height: _kPillLineH / _kPillFont,
                 color: SDSColor.gray900,
               ),
             ),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _infoIcon() => Image.asset(
-    _kInfoIcon,
-    width: _kPillIcon,
-    height: _kPillIcon,
-    color: SDSColor.gray900,
-  );
-
-  // 다운로드 아이콘(공용) — 폰트·에셋 비의존 CustomPaint라 어느 브라우저서든 보인다.
-  Widget _saveIcon() =>
-      const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray900);
-
-  Widget _speedPill() => Material(
-    color: SDSColor.snowliveWhite,
-    borderRadius: BorderRadius.circular(_kPillH / 2),
-    child: InkWell(
-      onTap: () => setState(() => _speedMenuOpen = !_speedMenuOpen),
-      borderRadius: BorderRadius.circular(_kPillH / 2),
-      child: Container(
-        height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _speedLabel(_speed),
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: _kPillFont,
-                height: _kPillLineH / _kPillFont,
-                color: SDSColor.gray900,
-              ),
-            ),
             const SizedBox(width: _kPillChevronGap),
-            // 화살표는 검정 원 안의 흰 ∨(팝업과 같은 모양, 목업 16×16).
-            Container(
-              width: _kPillChevron,
-              height: _kPillChevron,
-              decoration: const BoxDecoration(
-                color: SDSColor.gray900,
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 12,
-                color: SDSColor.snowliveWhite,
-              ),
+            const DataLabArrowDown(
+              size: _kPillChevron,
+              color: SDSColor.gray500,
             ),
           ],
         ),
       ),
     ),
-  );
+  ));
 
-  Widget _speedMenu() => WebFilterDropdownPanel<double>(
-    title: '재생 속도',
-    values: kDataLabRouteSpeeds,
-    labelOf: (v) => '${_speedLabel(v)} 배속',
-    minWidth: 120,
-    onPick: (v) => setState(() {
-      _speed = v;
-      _speedMenuOpen = false;
-    }),
+  /// 배속 고르기 — 모바일 공통 선택 시트(요일별/슬로프별 보기 전환과 같은 규격).
+  Future<void> _openSpeedSheet() async {
+    final picked = await showWebFilterSheet<double>(
+      context: context,
+      values: kDataLabRouteSpeeds,
+      labelOf: (v) => '${_speedLabel(v)} 배속',
+    );
+    if (picked != null && mounted) setState(() => _speed = picked);
+  }
+
+  /// 지표 고르기 — 모바일 공통 시트(표시할 필드와 같은 규격). 누르는 즉시 반영.
+  void _openMetricSheet() => showDataLabMetricSheet(
+    context,
+    selected: _metrics,
+    onToggle: (k) {
+      setState(() {
+        if (!_metrics.add(k)) _metrics.remove(k);
+      });
+      DataLabTogglePrefs.setMetrics(_metrics);
+    },
   );
 
   static String _speedLabel(double v) =>
@@ -564,6 +516,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     decoration: BoxDecoration(
       color: SDSColor.snowliveWhite,
       borderRadius: BorderRadius.circular(_kBarRadius),
+      boxShadow: kDataLabMapShadow,
     ),
     padding: const EdgeInsets.all(_kBarPad),
     child: Row(

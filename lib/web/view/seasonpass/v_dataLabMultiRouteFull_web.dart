@@ -22,7 +22,6 @@ import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
-import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/datalab_route_capture_web.dart';
 import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
 import 'package:com.snowlive/web/util/web_image_save_web.dart';
@@ -47,19 +46,15 @@ const double _kCtaH = 48;
 /// 아직 아무것도 안 골랐을 때 버튼 바탕 — 흰색이 아니라 gray50(#F5F5F5)이다.
 const Color _kCtaOffBg = SDSColor.gray50;
 
-/// 비어 있을 때 캔버스 가운데 배지(목업 140).
-const double _kBadgeSize = 140;
+/// 비어 있을 때 캔버스 가운데 배지 — 목업 140의 80%(사용자 확정).
+const double _kBadgeSize = 112;
 
 /// 캔버스 위 `이미지 저장` 알약 — 경로 보기 화면과 같은 규격.
 /// 전용 다운로드 에셋이 없어 아이콘은 구글 Material을 쓴다.
 const double _kPillTop = 16;
-const double _kPillGap = 8; // 세로 알약 간격(경로 보기와 동일)
-const double _kPillH = 34;
-const double _kPillPadH = 12;
+const double _kPillGap = 6; // 알약 간격(경로 보기와 동일)
+const double _kPillH = kDataLabMapPillH;
 const double _kPillIcon = 16;
-const double _kPillIconGap = 2;
-const double _kPillFont = 13;
-const double _kPillLineH = 16;
 
 /// 선택 시트 — 라이브톡 `게시글 올리기`와 같은 규격(전체폭 + 위만 라운드 16).
 /// 높이는 내용만큼 올라오되 화면의 80%까지만 쓴다(사용자 확정).
@@ -112,7 +107,6 @@ class _DataLabMultiRouteFullViewWebState
 
   /// 지표 표시(선택된 기록들의 **평균치**).
   final Set<String> _metrics = {};
-  bool _metricMenuOpen = false;
 
   /// 턴 점 / 턴 반경 오버레이(경로 보기와 동일 토글·동일 prefs 공유).
   bool _showTurns = false;
@@ -128,6 +122,10 @@ class _DataLabMultiRouteFullViewWebState
     _slopeId = int.tryParse(p['slope'] ?? '');
     _loadMetrics();
     _load();
+    // 지도 진하기 패널이 열리고 닫히면(바깥 터치 포함) '배경' 칩 색을 맞춘다.
+    kakaoMapBgListen((open) {
+      if (mounted) setState(() => _bgOpen = open);
+    });
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
       if (status == WebAuthStatus.authenticated) _load();
@@ -136,6 +134,7 @@ class _DataLabMultiRouteFullViewWebState
 
   @override
   void dispose() {
+    kakaoMapBgListen(null);
     _authWorker?.dispose();
     super.dispose();
   }
@@ -281,187 +280,131 @@ class _DataLabMultiRouteFullViewWebState
   Widget _header() => ColoredBox(
     color: SDSColor.snowliveWhite,
     child: Padding(
-      padding: webSubPagePadding(context, bottom: 16),
-      child: WebPageHeader(title: '라이딩 경로', onBack: _back),
+      padding: dataLabSubHeaderPadding(context),
+      // 앱 웹뷰는 네이티브 뒤로가기 바가 있어 ←가 두 개가 된다 — 웹 쪽은 숨긴다.
+      child: WebPageHeader(
+        title: '라이딩 경로',
+        onBack: _back,
+        showBack: !webIsInApp(),
+        titleSize: dataLabSubHeaderTitleSize(context),
+      ),
     ),
   );
+
+  /// 지표 평균이 놓이는 영역의 위쪽 끝 — 칩 줄 아래로 30(경로 보기와 같다).
+  static const double _kMetricValuesTop = _kPillTop + _kPillH + 30;
+
+  /// 지도 진하기 패널이 열려 있는지('배경' 칩 색 반전용).
+  bool _bgOpen = false;
 
   Widget _canvas() {
     if (_loading) return const Center(child: DataLabLoadingBox());
     return Stack(
       children: [
         Positioned.fill(child: _canvasBody()),
-        // 좌상단 **세로 알약 열** — 경로 보기와 동일(지표·턴·반경·이미지 저장).
-        // 라이딩 기록을 선택(궤적 표시)했을 때만 보인다(사용자 확정).
+        // 경로 보기와 같은 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면
+        // 흐려지고 좌우로 민다) / 오른쪽: 이미지 저장. 궤적을 그렸을 때만 보인다.
         if (_lines.isNotEmpty)
-          Positioned(left: 12, top: _kPillTop, child: _pillColumn()),
-        // 선택 기록들의 지표 평균(우상단).
-        if (_metrics.isNotEmpty && _lines.isNotEmpty)
-          Positioned(
-            top: _kPillTop + _kPillH + 10,
-            right: 12,
-            child: _avgMetricsPanel(),
-          ),
-        // 지표 선택 메뉴 — 바깥 탭으로 닫기.
-        if (_metricMenuOpen)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => setState(() => _metricMenuOpen = false),
-            ),
-          ),
-        if (_metricMenuOpen)
           Positioned(
             left: 12,
-            top: _kPillTop + _kPillH + 8,
-            child: DataLabMetricMenu(
-              selected: _metrics,
-              onToggle: (k) {
-                setState(() {
-                  if (!_metrics.add(k)) _metrics.remove(k);
-                });
-                DataLabTogglePrefs.setMetrics(_metrics);
-              },
+            right: 12,
+            top: _kPillTop,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DataLabChipScroller(
+                    height: _kPillH,
+                    gap: _kPillGap,
+                    children: _toggleChips(),
+                  ),
+                ),
+                const SizedBox(width: _kPillGap),
+                _pill(
+                  _saving ? '저장 중…' : '이미지 저장',
+                  _saving ? () {} : () => _save(false),
+                ),
+              ],
+            ),
+          ),
+        // 선택 기록들의 지표 평균 — 왼쪽, 칩 줄 아래 30부터(경로 보기와 같다).
+        if (_metrics.isNotEmpty && _lines.isNotEmpty)
+          Positioned(
+            top: _kMetricValuesTop,
+            bottom: _kCtaBarH + MediaQuery.of(context).padding.bottom,
+            left: 12,
+            right: 12,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: _avgMetricsPanel(),
             ),
           ),
       ],
     );
   }
 
-  /// 좌상단 **세로** 알약 열 — 경로 보기와 똑같이 지표·턴·반경·이미지 저장(PC·모바일 공통).
-  Widget _pillColumn() {
-    final items = <Widget>[
-      _metricTogglePill(),
-      _toggleChip('턴', _showTurns, () {
-        setState(() => _showTurns = !_showTurns);
-        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
-      }),
-      _toggleChip('반경', _showRadius, () {
-        setState(() => _showRadius = !_showRadius);
-        DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
-      }),
-      // 흰 음영 조절 '배경' 버튼(JS 오버레이)이 반경 바로 밑(index 3)에 뜨므로
-      // 같은 자리에 빈칸을 둬 '이미지 저장'이 한 칸 밀리게 한다(안 그러면 겹쳐 가려짐).
-      const SizedBox(height: _kPillH),
-      // 영상 저장은 제거 — 이미지 저장만(사용자 요청). 지도 배경 PNG 저장.
-      _pill(_saving ? '저장 중…' : '이미지 저장',
-          _saving ? () {} : () => _save(false)),
+  /// 지표 고르기 — 모바일 공통 시트(표시할 필드와 같은 규격). 누르는 즉시 반영.
+  void _openMetricSheet() => showDataLabMetricSheet(
+    context,
+    selected: _metrics,
+    onToggle: (k) {
+      setState(() {
+        if (!_metrics.add(k)) _metrics.remove(k);
+      });
+      DataLabTogglePrefs.setMetrics(_metrics);
+    },
+  );
+
+  /// 위쪽 칩 줄 — 경로 보기와 똑같이 지표·턴·반경·배경.
+  List<Widget> _toggleChips() => [
+    _metricTogglePill(),
+    _toggleChip('턴', _showTurns, () {
+      setState(() => _showTurns = !_showTurns);
+      DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
+    }),
+    _toggleChip('반경', _showRadius, () {
+      setState(() => _showRadius = !_showRadius);
+      DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
+    }),
+    // 지도 흰 음영 진하기 — 패널은 지도(JS)에 있고 여기서 연다.
+    _toggleChip('배경', _bgOpen, kakaoMapBgToggle, check: false),
+  ];
+
+  /// 좌상단 지표 토글 알약 — **경로 보기와 똑같은** 흰 알약(가운데 정렬 글자).
+  /// 켜지면 검정 채움 + 흰 글자. 지도 위에서도 보이게 옅은 테두리를 둔다.
+  Widget _metricTogglePill() => DataLabMapToggle(
+    label: '지표',
+    on: _metrics.isNotEmpty,
+    onTap: _openMetricSheet,
+  );
+
+  /// 턴·반경 토글 칩 — 지표 알약과 동일 규격(켜지면 검정 채움 + 흰 글자).
+  Widget _toggleChip(
+    String label,
+    bool on,
+    VoidCallback onTap, {
+    bool check = true,
+  }) => DataLabMapToggle(label: label, on: on, onTap: onTap, check: check);
+
+  /// 선택된 궤적들 지표의 **평균치** 패널.
+  /// 선택 기록들의 지표 평균 — 경로 보기의 지표 칩과 같은 칩으로, 맨 위에
+  /// '선택 N개 평균' 머리말 칩.
+  Widget _avgMetricsPanel() {
+    final chips = [
+      for (final (key, label) in kDataLabMetricDefs)
+        if (_metrics.contains(key)) dataLabMetricChip(label, _avgMetric(key)),
     ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    final all = [dataLabMetricChip('선택 ${_lines.length}개 평균', null), ...chips];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(height: _kPillGap),
-          items[i],
+        for (var i = 0; i < all.length; i++) ...[
+          if (i > 0) const SizedBox(height: 6),
+          all[i],
         ],
       ],
-    );
-  }
-
-  /// 좌상단 지표 토글 알약 — **경로 보기와 똑같은** 흰 알약(가운데 정렬 글자).
-  /// 켜지면 검정 채움 + 흰 글자. 지도 위에서도 보이게 옅은 테두리를 둔다.
-  Widget _metricTogglePill() {
-    final on = _metrics.isNotEmpty;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => setState(() => _metricMenuOpen = !_metricMenuOpen),
-        borderRadius: BorderRadius.circular(_kPillH / 2),
-        child: Container(
-          height: _kPillH,
-          padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
-            borderRadius: BorderRadius.circular(_kPillH / 2),
-            border: Border.all(
-                color: on ? SDSColor.gray900 : SDSColor.gray200),
-          ),
-          child: Text(
-            '지표',
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: _kPillFont,
-              height: _kPillLineH / _kPillFont,
-              color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 턴·반경 토글 칩 — 지표 알약과 동일 규격(켜지면 검정 채움 + 흰 글자).
-  Widget _toggleChip(String label, bool on, VoidCallback onTap) => Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(_kPillH / 2),
-          child: Container(
-            height: _kPillH,
-            padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
-              borderRadius: BorderRadius.circular(_kPillH / 2),
-              border:
-                  Border.all(color: on ? SDSColor.gray900 : SDSColor.gray200),
-            ),
-            child: Text(
-              label,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: _kPillFont,
-                height: _kPillLineH / _kPillFont,
-                color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-              ),
-            ),
-          ),
-        ),
-      );
-
-  /// 선택된 궤적들 지표의 **평균치** 패널.
-  Widget _avgMetricsPanel() {
-    final rows = <Widget>[];
-    for (final (key, label) in kDataLabMetricDefs) {
-      if (!_metrics.contains(key)) continue;
-      rows.add(Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label,
-                style: SDSTextStyle.regular.copyWith(
-                    fontSize: 12,
-                    color: SDSColor.snowliveWhite.withOpacity(0.7))),
-            const SizedBox(width: 8),
-            Text(_avgMetric(key),
-                style: SDSTextStyle.bold.copyWith(
-                    fontSize: 12, color: SDSColor.snowliveWhite)),
-          ],
-        ),
-      ));
-    }
-    if (rows.isEmpty) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.55),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Text('선택 ${_lines.length}개 평균',
-                style: SDSTextStyle.bold.copyWith(
-                    fontSize: 11,
-                    color: SDSColor.snowliveWhite.withOpacity(0.6))),
-          ),
-          ...rows,
-        ],
-      ),
     );
   }
 
@@ -505,8 +448,11 @@ class _DataLabMultiRouteFullViewWebState
 
   Widget _canvasBody() {
     if (_selected.isEmpty) {
+      // 가운데보다 60 위로(아래 '라이딩 기록 선택하기' 버튼과 덜 붙어 보이게).
       return Center(
-        child: Column(
+        child: Transform.translate(
+          offset: const Offset(0, -60),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const _Badge(size: _kBadgeSize),
@@ -519,6 +465,7 @@ class _DataLabMultiRouteFullViewWebState
               ),
             ),
           ],
+          ),
         ),
       );
     }
@@ -532,41 +479,17 @@ class _DataLabMultiRouteFullViewWebState
         height: c.maxHeight,
         showTurns: _showTurns,
         showRadius: _showRadius,
-        // 흰 음영 조절 '배경' 버튼을 좌상단 알약열(지표·턴·반경) 아래 = 반경 밑으로 내려
-        // 가려지지 않게 한다(index 3).
-        shadeButtonTop: _kPillTop + 3 * (_kPillH + _kPillGap),
+        // 흰 음영 조절 '배경' 버튼은 위쪽 칩 줄(Flutter)에 있다 — 지도엔 진하기
+        // 패널만 둔다.
+        shadeButtonExternal: true,
       ),
     );
   }
 
-  Widget _pill(String label, VoidCallback onTap) => Material(
-    color: SDSColor.snowliveWhite,
-    borderRadius: BorderRadius.circular(_kPillH / 2),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(_kPillH / 2),
-      child: Container(
-        height: _kPillH,
-        padding: const EdgeInsets.symmetric(horizontal: _kPillPadH),
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray900),
-            const SizedBox(width: _kPillIconGap),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: SDSTextStyle.regular.copyWith(
-                fontSize: _kPillFont,
-                height: _kPillLineH / _kPillFont,
-                color: SDSColor.gray900,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  Widget _pill(String label, VoidCallback onTap) => DataLabMapPill(
+    label: label,
+    onTap: onTap,
+    leading: const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray500),
   );
 
   // ───────────────────────── 바닥 CTA ─────────────────────────
@@ -583,9 +506,13 @@ class _DataLabMultiRouteFullViewWebState
         child: Center(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: _kCtaSide),
-            child: SizedBox(
+            child: Container(
               height: _kCtaH,
               width: double.infinity,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(5),
+                boxShadow: kDataLabMapShadow,
+              ),
               child: ElevatedButton(
                 onPressed: _loading ? null : _openSheet,
                 style: ElevatedButton.styleFrom(
@@ -748,6 +675,21 @@ class _SelectSheetState extends State<_SelectSheet> {
   /// 밀어서 내려 닫기 — 핸들·제목 영역을 아래로 끈 거리(↓만, 0 이상).
   double _dragDy = 0;
 
+  /// 목록 영역 최소 높이 — 지금까지 그린 스키장 목록 중 **가장 긴 것**의 높이.
+  /// 칩을 바꿔 짧은 목록이 나와도 시트가 줄지 않는다(사용자 확정). 시트 전체는
+  /// 여전히 화면 80%([_kSheetMaxHeightRatio])를 넘지 않고, 그 안에서 스크롤된다.
+  /// 처음 보이는 칩은 기록이 가장 많은 스키장이라 대개 여기서 정해진다.
+  double _listMinH = 0;
+  final GlobalKey _listKey = GlobalKey();
+
+  void _measureList() {
+    final h = _listKey.currentContext?.size?.height;
+    if (h == null || !mounted) return;
+    // SingleChildScrollView 아래 여백(8)까지 포함한 높이.
+    final full = h + 8;
+    if (full > _listMinH + 0.5) setState(() => _listMinH = full);
+  }
+
   void _onDragUpdate(DragUpdateDetails d) {
     setState(() => _dragDy = (_dragDy + d.delta.dy).clamp(0.0, 1000.0));
   }
@@ -779,29 +721,47 @@ class _SelectSheetState extends State<_SelectSheet> {
     return m;
   }
 
+  /// 스키장 칩 — 웹 공통 칩(추천상품 카테고리 칩)과 같은 모양:
+  /// 선택 검정 채움 + 흰 글자 / 기본 흰 바탕 + gray100 테두리, 높이 36,
+  /// 13 bold, 완전 라운드. hover는 면만 어두워진다(선택 검정 10% / 기본 gray50).
   Widget _resortChip(int? id, String label, int count) {
     final on = _resortFilter == id;
+    final background = on ? SDSColor.gray900 : SDSColor.snowliveWhite;
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: InkWell(
-        onTap: () => setState(() => _resortFilter = id),
-        borderRadius: BorderRadius.circular(17),
-        child: Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: on ? SDSColor.snowliveBlue : SDSColor.gray50,
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(
-                color: on ? SDSColor.snowliveBlue : SDSColor.gray200),
+      padding: const EdgeInsets.only(right: SDSSpacing.sm),
+      child: ElevatedButton(
+        onPressed: () => setState(() => _resortFilter = id),
+        style: ButtonStyle(
+          splashFactory: NoSplash.splashFactory,
+          shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(0),
+          animationDuration: Duration.zero,
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           ),
-          child: Text(
-            '$label ($count)',
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: 13,
-              color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
-            ),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: on ? SDSColor.gray900 : SDSColor.gray100),
           ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (!states.contains(WidgetState.hovered)) return background;
+            return on
+                ? Color.alphaBlend(Colors.black.withValues(alpha: 0.1), background)
+                : SDSColor.gray50;
+          }),
+          foregroundColor: WidgetStatePropertyAll(
+            on ? SDSColor.snowliveWhite : SDSColor.gray900,
+          ),
+          minimumSize: const WidgetStatePropertyAll(Size.zero),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(50)),
+          ),
+        ),
+        child: Text(
+          '$label ($count)',
+          // 줄높이를 묶어야 칩 높이가 36으로 계산된다.
+          style: SDSTextStyle.bold.copyWith(fontSize: 13, height: 16 / 13),
         ),
       ),
     );
@@ -822,6 +782,7 @@ class _SelectSheetState extends State<_SelectSheet> {
         .toList();
     final groups = dataLabRidesByDate(dataLabSelectableRides(filtered));
     final maxH = MediaQuery.sizeOf(context).height * _kSheetMaxHeightRatio;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureList());
     return Transform.translate(
       offset: Offset(0, _dragDy),
       child: Material(
@@ -876,7 +837,7 @@ class _SelectSheetState extends State<_SelectSheet> {
               // 스키장 필터 — PC 팝업처럼 모바일 시트에도 둔다(사용자 확정).
               if (resortIds.length > 1)
                 SizedBox(
-                  height: 34,
+                  height: 36,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -889,7 +850,9 @@ class _SelectSheetState extends State<_SelectSheet> {
                 ),
               if (resortIds.length > 1) const SizedBox(height: 14),
               Flexible(
-                child: groups.isEmpty
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: _listMinH),
+                  child: groups.isEmpty
                     ? const Padding(
                         padding: EdgeInsets.fromLTRB(16, 0, 16, 24),
                         child: Text('경로가 있는 라이딩이 없어요.'),
@@ -897,6 +860,7 @@ class _SelectSheetState extends State<_SelectSheet> {
                     : SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                         child: Column(
+                          key: _listKey,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (var i = 0; i < groups.length; i++) ...[
@@ -928,6 +892,7 @@ class _SelectSheetState extends State<_SelectSheet> {
                           ],
                         ),
                       ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(

@@ -200,7 +200,15 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
           vm.isLoading.value ||
           (authStatus == WebAuthStatus.authenticated &&
               !vm.statusResolved.value);
-      if (determining) return const DataLabLoadingView();
+      // 판별 중에도 화면 전체 로딩 대신 **대시보드 틀**을 먼저 보여 준다
+      // (미결제도 첫 화면은 체험 대시보드라 어느 쪽이든 같은 틀이다).
+      // key가 달라 판별이 끝나면 새로 붙고, 숫자·그래프가 0에서 차오른다.
+      if (determining) {
+        return const DataLabDashboardView(
+          key: ValueKey('datalab-skeleton'),
+          skeleton: true,
+        );
+      }
       // 미결제: 바로 결제화면으로 보내지 않고 **체험(목업) 대시보드**를 보여준다
       // — 가상 데이터로 "이런 서비스예요"를 체험시키고, '이용하기'를 누르면
       // 그때 결제 안내(DataLabPaywallView)로 넘어간다. (앱 인앱 웹뷰에서는

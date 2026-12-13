@@ -1,90 +1,108 @@
+export 'package:com.snowlive/web/util/web_in_app.dart';
+
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/util/web_in_app.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lottie/lottie.dart';
 
-/// 데이터랩 전용 토큰·치수.
+/// 데이터랩 전용 다크 토큰·치수.
 ///
-/// 처음에는 콘텐츠 영역만 어두운 다크 화면이었는데, 숫자·표가 많아 읽기
-/// 어려워 **라이트로 돌렸다**(사용자 확정). 색은 되도록 기존 SDS 토큰을
-/// 그대로 쓴다. 헤더·사이드바(GNB)는 원래부터 다른 화면과 같은 흰색이다.
+/// 웹에서 콘텐츠 영역이 어두운 화면은 데이터랩뿐이라 전역 디자인 시스템에
+/// 올리지 않고 이 화면군에서만 쓴다. 헤더·사이드바(GNB)는 다른 화면과 같은
+/// 흰색 그대로다 — 어두워지는 건 콘텐츠 영역뿐이다.
 ///
-/// 궤적 캔버스([canvasBg])만 어둡게 남는다 — 3D·위성지도 위라 밝게 하면
-/// 궤적 선이 묻힌다.
+/// 색은 되도록 기존 SDS 토큰을 그대로 쓴다(#111111=gray900, #222222=gray800,
+/// #3D83ED=snowliveBlue). 토큰으로 못 덮는 건 [chipBg] 하나다.
 class DataLabStyle {
-  /// 본문 글자색 — 카드/배경이 밝아져 흰색 대신 이 값을 쓴다.
-  /// 보조 글자는 [subText]·[dimText] 불투명도를 씌워 쓴다.
-  static const Color text = SDSColor.gray900;
-
-  /// 어두운 면(페이지 배경·상단 바·궤적 캔버스) 위 글자.
-  static const Color onCanvas = SDSColor.snowliveWhite;
-  static const Color onPage = SDSColor.snowliveWhite;
-
-  /// 페이지 배경 — 어두운 단색. 카드만 밝아서 카드가 또렷하게 떠 보인다.
-  /// 그라데이션 구조는 남겨 두고 양끝을 같은 색으로 둬 위아래 변화가 없다.
-  static const Color pageGradientEnd = SDSColor.gray800;
+  /// 페이지 배경 — 위 #111111을 30.66%까지 유지하다가 아래로 밝아진다.
+  /// 목업 끝색은 #222222(=gray800)인데 카드와 같은 색이라 아래쪽에서 카드
+  /// 경계가 묻혔다 → 한 단계 어두운 [pageGradientEnd]로 내린다.
+  static const Color pageGradientEnd = Color(0xFF1A1A1A);
 
   static const LinearGradient pageGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [SDSColor.gray800, SDSColor.gray800, pageGradientEnd],
+    colors: [SDSColor.gray900, SDSColor.gray900, pageGradientEnd],
     stops: [0, 0.3066, 1],
   );
 
-  /// 페이지 바탕 단색(그라데이션 시작색) — 상단 고정 바·스크롤 영역처럼
-  /// 그라데이션을 깔 수 없는 자리에서 쓴다.
-  static const Color pageBg = SDSColor.gray800;
+  /// 카드 표면(#222222).
+  static const Color cardBg = SDSColor.gray800;
 
-  /// 카드 표면 — 어두운 배경 위에 뜨는 밝은 면.
-  static const Color cardBg = SDSColor.snowliveWhite;
-
-  /// 카드 그림자 — **비운다**(사용자 확정). 배경([pageBg])과 카드(흰색)의
-  /// 면 대비만으로 충분히 떠 보인다. 목업값은 `0 4 20 rgba(0,0,0,0.08)`.
+  /// 카드 그림자 — **비운다**(사용자 확정).
+  ///
+  /// 목업은 `0 4 20 rgba(0,0,0,0.08)`인데 다크 배경에서는 쓸 수가 없다.
+  /// 카드 둘레가 #111(밝기 17)이라 검정까지 17단계뿐이다 → 8%면 17 → 16으로
+  /// 한 단계라 띠가 지고, 띠가 안 질 만큼 진하게 하면 그림자가 아니라 검은
+  /// 후광이 된다. 카드(#222)와 배경(#111)의 면 대비만으로 이미 떠 보인다.
+  ///
+  /// 다시 넣게 되면 그림자보다 **윗면 1px 하이라이트**(흰색 5% 선)가 맞다 —
+  /// 가는 선이라 계조 문제가 없다.
   static const List<BoxShadow> cardShadow = [];
-
-  /// 카드 테두리 — 그림자를 비운 대신 둘레에 연회색 선을 둔다.
-  /// 웹 공통 연회색 라인과 같은 gray100(SDS에 150 단계는 없다).
-  static const Color cardBorder = SDSColor.gray100;
 
   /// 카드 라운드 — 통계 카드 12, '내 라이딩' 리스트 카드 20(목업).
   static const double cardRadius = 12;
   static const double listCardRadius = 20;
 
-  /// 카드 위에 한 단계 더 눌러 앉는 행.
-  static const Color rowBg = SDSColor.gray50;
-  static const double rowOpacity = 1;
+  /// 카드 위에 한 단계 더 눌러 앉는 행 — #111111을 50%로 깐다.
+  static const Color rowBg = SDSColor.gray900;
+  static const double rowOpacity = 0.5;
 
-  /// 표 헤더·보조 버튼 바탕.
-  static const Color chipBg = SDSColor.gray100;
+  /// 표 헤더·보조 버튼 바탕. gray900과 gray800 사이라 토큰이 없다.
+  static const Color chipBg = Color(0xFF1B1B1B);
 
-  /// 어두운 페이지 배경 위에 얹는 알약(상단 필터칩) — 배경(gray800)보다
-  /// 한 단계 눌러 깔고 테두리로 윤곽을 잡는다(사용자 확정).
-  static const Color chipOnPageBg = SDSColor.gray900;
-  static const Color chipOnPageBorder = SDSColor.gray700;
+  /// 상단 필터칩 테두리(목업 #444).
+  static const Color chipBorder = Color(0xFF444444);
+
+  /// 본문 글자색과 어두운 면 위 글자 — 다크 화면이라 둘 다 흰색이다.
+  static const Color text = SDSColor.snowliveWhite;
+  static const Color onCanvas = SDSColor.snowliveWhite;
+  static const Color onPage = SDSColor.snowliveWhite;
+
+  /// 보조 설명 글자(그래프 캡션·축 라벨) — 흰색 [subText] 불투명도.
+  static const Color subTextColor = Color(0x80FFFFFF);
+
+  /// 페이지 바탕 단색(그라데이션 시작색) — 그라데이션을 깔 수 없는 자리용.
+  static const Color pageBg = SDSColor.gray900;
 
   /// 상단 고정 바 바탕 — 페이지 배경과 같은 색이어야 바가 고정됐을 때
-  /// 경계가 안 보인다(사용자 확정).
-  static const Color barBg = SDSColor.gray800;
+  /// 경계가 안 보인다.
+  static const Color barBg = SDSColor.gray900;
 
-  /// 상단 바 밑단 선 — 배경(gray800)보다 한 단계 **밝은** 회색.
-  /// gray900은 거의 검정이라 선이 아니라 그림자처럼 보였다.
-  static const Color barLine = SDSColor.gray700;
+  /// 상단 바 밑단 선 — 다크에서는 선을 긋지 않는다.
+  static const Color barLine = Colors.transparent;
 
-  /// 상단 필터칩 테두리.
-  static const Color chipBorder = SDSColor.gray200;
+  /// 카드 테두리 — 카드(#222)와 배경(#111)의 면 대비로 충분해 두지 않는다.
+  static const Color cardBorder = Colors.transparent;
 
-  /// 표 행의 '경로 보기' 버튼 — 행마다 반복되므로 면으로 채우지 않고
-  /// 흰 바탕 + 테두리로 윤곽만 잡는다.
-  static const Color rowButtonBg = SDSColor.snowliveWhite;
-  static const Color rowButtonBorder = SDSColor.gray200;
+  /// 어두운 페이지 위 상단 필터칩 바탕·테두리.
+  static const Color chipOnPageBg = SDSColor.gray900;
+  static const Color chipOnPageBorder = chipBorder;
+
+  /// 표 행의 '경로 보기' 버튼 — 카드(#222)보다 한 단계 밝다(목업 #2C2C2C).
+  static const Color rowButtonBg = Color(0xFF2C2C2C);
+  static const Color rowButtonBorder = Colors.transparent;
+
 
   /// 궤적 캔버스 바탕 — 궤적 팝업·여러 경로 팝업이 같이 쓴다(목업 #1D1E1F).
   static const Color canvasBg = Color(0xFF1D1E1F);
 
-  /// 표 행 구분선 — 밝은 바탕이라 연회색 선이다(웹 공통 라인과 같은 gray100).
-  static const Color tableLine = SDSColor.gray100;
+  /// 표 행 구분선 — 흰색이 아니라 **검정 20%**다(목업 방식).
+  static const Color tableLine = Color(0x33000000);
+
+  /// 그래프 보조선(격자·x축 바닥선·레이더 육각형·턴 그래프 기준선) — 모든
+  /// 그래프가 이 값 하나를 쓴다. 검정 20~30%는 #222 카드 위에서 거의 안
+  /// 보여 40%로 둔다.
+  static const Color chartLine = Color(0x66000000);
+
+  /// 레이더(라이딩 종합 스탯) 육각형 안쪽 바탕.
+  static const Color radarFill = Color(0x0D000000);
 
   /// 박스 버튼 hover 규칙.
   /// - **밝은 바탕**(흰색·gray100·파랑): 바탕 위에 [hoverScrim]을 덮어 살짝 어둡게.
@@ -96,19 +114,15 @@ class DataLabStyle {
   /// 밝은 바탕 버튼의 hover 바탕색.
   static Color hovered(Color base) => Color.alphaBlend(hoverScrim, base);
 
-  /// 보조 설명 글자(그래프 캡션·축 라벨). 밝은 바탕에서는 본문색에
-  /// 불투명도를 씌우는 것보다 회색 토큰을 그대로 쓰는 게 또렷하다.
-  static const Color subTextColor = SDSColor.gray500;
-
   /// 본문 보조 텍스트 불투명도(설명 30% / 서브카피 50%).
   static const double dimText = 0.3;
   static const double subText = 0.5;
 
   /// 콘텐츠 블록 폭. 목업은 900이지만 표 열이 12개라 너무 빡빡해서
-  /// 대시보드는 웹 공통 목록 최대폭(1280)을 쓴다 — 좁은 화면에서는
-  /// [block]이 알아서 줄인다.
+  /// 대시보드는 웹 공통 목록 최대폭([kWebDesktopListMaxWidth] 1280)을 쓴다 —
+  /// 다른 목록 화면과 타이틀 좌측선이 맞는다. 좁은 화면에서는 [block]이 줄인다.
   static const double blockWidth = 900;
-  static const double dashboardWidth = 1200;
+  static const double dashboardWidth = kWebDesktopListMaxWidth;
   static const double paywallCardWidth = 400;
   static const double paywallFormWidth = 392;
 
@@ -215,28 +229,6 @@ class DataLabPopupSize {
   }
 }
 
-/// 앱 인앱 웹뷰 여부 — 앱이 URL에 붙인 `inapp=1`로 판정한다.
-///
-/// 해시 라우팅이라 쿼리가 fragment(`#/...?inapp=1`)에 실릴 수 있어 양쪽 모두
-/// 확인한다. 셸(`w_web_shell`)의 판정과 같은 규칙이며, 결제 UI 숨김처럼
-/// 셸 밖에서도 같은 판정이 필요해 공용 함수로 뺐다.
-///
-/// 인앱 웹뷰에서는 앱스토어/플레이스토어 정책상 **웹 안에서 직접 결제 UI를
-/// 노출하지 않는다** — 결제는 앱이 외부 브라우저로 띄운다. 따라서 결제 버튼·
-/// 가격·환불 등 결제 동선은 이 값이 true면 숨긴다.
-bool webIsInApp() {
-  try {
-    final b = Uri.base;
-    if (b.queryParameters['inapp'] == '1') return true;
-    final frag = b.fragment;
-    final qi = frag.indexOf('?');
-    if (qi >= 0 &&
-        Uri.splitQueryString(frag.substring(qi + 1))['inapp'] == '1') {
-      return true;
-    }
-  } catch (_) {}
-  return false;
-}
 
 /// 천단위 콤마(7700 → 7,700).
 String dataLabComma(int v) => v.toString().replaceAllMapped(
@@ -361,5 +353,366 @@ class DataLabLoadingBox extends StatelessWidget {
       color: SDSColor.snowliveBlack.withOpacity(0.8),
     ),
     child: Lottie.asset('assets/json/loadings_wht_final.json'),
+  );
+}
+
+/// 데이터랩 아이콘(SVG) — Material 아이콘과 같은 모양을 SVG로 둔 것.
+///
+/// 아이콘 폰트(MaterialIcons)는 배포 빌드마다 쓰는 글자만 남겨 잘리는데 파일
+/// 이름이 같아, 예전 폰트가 캐시된 폰에서는 새로 쓴 글자가 빈칸으로 나온다.
+/// 이미지 파일은 그 영향을 받지 않아 데이터랩 화면의 아이콘은 이걸 쓴다.
+/// [name]은 `assets/imgs/icons/icon_datalab_<name>.svg`.
+class DataLabIcon extends StatelessWidget {
+  final String name;
+  final double size;
+  final Color color;
+
+  /// 데이터랩 전용이 아닌 공용 에셋을 쓸 때 경로(예: 커뮤니티 사진 아이콘).
+  final String? asset;
+  const DataLabIcon(
+    this.name, {
+    super.key,
+    this.size = 16,
+    this.color = SDSColor.snowliveWhite,
+    this.asset,
+  });
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    asset ?? 'assets/imgs/icons/icon_datalab_$name.svg',
+    width: size,
+    height: size,
+    colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+  );
+}
+
+/// 드롭다운 화살표(⌄) — Material `keyboard_arrow_down_rounded`와 같은 모양.
+class DataLabArrowDown extends StatelessWidget {
+  final double size;
+  final Color color;
+  const DataLabArrowDown({
+    super.key,
+    this.size = 16,
+    this.color = SDSColor.snowliveWhite,
+  });
+
+  @override
+  Widget build(BuildContext context) =>
+      DataLabIcon('arrow_down', size: size, color: color);
+}
+
+/// 앱 인앱 웹뷰의 서브 헤더(경로 보기·여러 경로 보기) 타이틀 크기 — 바로 위
+/// 앱 뒤로가기 바(44)와 한 덩어리로 보이게 더 줄인다.
+const double kDataLabInAppTitleSize = 17;
+
+/// 모바일 웹의 서브 헤더(경로 보기·여러 경로 보기) 타이틀 크기 — 웹 공통(20)보다
+/// 한 단계 작게 둔다.
+const double kDataLabMobileTitleSize = 18;
+
+/// 타블렛 웹의 서브 헤더 타이틀 크기 — 웹 공통 타블렛(24)은 이 화면엔 커서 20.
+const double kDataLabTabletTitleSize = 20;
+
+/// 경로 보기·여러 경로 보기 서브 헤더 타이틀 크기. 인앱 17 / 모바일 18 /
+/// 타블렛 20 / PC는 null(웹 공통 [webSubPageTitleSize]). 화면 구성은 타블렛도
+/// 모바일과 같고 타이틀만 따로 둔다(사용자 확정).
+double? dataLabSubHeaderTitleSize(BuildContext context) {
+  if (webIsInApp()) return kDataLabInAppTitleSize;
+  return switch (context.screenType) {
+    WebScreenType.mobile => kDataLabMobileTitleSize,
+    WebScreenType.tablet => kDataLabTabletTitleSize,
+    WebScreenType.desktop => null,
+  };
+}
+
+/// 경로 보기·여러 경로 보기 서브 헤더 여백 — 앱 인앱 웹뷰는 앱 바 바로 아래라
+/// 위 여백을 8로 줄인다(그 외는 웹 공통 [webSubPagePadding]).
+EdgeInsets dataLabSubHeaderPadding(BuildContext context) {
+  // 타블렛도 모바일 값(좌우·위 16)을 쓴다 — 경로 화면은 둘이 같은 모양이다.
+  final p = context.isDesktop
+      ? webSubPagePadding(context, bottom: 16)
+      : const EdgeInsets.fromLTRB(16, 16, 16, 16);
+  return webIsInApp() ? p.copyWith(top: 8) : p;
+}
+
+/// 가로 칩 줄(경로 보기·여러 경로 보기의 지표·턴·반경·배경) — 폭을 넘치면
+/// 오른쪽 끝이 점점 투명해지고(그라데이션 마스크) 좌우로 밀어서 본다.
+/// 끝까지 밀면 마스크가 사라진다. 마우스로도 끌 수 있다(PC 확인용).
+/// 가로 칩 줄(경로 보기·여러 경로 보기의 지표·턴·반경·배경) — 폭을 넘치면
+/// 오른쪽 끝이 점점 투명해지고(그라데이션 마스크) 좌우로 밀어서 본다.
+/// 끝까지 밀면 마스크가 사라진다. 마우스로도 끌 수 있다(PC 확인용).
+class DataLabChipScroller extends StatefulWidget {
+  final List<Widget> children;
+  final double height;
+  final double gap;
+
+  /// 넘칠 때 오른쪽 끝을 흐리게 하는 폭.
+  final double fadeWidth;
+
+  const DataLabChipScroller({
+    super.key,
+    required this.children,
+    required this.height,
+    this.gap = 8,
+    this.fadeWidth = 24,
+  });
+
+  @override
+  State<DataLabChipScroller> createState() => _DataLabChipScrollerState();
+}
+
+class _DataLabChipScrollerState extends State<DataLabChipScroller> {
+  final ScrollController _ctrl = ScrollController();
+  bool _moreRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  void _update() {
+    if (!mounted || !_ctrl.hasClients) return;
+    final p = _ctrl.position;
+    final more = p.pixels < p.maxScrollExtent - 0.5;
+    if (more != _moreRight) setState(() => _moreRight = more);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 칩 구성·폭이 바뀌면(탭 전환 등) 넘침 여부를 다시 잰다.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+    final row = ScrollConfiguration(
+      behavior: const _DataLabDragScrollBehavior(),
+      child: SingleChildScrollView(
+        controller: _ctrl,
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < widget.children.length; i++) ...[
+              if (i > 0) SizedBox(width: widget.gap),
+              widget.children[i],
+            ],
+          ],
+        ),
+      ),
+    );
+    // 마스크는 항상 씌우고 끝 색만 바꾼다 — 넘침 여부로 ShaderMask를 넣었다
+    // 뺐다 하면 그 아래 스크롤 뷰가 새로 만들어져, 끝까지 미는 순간 위치가
+    // 0으로 튀어 스와이프가 안 먹었다.
+    final fadeEnd = _moreRight ? Colors.transparent : Colors.black;
+    return SizedBox(
+      height: widget.height,
+      // 오른쪽 끝 1px을 잘라 낸다 — 카카오 지도(HTML 플랫폼 뷰) 위에서 마스크가
+      // 합성될 때 그 마지막 한 줄에 칩 색이 남아 세로선으로 보였다(360px).
+      // 마스크는 끝 2px 전에 이미 투명이라 잘라도 모양은 같다.
+      child: ClipRect(
+        clipper: const _InsetRightClipper(1),
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => LinearGradient(
+            colors: [Colors.black, Colors.black, fadeEnd, fadeEnd],
+            stops: [
+              0,
+              ((r.width - widget.fadeWidth) / r.width).clamp(0.0, 1.0),
+              ((r.width - 2) / r.width).clamp(0.0, 1.0),
+              1,
+            ],
+          ).createShader(r),
+          child: row,
+        ),
+      ),
+    );
+  }
+}
+
+/// 오른쪽만 [inset]만큼 안쪽으로 자르는 클리퍼.
+class _InsetRightClipper extends CustomClipper<Rect> {
+  final double inset;
+  const _InsetRightClipper(this.inset);
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, 0, (size.width - inset).clamp(0.0, size.width), size.height);
+
+  @override
+  bool shouldReclip(covariant _InsetRightClipper old) => old.inset != inset;
+}
+
+/// 웹 기본 스크롤은 마우스 드래그가 안 된다 — 칩 줄은 끌어서 넘기게 한다.
+class _DataLabDragScrollBehavior extends MaterialScrollBehavior {
+  const _DataLabDragScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+  };
+
+  @override
+  Widget buildScrollbar(BuildContext c, Widget child, ScrollableDetails d) =>
+      child;
+}
+
+/// 지도·궤적 캔버스 위에 뜬 버튼·칩·바의 그림자 — 위성지도처럼 복잡한 배경에서
+/// 살짝 떠 보이게 아주 옅게 둔다(0 1px 4px 검정 12%).
+const List<BoxShadow> kDataLabMapShadow = [
+  BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 1)),
+];
+
+/// 알약(StadiumBorder) 모양 그대로 [kDataLabMapShadow]를 깐다 — Material 버튼용.
+Widget dataLabPillShadow(Widget child) => DecoratedBox(
+  decoration: const ShapeDecoration(
+    shape: StadiumBorder(),
+    shadows: kDataLabMapShadow,
+  ),
+  child: child,
+);
+
+/// 켜진(검정) 알약 테두리 — 검정 바탕과 구분되는 회색 윤곽.
+const Color kDataLabPillOnBorder = SDSColor.gray700;
+
+/// 켜고 끄는 알약(지표·턴·반경·배경) 안 글자 — 왼쪽에 작은 체크 아이콘을 붙인다.
+/// 꺼짐: 흰 바탕 위 gray400 체크 / 켜짐: 검정 바탕 위 흰 체크.
+class DataLabToggleLabel extends StatelessWidget {
+  final String label;
+  final bool on;
+  final double fontSize;
+  final double lineHeight;
+
+  /// 체크 아이콘을 붙일지 — 켜고 끄는 토글만. '배경'처럼 패널을 여는 버튼은 뺀다.
+  final bool check;
+  const DataLabToggleLabel({
+    super.key,
+    required this.label,
+    required this.on,
+    required this.fontSize,
+    required this.lineHeight,
+    this.check = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (check) ...[
+        DataLabIcon(
+          'check',
+          size: 13,
+          color: on ? SDSColor.snowliveWhite : SDSColor.gray400,
+        ),
+        const SizedBox(width: 3),
+      ],
+      Text(
+        label,
+        style: SDSTextStyle.bold.copyWith(
+          fontSize: fontSize,
+          height: lineHeight / fontSize,
+          color: on ? SDSColor.snowliveWhite : SDSColor.gray900,
+        ),
+      ),
+    ],
+  );
+}
+
+/// 지도·궤적 캔버스 위 알약 버튼 공통 규격(경로 보기·여러 경로 보기).
+const double kDataLabMapPillH = 32;
+const double kDataLabMapPillPadH = 12;
+const double kDataLabMapPillFont = 13;
+const double kDataLabMapPillLineH = 16;
+
+/// 실행 알약(이미지 저장·가이드 등) — 흰 바탕 · gray200 테두리 · 13 bold ·
+/// 앞 아이콘(선택) · 옅은 그림자.
+class DataLabMapPill extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  final Widget? leading;
+  const DataLabMapPill({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.leading,
+  });
+
+  @override
+  Widget build(BuildContext context) => dataLabPillShadow(
+    Material(
+      color: SDSColor.snowliveWhite,
+      shape: const StadiumBorder(side: BorderSide(color: SDSColor.gray200)),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Container(
+          height: kDataLabMapPillH,
+          padding: const EdgeInsets.symmetric(horizontal: kDataLabMapPillPadH),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 2)],
+              Text(
+                label,
+                style: SDSTextStyle.bold.copyWith(
+                  fontSize: kDataLabMapPillFont,
+                  height: kDataLabMapPillLineH / kDataLabMapPillFont,
+                  color: SDSColor.gray900,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 켜고 끄는 알약(지표·턴·반경·배경) — 꺼짐: 흰 바탕 + gray200 테두리 /
+/// 켜짐: 검정 바탕 + [kDataLabPillOnBorder] 테두리. 체크 아이콘은 [check].
+class DataLabMapToggle extends StatelessWidget {
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  final bool check;
+  const DataLabMapToggle({
+    super.key,
+    required this.label,
+    required this.on,
+    required this.onTap,
+    this.check = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => dataLabPillShadow(
+    Material(
+      color: on ? SDSColor.gray900 : SDSColor.snowliveWhite,
+      shape: StadiumBorder(
+        side: BorderSide(color: on ? kDataLabPillOnBorder : SDSColor.gray200),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: Container(
+          height: kDataLabMapPillH,
+          padding: const EdgeInsets.symmetric(horizontal: kDataLabMapPillPadH),
+          alignment: Alignment.center,
+          child: DataLabToggleLabel(
+            label: label,
+            on: on,
+            fontSize: kDataLabMapPillFont,
+            lineHeight: kDataLabMapPillLineH,
+            check: check,
+          ),
+        ),
+      ),
+    ),
   );
 }

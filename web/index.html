@@ -104,11 +104,14 @@
     content:'<div style="font:700 10px Pretendard,sans-serif;color:'+color+';text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;white-space:nowrap">'+txt+'</div>'}); }
   function _snDot(map,ll,color,size,z){ new kakao.maps.CustomOverlay({map:map,position:ll,yAnchor:0.5,xAnchor:0.5,zIndex:z,
     content:'<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+color+';border:1px solid #fff"></div>'}); }
-  // 지도 좌하단 범례 — 초록=시작, 빨강=종료. _draw가 다시 돌아도 중복 안 되게 기존 것 제거.
+  function _snTouch(){ try{ return !!(window.matchMedia && matchMedia('(pointer:coarse)').matches); }catch(_){ return false; } }
+  // 지도 우하단 범례 — 초록=시작, 빨강=종료. _draw가 다시 돌아도 중복 안 되게 기존 것 제거.
+  // 좌하단은 카카오 로고·축척 자리라(약관상 로고를 가리면 안 된다) 오른쪽에 둔다.
+  // 하단 safe area(앱 웹뷰 홈 인디케이터)가 있으면 그 위로.
   function _snLegend(el){
     try{ var old=el.querySelector('.sn-legend'); if(old) old.remove(); }catch(_){}
     var d=document.createElement('div'); d.className='sn-legend';
-    d.style.cssText='position:absolute;left:10px;bottom:10px;z-index:30;display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.55);border-radius:8px;padding:6px 10px;font:600 11px Pretendard,sans-serif;color:#fff;pointer-events:none';
+    d.style.cssText='position:absolute;right:10px;bottom:calc(10px + env(safe-area-inset-bottom, 0px));z-index:30;display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.55);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.12);padding:6px 10px;font:600 11px Pretendard,sans-serif;color:#fff;pointer-events:none';
     d.innerHTML='<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#2E9E63;border:1px solid #fff"></span>시작</span>'+
                 '<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#E4564E;border:1px solid #fff"></span>종료</span>';
     el.appendChild(d);
@@ -186,7 +189,10 @@
   }
   // 지도 위 '배경' 버튼 + 하단 강도조절 슬라이더. [rects]=흰 음영 Rectangle 배열(라이브 반영).
   // 조절값은 localStorage에 저장돼 다음에도 유지된다. 모든 맵 스타일(단일/다중)에서 호출.
-  function _snAddBgControl(el, rects, top){
+  // external=true: 지도 위 '배경' 버튼은 만들지 않고 패널만 둔다 — 버튼은 Flutter
+  // 칩 줄에 있고 window.snowliveMapBgToggle()로 연다. 열림/닫힘은
+  // window.snowliveMapBgChanged(open)로 Flutter에 알린다(칩 색 반전용).
+  function _snAddBgControl(el, rects, top, pill, external){
     try{
       el.style.position = 'relative';
       var o1=el.querySelector('.sn-bg-ctrl'); if(o1) o1.remove();
@@ -199,9 +205,19 @@
       // 기본은 '지표' 알약(top16·높이34) 아래 56. 모바일 맵 스타일 탭은 좌상단 알약열
       // (지표·턴·반경)에 가려지므로 Flutter가 넘긴 top(반경 아래)로 내린다.
       var _bt=(typeof top==='number'&&isFinite(top))?top:56;
-      btn.style.cssText='position:absolute;top:'+_bt+'px;left:12px;z-index:30;padding:6px 12px;'+
-        'border-radius:16px;background:#fff;border:1px solid #ECECEC;box-shadow:0 1px 4px rgba(0,0,0,.12);'+
-        'font:700 12px Pretendard,sans-serif;color:#111;cursor:pointer;user-select:none';
+      // pill=true(모바일): 왼쪽 위 알약 열(턴·반경·배경·지표) 안에 들어가 그 알약과
+      // 같은 모양 — 높이 36 · 좌우 12 · 글자 14 bold · 흰 바탕 + gray200 테두리.
+      // 글자 세로 가운데: 테두리 1px씩을 뺀 안쪽 34를 줄 높이로 준다(flex 정렬은
+      // 폰트 줄 상자 여백 때문에 위로 떠 보였다).
+      var _bd = pill ? '#DEDEDE' : '#ECECEC';
+      btn.style.cssText = pill
+        ? 'position:absolute;top:'+_bt+'px;left:12px;z-index:30;height:36px;box-sizing:border-box;'+
+          'display:block;padding:0 12px;border-radius:18px;background:#fff;text-align:center;'+
+          'border:1px solid '+_bd+';font:700 14px/34px Pretendard,sans-serif;color:#111;'+
+          'white-space:nowrap;cursor:pointer;user-select:none'
+        : 'position:absolute;top:'+_bt+'px;left:12px;z-index:30;padding:6px 12px;'+
+          'border-radius:16px;background:#fff;border:1px solid '+_bd+';box-shadow:0 1px 4px rgba(0,0,0,.12);'+
+          'font:700 12px Pretendard,sans-serif;color:#111;cursor:pointer;user-select:none';
       var panel=document.createElement('div'); panel.className='sn-bg-panel';
       // 하단 — Flutter 탭/CTA 바 + 이미지/영상 토글(바 위 중앙, 바닥~127)과 겹치지
       // 않도록 그 위로(bottom:140) 올린다. (바닥 겹침 신고 반영)
@@ -219,10 +235,16 @@
       val.textContent=pct(parseFloat(slider.value)||0);
       panel.appendChild(lab); panel.appendChild(slider); panel.appendChild(val);
       // 열리면 '배경' 버튼 색 반전(검정 채움+흰 글자) — 다른 토글 알약과 동일 피드백.
+      function _notify(open){ try{ if(typeof window.snowliveMapBgChanged==='function') window.snowliveMapBgChanged(open); }catch(_){ } }
       function openPanel(){ panel.style.display='flex'; scrim.style.display='block';
-        btn.style.background='#111'; btn.style.color='#fff'; btn.style.borderColor='#111'; }
+        btn.style.background='#111'; btn.style.color='#fff'; btn.style.borderColor='#111'; _notify(true); }
       function closePanel(){ panel.style.display='none'; scrim.style.display='none';
-        btn.style.background='#fff'; btn.style.color='#111'; btn.style.borderColor='#ECECEC'; }
+        btn.style.background='#fff'; btn.style.color='#111'; btn.style.borderColor=_bd; _notify(false); }
+      // 가장 최근에 그린 지도의 패널을 연다/닫는다(화면에 지도는 하나뿐이다).
+      window.snowliveMapBgToggle = function(){
+        if(!panel.isConnected) return;
+        (panel.style.display==='none') ? openPanel() : closePanel();
+      };
       btn.addEventListener('click', function(e){ e.stopPropagation();
         (panel.style.display==='none') ? openPanel() : closePanel(); });
       scrim.addEventListener('click', closePanel);
@@ -233,7 +255,8 @@
         localStorage.setItem('sn_map_white_opacity', String(v));
         (rects||[]).forEach(function(r){ try{ r.setOptions({fillOpacity:v}); }catch(_){ } });
       });
-      el.appendChild(scrim); el.appendChild(btn); el.appendChild(panel);
+      el.appendChild(scrim); if(!external) el.appendChild(btn); el.appendChild(panel);
+      _notify(false);
     }catch(e){ console.log('bg ctrl error', e); }
   }
   // Flutter(데이터랩)에서 호출: 카카오 위성지도 위에 궤적 + 흰 음영 + (opts) 슬로프/턴.
@@ -277,7 +300,9 @@
         if(_slope && _slope.area){ _slope.area.forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0],c[1])); }); }
         // 위성(HYBRID) 지도
         var map = new kakao.maps.Map(el, {center: path[0], level: 4, mapTypeId: kakao.maps.MapTypeId.HYBRID});
-        map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
+        // 확대/축소 버튼은 마우스 환경만 — 터치 기기는 두 손가락으로 줌하고, 버튼이
+        // 오른쪽 알약 열(지표·턴·반경)과 겹친다.
+        if(!_snTouch()) map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
         // 레이아웃 확정 후 경계 맞춤(0x0/리사이즈로 '너무 확대' 되던 문제 방지). 어드민과 동일하게 여백 없이 꽉 맞춤.
         map.relayout(); map.setBounds(bounds);
         requestAnimationFrame(function(){ try{ map.relayout(); map.setBounds(bounds); }catch(_){}});
@@ -292,7 +317,7 @@
             new kakao.maps.LatLng(minLa-pad, minLn-pad),
             new kakao.maps.LatLng(maxLa+pad, maxLn+pad)) });
         // 흰 음영 세기 조절 '배경' 버튼 + 하단 슬라이더(기억). top은 opts.bgBtnTop(있으면).
-        _snAddBgControl(el, [_whiteRect], (opts && opts.bgBtnTop));
+        _snAddBgControl(el, [_whiteRect], (opts && opts.bgBtnTop), !!(opts && opts.bgBtnPill), !!(opts && opts.bgBtnExternal));
         // 슬로프 경계 폴리곤은 지도 위에 표시하지 않는다(사용자 요청). 진행축만 표시.
         if(_slope && _slope.axis && _slope.axis.length>=2){
           new kakao.maps.Polyline({ map:map, path:_slope.axis.map(function(c){return new kakao.maps.LatLng(c[0],c[1]);}),
@@ -412,7 +437,7 @@
       slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ acc(c[0],c[1]); }); });
       var center = new kakao.maps.LatLng((minLa+maxLa)/2, (minLn+maxLn)/2);
       var map = new kakao.maps.Map(el, {center: center, level: 4, mapTypeId: kakao.maps.MapTypeId.HYBRID});
-      map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
+      if(!_snTouch()) map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
       var bounds = new kakao.maps.LatLngBounds();
       lines.forEach(function(l){ l.coords.forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
       slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
@@ -429,7 +454,7 @@
           new kakao.maps.LatLng(maxLa+pad, maxLn+pad)) });
       // 흰 음영 세기 조절 '배경' 버튼 + 하단 슬라이더(기억). top은 data.bgBtnTop(있으면)
       // — 모바일은 좌상단 알약열(지표·턴·반경)에 가려지므로 반경 아래로 내린다.
-      _snAddBgControl(el, [_whiteRect], data.bgBtnTop);
+      _snAddBgControl(el, [_whiteRect], data.bgBtnTop, !!data.bgBtnPill, !!data.bgBtnExternal);
       // 슬로프 경계 폴리곤은 지도 위에 표시하지 않는다(사용자 요청). 진행축만 표시.
       slopes.forEach(function(s){
         if(s.axis && s.axis.length>=2){
@@ -859,27 +884,29 @@
     // 자기 것(viewport-fit 없음)으로 교체해버려 standalone PWA의 safe-area 인셋이
     // 0으로 꺼진다. 메타가 바뀔 때마다 viewport-fit=cover를 다시 넣어 인셋을 유지한다.
     (function () {
-      // 앱 인앱 웹뷰(URL ?inapp=1)로 열린 경우엔 viewport-fit=cover를 넣지 않고 '제거'한다.
-      // 인앱 웹뷰는 이미 네이티브 SafeArea 안이라 cover를 쓰면 안드로이드에서 상단 인셋이
-      // env(safe-area-inset-top)로 이중 계산돼 헤더가 넓어지고 레이아웃이 밀린다.
+      // 앱 인앱 웹뷰(URL ?inapp=1)도 viewport-fit=cover를 유지한다. 앱이 웹뷰를 화면
+      // 맨 아래(홈 인디케이터 영역)까지 깔기 때문에, cover가 없으면 iOS WKWebView가
+      // 웹 화면을 safe area 위까지만 그리고 그 아래를 페이지 바탕색으로 채운다(띠).
+      // 상단 인셋 이중 계산(안드로이드)은 아래 killInsets + Flutter 쪽(main_web.dart)에서
+      // 인앱이면 상단을 0으로 고정해 막는다. 하단은 앱이 넘긴 `sab`를 쓴다.
       var INAPP = (location.search.indexOf('inapp=1') !== -1) ||
                   (location.hash.indexOf('inapp=1') !== -1);
       if (INAPP) {
-        function strip(m) {
+        function coverIn(m) {
           if (!m) return;
           var c = m.getAttribute('content') || '';
-          if (c.indexOf('viewport-fit') !== -1) {
-            m.setAttribute('content', c.replace(/\s*,?\s*viewport-fit\s*=\s*cover/, ''));
+          if (c.indexOf('viewport-fit') === -1) {
+            m.setAttribute('content', (c ? c.replace(/\s*,?\s*$/, '') + ', ' : '') + 'viewport-fit=cover');
           }
         }
-        function stripAll() {
+        function coverAll() {
           var list = document.querySelectorAll('meta[name="viewport"]');
-          for (var i = 0; i < list.length; i++) strip(list[i]);
+          for (var i = 0; i < list.length; i++) coverIn(list[i]);
         }
-        stripAll();
+        coverAll();
         try {
-          var moStrip = new MutationObserver(stripAll);
-          moStrip.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+          var moCover = new MutationObserver(coverAll);
+          moCover.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
         } catch (e) {}
         // 안드로이드 WebView는 viewport-fit을 떼도 env(safe-area-inset-top)을
         // 상태바 높이로 보고한다. #safe-probe를 읽는 Flutter의 MediaQuery.padding.top이

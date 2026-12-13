@@ -34,6 +34,9 @@ class WebPageHeader extends StatelessWidget {
   /// 기본값은 서브 페이지 표준(bold, `webSubPageTitleSize` — PC 30 / 24 / 20).
   final bool useHomeTitle;
 
+  /// 타이틀 글자 크기를 직접 정할 때(예: 앱 인앱 웹뷰). 비우면 화면 폭 규칙.
+  final double? titleSize;
+
   const WebPageHeader({
     super.key,
     required this.title,
@@ -43,6 +46,7 @@ class WebPageHeader extends StatelessWidget {
     this.expandTitle = true,
     this.useHomeTitle = false,
     this.showBackOnDesktop = false,
+    this.titleSize,
   });
 
   @override
@@ -55,7 +59,8 @@ class WebPageHeader extends StatelessWidget {
       style: (useHomeTitle ? SDSTextStyle.extraBold : SDSTextStyle.bold).copyWith(
         // 서브 페이지는 PC 30 / 태블릿 24 / 모바일 20 — 모바일은 목록 화면
         // 타이틀(webHomeTitleSize)과 같은 20으로 맞췄다(서브 페이지 전체 공통).
-        fontSize: useHomeTitle ? webHomeTitleSize(context) : webSubPageTitleSize(context),
+        fontSize: titleSize ??
+            (useHomeTitle ? webHomeTitleSize(context) : webSubPageTitleSize(context)),
         color: SDSColor.gray900,
       ),
     );

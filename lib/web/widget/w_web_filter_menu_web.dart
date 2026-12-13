@@ -93,7 +93,13 @@ Future<T?> showWebFilterSheet<T>({
   return showWebOverlayModal<T>(
     context: context,
     alignment: centered ? Alignment.center : Alignment.bottomCenter,
-    padding: const EdgeInsets.all(16),
+    // 바닥에 뜨는 카드는 하단 safe area(홈 인디케이터 등)만큼 더 띄운다.
+    padding: EdgeInsets.fromLTRB(
+      16,
+      16,
+      16,
+      16 + (centered ? 0 : MediaQuery.of(context).padding.bottom),
+    ),
     // Overlay 직삽이라 Material 조상이 없다 — 없으면 텍스트가 노란 밑줄
     // 폴백 스타일로 그려지므로 투명 Material로 감싼다(표면은 Container가 그림).
     builder: (_, close) => Material(

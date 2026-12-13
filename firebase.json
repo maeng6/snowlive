@@ -65,6 +65,16 @@
           ]
         },
         {
+          "comment": "확장자 없는 경로(/, /season-pass 등)는 rewrite로 index.html이 나가는데, 위 index.html 규칙은 경로가 달라 안 걸려 Firebase 기본 max-age=3600이 붙는다. 앱 웹뷰가 루트(/?inapp=1)를 열 때 1시간 동안 옛 페이지를 쓰던 문제.",
+          "regex": "^/[^.]*$",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, max-age=0, must-revalidate"
+            }
+          ]
+        },
+        {
           "source": "/{index.html,main.dart.js,flutter.js,flutter_bootstrap.js,flutter_service_worker.js,version.json,manifest.json}",
           "headers": [
             {
@@ -76,6 +86,16 @@
         {
           "comment": "매니페스트는 파일명에 해시가 없는데 빌드마다 내용이 바뀐다. 위 *.json immutable 규칙에 걸리면 재방문자가 1년간 옛 목록을 써서 새로 추가한 폰트·에셋이 영영 안 뜬다.",
           "source": "/assets/{FontManifest.json,AssetManifest.json,AssetManifest.bin,AssetManifest.bin.json,NOTICES}",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, max-age=0, must-revalidate"
+            }
+          ]
+        },
+        {
+          "comment": "아이콘 폰트는 배포 빌드마다 쓰는 글자만 남겨 잘리는데 파일명은 같다. immutable에 걸리면 재방문자가 옛 폰트를 써서 새로 쓴 아이콘이 빈칸으로 나온다.",
+          "source": "/assets/fonts/MaterialIcons-Regular.otf",
           "headers": [
             {
               "key": "Cache-Control",
@@ -148,6 +168,16 @@
           ]
         },
         {
+          "comment": "확장자 없는 경로(/, /season-pass 등)는 rewrite로 index.html이 나가는데, 위 index.html 규칙은 경로가 달라 안 걸려 Firebase 기본 max-age=3600이 붙는다. 앱 웹뷰가 루트(/?inapp=1)를 열 때 1시간 동안 옛 페이지를 쓰던 문제.",
+          "regex": "^/[^.]*$",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, max-age=0, must-revalidate"
+            }
+          ]
+        },
+        {
           "source": "/{index.html,main.dart.js,flutter.js,flutter_bootstrap.js,flutter_service_worker.js,version.json,manifest.json}",
           "headers": [
             {
@@ -159,6 +189,16 @@
         {
           "comment": "매니페스트는 파일명에 해시가 없는데 빌드마다 내용이 바뀐다. 위 *.json immutable 규칙에 걸리면 재방문자가 1년간 옛 목록을 써서 새로 추가한 폰트·에셋이 영영 안 뜬다.",
           "source": "/assets/{FontManifest.json,AssetManifest.json,AssetManifest.bin,AssetManifest.bin.json,NOTICES}",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, max-age=0, must-revalidate"
+            }
+          ]
+        },
+        {
+          "comment": "아이콘 폰트는 배포 빌드마다 쓰는 글자만 남겨 잘리는데 파일명은 같다. immutable에 걸리면 재방문자가 옛 폰트를 써서 새로 쓴 아이콘이 빈칸으로 나온다.",
+          "source": "/assets/fonts/MaterialIcons-Regular.otf",
           "headers": [
             {
               "key": "Cache-Control",

@@ -7,12 +7,12 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
-import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:flutter/material.dart';
 
 // 그래프 탭은 제거됐다(사용자 요청). 맵 스타일이 **맨 왼쪽·기본**이다(사용자 확정).
@@ -70,9 +70,15 @@ class DataLabRouteCanvas extends StatefulWidget {
   /// 3D 뷰가 바닥에 그리는 점수·거리 토글과 속도계를 그만큼 올린다.
   final double bottomInset;
 
-  /// 맵 스타일 지도의 흰 음영 조절 '배경' 버튼 top(px). 모바일은 좌상단 알약열
-  /// (지표·턴·반경)에 가려지므로 반경 아래로 내린다. null이면 JS 기본(56).
+  /// 맵 스타일 지도의 흰 음영 조절 '배경' 버튼 top(px). 모바일은 왼쪽 위 알약
+  /// 열(턴·반경·배경·지표)의 반경 아래 자리로 내린다. null이면 JS 기본(56).
   final double? mapShadeBtnTop;
+
+  /// '배경' 버튼을 화면 알약과 같은 모양으로 그릴지(모바일).
+  final bool mapShadeBtnPill;
+
+  /// 지도 위 '배경' 버튼 없이 진하기 패널만 둘지 — 버튼은 화면 칩 줄에 있다.
+  final bool mapShadeBtnExternal;
 
   const DataLabRouteCanvas({
     super.key,
@@ -91,6 +97,8 @@ class DataLabRouteCanvas extends StatefulWidget {
     this.chartPadding = const EdgeInsets.all(32),
     this.bottomInset = 0,
     this.mapShadeBtnTop,
+    this.mapShadeBtnPill = false,
+    this.mapShadeBtnExternal = false,
   });
 
   @override
@@ -180,6 +188,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                       showTurns: widget.showTurns,
                       showRadius: widget.showRadius,
                       shadeButtonTop: widget.mapShadeBtnTop,
+                      shadeButtonPill: widget.mapShadeBtnPill,
+                      shadeButtonExternal: widget.mapShadeBtnExternal,
                     ),
                   ),
                   // 이미지/영상 토글 — 2D 루트와 동일하게 하단 중앙.
@@ -262,7 +272,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   }
 
   /// 2D ↔ 지도 배경 전환 토글(켜지면 검정 채움 + 흰 글자).
-  Widget _mapBgToggle() => Material(
+  Widget _mapBgToggle() => dataLabPillShadow(Material(
         color: _bgMap ? SDSColor.gray900 : SDSColor.snowliveWhite,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
@@ -286,10 +296,11 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
             ),
           ),
         ),
-      );
+      ));
 
   /// 이미지/영상 토글 — 목업 116 폭 흰 알약, 항목 아이콘 20 + 라벨 12.
-  /// 전용 아이콘 에셋이 없어 구글 Material 아이콘을 쓴다.
+  /// 이미지는 앱 공용 사진 아이콘(커뮤니티), 영상은 같은 선·모서리로 맞춘
+  /// 데이터랩 전용 SVG(테두리 + 재생 삼각형)다.
   Widget _saveModeToggle() => Container(
     height: 48,
     // 세로 6을 주면 안쪽이 36이라 항목(아이콘 20 + 2 + 라벨 14)이 딱 맞아
@@ -299,22 +310,30 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
       color: SDSColor.snowliveWhite,
       border: Border.all(color: _kToggleBorder),
       borderRadius: BorderRadius.circular(24),
+      boxShadow: kDataLabMapShadow,
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         _saveModeItem(
           '이미지',
-          DataLabImageIcon(
-              color: !widget.videoMode ? SDSColor.gray900 : SDSColor.gray400),
+          DataLabIcon(
+            'photo',
+            asset: 'assets/imgs/icons/icon_community_photo.svg',
+            size: 20,
+            color: !widget.videoMode ? SDSColor.gray900 : SDSColor.gray400,
+          ),
           !widget.videoMode,
           () => widget.onVideoModeChanged(false),
         ),
         const SizedBox(width: 10),
         _saveModeItem(
           '영상',
-          DataLabVideoIcon(
-              color: widget.videoMode ? SDSColor.gray900 : SDSColor.gray400),
+          DataLabIcon(
+            'video',
+            size: 20,
+            color: widget.videoMode ? SDSColor.gray900 : SDSColor.gray400,
+          ),
           widget.videoMode,
           () => widget.onVideoModeChanged(true),
         ),

@@ -15,6 +15,13 @@ class KakaoRideMapView extends StatelessWidget {
   final bool showTurns;
   final bool showRadius;
   final double? shadeButtonTop;
+
+  /// '배경' 버튼을 화면 알약(지표·턴·반경)과 같은 모양으로 그릴지(모바일).
+  final bool shadeButtonPill;
+
+  /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
+  /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
+  final bool shadeButtonExternal;
   final double speed;
   const KakaoRideMapView({
     super.key,
@@ -28,6 +35,8 @@ class KakaoRideMapView extends StatelessWidget {
     this.showTurns = false,
     this.showRadius = false,
     this.shadeButtonTop,
+    this.shadeButtonPill = false,
+    this.shadeButtonExternal = false,
     this.speed = 8,
   });
 
@@ -55,6 +64,13 @@ class KakaoMultiTrackMapView extends StatelessWidget {
   final bool showTurns;
   final bool showRadius;
   final double? shadeButtonTop;
+
+  /// '배경' 버튼을 화면 알약(지표·턴·반경)과 같은 모양으로 그릴지(모바일).
+  final bool shadeButtonPill;
+
+  /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
+  /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
+  final bool shadeButtonExternal;
   const KakaoMultiTrackMapView({
     super.key,
     required this.lines,
@@ -62,6 +78,8 @@ class KakaoMultiTrackMapView extends StatelessWidget {
     this.showTurns = false,
     this.showRadius = false,
     this.shadeButtonTop,
+    this.shadeButtonPill = false,
+    this.shadeButtonExternal = false,
   });
 
   @override
@@ -80,3 +98,9 @@ class KakaoMultiTrackMapView extends StatelessWidget {
     );
   }
 }
+
+/// 웹이 아닌 곳에서는 지도 진하기 패널이 없다 — no-op.
+void kakaoMapBgToggle() {}
+
+/// 웹이 아닌 곳에서는 지도 진하기 패널이 없다 — no-op.
+void kakaoMapBgListen(void Function(bool open)? onChanged) {}

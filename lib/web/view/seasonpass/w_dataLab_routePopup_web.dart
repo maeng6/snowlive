@@ -506,11 +506,7 @@ class _RoutePopupState extends State<_RoutePopup> {
                 color: SDSColor.snowliveBlack,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 12,
-                color: SDSColor.snowliveWhite,
-              ),
+              child: const DataLabArrowDown(size: 12, color: SDSColor.snowliveWhite),
             ),
           ],
         ),
@@ -596,7 +592,9 @@ class _RoutePopupState extends State<_RoutePopup> {
       child: const SizedBox(
         width: 48,
         height: 48,
-        child: Icon(Icons.close, size: 22, color: SDSColor.gray900),
+        child: Center(
+          child: DataLabIcon('close', size: 22, color: SDSColor.gray900),
+        ),
       ),
     ),
   );

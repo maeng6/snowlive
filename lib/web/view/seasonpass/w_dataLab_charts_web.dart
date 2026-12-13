@@ -39,11 +39,103 @@ const double _kAxisLabelH = 16;
 const double _kAxisLabelFont = 12;
 const double _kAxisLabelOpacity = 0.5;
 
+/// 시간대 막대(0~23시) 바닥 라벨 — 24칸이라 [_kAxisLabelFont]보다 한 단계 작다.
+const double _kHourLabelFont = 10;
+
 /// 레이더 꼭짓점 ↔ 축 이름 사이 간격. 글자가 12로 커져 예전(5/7/3)으로는
 /// 선에 붙어 보인다.
 const double _kRadarLabelGapX = 9;
 const double _kRadarLabelGapY = 11;
 const double _kRadarLabelSideGap = 5;
+
+/// 대시보드 그래프·숫자 공통 애니메이션 길이와 곡선.
+const Duration kDataLabAnimDuration = Duration(milliseconds: 800);
+const Curve kDataLabAnimCurve = Curves.easeOutCubic;
+
+/// 숫자 목록을 **지금 보이는 값에서 새 값으로** 이어서 움직여 [builder]에 넘긴다.
+///
+/// - 처음 붙을 때는 0에서 시작한다(로딩 끝나고 값이 들어오면 0 → 값).
+/// - 값이 바뀌면(필터 변경) 0으로 떨어지지 않고 현재 위치에서 이어 간다.
+/// - 0부터 다시 차게 하려면(보기 전환) [key]를 바꿔 새로 붙인다.
+///
+/// 길이가 달라지면 없는 쪽은 0으로 본다.
+class DataLabTween extends StatefulWidget {
+  final List<double> values;
+  final Widget Function(BuildContext context, List<double> values) builder;
+
+  const DataLabTween({super.key, required this.values, required this.builder});
+
+  @override
+  State<DataLabTween> createState() => _DataLabTweenState();
+}
+
+class _DataLabTweenState extends State<DataLabTween>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: kDataLabAnimDuration,
+  );
+  late List<double> _from;
+  late List<double> _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _to = List.of(widget.values);
+    _from = List.filled(_to.length, 0);
+    _c.forward();
+  }
+
+  static bool _same(List<double> a, List<double> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  List<double> _current() {
+    final t = kDataLabAnimCurve.transform(_c.value);
+    final n = math.max(_from.length, _to.length);
+    return [
+      for (var i = 0; i < n; i++)
+        (i < _from.length ? _from[i] : 0.0) +
+            ((i < _to.length ? _to[i] : 0.0) -
+                    (i < _from.length ? _from[i] : 0.0)) *
+                t,
+    ];
+  }
+
+  @override
+  void didUpdateWidget(covariant DataLabTween old) {
+    super.didUpdateWidget(old);
+    if (_same(widget.values, _to)) return;
+    _from = _current();
+    _to = List.of(widget.values);
+    _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    // 다 움직인 뒤에는 새 값 그대로 — 새 값이 더 짧을 때 남는 0 칸을 버린다.
+    builder: (context, _) =>
+        widget.builder(context, _c.isCompleted ? List.of(_to) : _current()),
+  );
+}
+
+/// [values]를 최댓값 기준 비율(0~1)로 바꾼다 — 막대가 최댓값에 맞춰
+/// 꽉 차 버리지 않고 비율 자체가 움직이게 하려고 쓴다.
+List<double> dataLabRatios(List<double> values) {
+  final m = values.fold<double>(0, (p, v) => v > p ? v : p);
+  return [for (final v in values) m <= 0 ? 0.0 : v / m];
+}
 
 class DataLabBarChart extends StatefulWidget {
   /// 과거 → 최신 순서의 날짜별 값.
@@ -109,7 +201,7 @@ class _DataLabBarChartState extends State<DataLabBarChart> {
                   ? BoxDecoration(
                       border: Border(
                         bottom: BorderSide(
-                          color: DataLabStyle.text.withOpacity(0.12),
+                          color: DataLabStyle.chartLine,
                           width: 1,
                         ),
                       ),
@@ -287,7 +379,7 @@ class DataLabLineChart extends StatelessWidget {
     final labelStyle = SDSTextStyle.regular.copyWith(
       fontSize: 12,
       height: _kTickH / 12,
-      color: DataLabStyle.text.withOpacity(0.2),
+      color: SDSColor.snowliveWhite.withOpacity(0.2),
     );
     // 목업과 같은 4줄(0 · 1/3 · 2/3 · 최대).
     final ticks = [top, top * 2 / 3, top / 3, 0.0];
@@ -339,7 +431,7 @@ class _LinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final grid = Paint()
-      ..color = SDSColor.gray900.withOpacity(0.4)
+      ..color = DataLabStyle.chartLine
       ..strokeWidth = 1;
     for (var i = 0; i < 4; i++) {
       final y = size.height * i / 3;
@@ -532,7 +624,7 @@ class DataLabDistributionChart extends StatelessWidget {
           style: SDSTextStyle.bold.copyWith(
             fontSize: 11,
             height: 14 / 11,
-            color: DataLabStyle.text,
+            color: SDSColor.snowliveWhite,
           ),
         ),
       ),
@@ -609,7 +701,7 @@ class DataLabRadarChart extends StatelessWidget {
       style: SDSTextStyle.regular.copyWith(
         fontSize: labelSize,
         height: 16 / labelSize,
-        color: DataLabStyle.subTextColor,
+        color: SDSColor.snowliveWhite.withOpacity(0.3),
       ),
     );
     if (toRight) {
@@ -632,7 +724,7 @@ class DataLabRadarChart extends StatelessWidget {
         style: SDSTextStyle.regular.copyWith(
           fontSize: labelSize,
           height: 16 / labelSize,
-          color: DataLabStyle.subTextColor,
+          color: SDSColor.snowliveWhite.withOpacity(0.3),
         ),
       ),
     );
@@ -657,13 +749,12 @@ class _RadarPainter extends CustomPainter {
       return c + Offset(math.cos(a), math.sin(a)) * (r * v.clamp(0.06, 1.0));
     }
 
-    // 배경 격자 — 목업(197:59622 / Group 1096) 그대로.
-    // 그룹에 opacity 0.2가 걸린 **검정** 선인데, 다크 카드에서 더 보이게
-    // 0.3으로 올렸다.
+    // 배경 격자 — 모양은 목업(197:59622 / Group 1096) 그대로, 색은 그래프
+    // 공통 보조선이다.
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
-      ..color = DataLabStyle.text.withOpacity(0.12);
+      ..color = DataLabStyle.chartLine;
 
     // 바깥 테두리 + **안쪽 링 하나**(목업은 바깥의 0.5 자리) + 중심에서
     // 각 축으로 뻗는 살.
@@ -680,6 +771,8 @@ class _RadarPainter extends CustomPainter {
       return path..close();
     }
 
+    // 육각형 안쪽 바탕 — 격자보다 먼저 깐다.
+    canvas.drawPath(ringAt(1), Paint()..color = DataLabStyle.radarFill);
     for (var i = 0; i < n; i++) {
       canvas.drawLine(c, pt(i, 1), grid);
     }
@@ -735,17 +828,22 @@ class DataLabHourClock extends StatelessWidget {
   /// 막대 세로 그라데이션(위 → 아래). 시간 카드 톤과 맞춘다.
   final List<Color> gradient;
 
+  /// 막대 높이 기준값. 비워 두면 [hours]의 최댓값 — 애니메이션 중에는
+  /// 비율(0~1)을 넘기고 1을 줘서 최댓값이 같이 움직이지 않게 한다.
+  final double? max;
+
   const DataLabHourClock({
     super.key,
     required this.hours,
     this.gradient = const [Color(0xFF8B5CF6), Color(0xFF5736B7)],
+    this.max,
   });
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size.infinite,
-      painter: _HourBarsPainter(hours: hours, gradient: gradient),
+      painter: _HourBarsPainter(hours: hours, gradient: gradient, max: max),
     );
   }
 }
@@ -763,8 +861,9 @@ void _paintThinBars(
   required double chartH,
   required double slot,
   required List<Color> gradient,
+  double? max,
 }) {
-  final maxV = values.fold<double>(0, (p, v) => v > p ? v : p);
+  final maxV = max ?? values.fold<double>(0, (p, v) => v > p ? v : p);
   // 막대 두께: 목업 절대값([_kBarW])을 상한으로 두되, 칸(slot)보다 두꺼우면
   // 서로 붙어버린다 → 칸 폭의 60%까지로 줄여 항상 사이 간격이 남게 한다.
   // 요일별(7칸)은 칸이 넓어 그대로 _kBarW, 시간대별(24칸)처럼 좁으면 얇아진다.
@@ -803,7 +902,8 @@ void _paintThinBars(
 class _HourBarsPainter extends CustomPainter {
   final List<double> hours;
   final List<Color> gradient;
-  _HourBarsPainter({required this.hours, required this.gradient});
+  final double? max;
+  _HourBarsPainter({required this.hours, required this.gradient, this.max});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -827,6 +927,7 @@ class _HourBarsPainter extends CustomPainter {
       chartH: chartH,
       slot: slot,
       gradient: gradient,
+      max: max,
     );
 
     // x축 바닥선 — 막대가 바닥에 걸리는 기준선을 가로로 긋는다.
@@ -834,14 +935,23 @@ class _HourBarsPainter extends CustomPainter {
       Offset(0, baseY),
       Offset(size.width, baseY),
       Paint()
-        ..color = DataLabStyle.tableLine
+        ..color = DataLabStyle.chartLine
         ..strokeWidth = 1,
     );
 
-    // 바닥 시각 라벨 — 모든 시간(0~23시)을 각 칸 가운데에 찍는다.
-    // 24칸이라 라벨이 촘촘하므로 폰트를 한 단계 줄이고, 양끝만 clamp.
-    final labelFont = math.min(_kAxisLabelFont, 8.0);
-    for (var h = 0; h < 24; h++) {
+    // 바닥 시각 라벨 — 0~23시를 각 칸 가운데에 찍는다. 24칸이라 축 라벨(12)
+    // 보다 한 단계 작은 [_kHourLabelFont]를 쓰고, 칸이 두 자리 숫자보다 좁은
+    // 폭(모바일 등)에서는 짝수 시만 찍어 글자가 겹치지 않게 한다. 양끝만 clamp.
+    const labelFont = _kHourLabelFont;
+    final widest = TextPainter(
+      text: TextSpan(
+        text: '23',
+        style: SDSTextStyle.regular.copyWith(fontSize: labelFont),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final step = slot >= widest.width + 2 ? 1 : 2;
+    for (var h = 0; h < 24; h += step) {
       final tp = TextPainter(
         text: TextSpan(
           text: '$h',
@@ -861,7 +971,7 @@ class _HourBarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HourBarsPainter old) =>
-      old.hours != hours || old.gradient != gradient;
+      old.hours != hours || old.gradient != gradient || old.max != max;
 }
 
 /// 범주형(요일 등) 막대 분포 — 시간대 막대(DataLabHourClock)와 **같은 바닥 기준**
@@ -877,7 +987,11 @@ class DataLabCategoryBars extends StatelessWidget {
     required this.values,
     required this.labels,
     this.gradient = const [Color(0xFF3D83ED), Color(0xFF234B87)],
+    this.max,
   });
+
+  /// 막대 높이 기준값([DataLabHourClock.max]와 같은 쓰임).
+  final double? max;
 
   @override
   Widget build(BuildContext context) {
@@ -887,6 +1001,7 @@ class DataLabCategoryBars extends StatelessWidget {
         values: values,
         labels: labels,
         gradient: gradient,
+        max: max,
       ),
     );
   }
@@ -896,10 +1011,12 @@ class _CategoryBarsPainter extends CustomPainter {
   final List<double> values;
   final List<String> labels;
   final List<Color> gradient;
+  final double? max;
   _CategoryBarsPainter({
     required this.values,
     required this.labels,
     required this.gradient,
+    this.max,
   });
 
   @override
@@ -922,6 +1039,16 @@ class _CategoryBarsPainter extends CustomPainter {
       chartH: chartH,
       slot: slot,
       gradient: gradient,
+      max: max,
+    );
+
+    // x축 바닥선 — 시간대 막대와 같은 선.
+    canvas.drawLine(
+      Offset(0, baseY),
+      Offset(size.width, baseY),
+      Paint()
+        ..color = DataLabStyle.chartLine
+        ..strokeWidth = 1,
     );
 
     for (var i = 0; i < n; i++) {
@@ -933,7 +1060,7 @@ class _CategoryBarsPainter extends CustomPainter {
             text: labels[i],
             style: SDSTextStyle.regular.copyWith(
               fontSize: _kAxisLabelFont,
-              color: DataLabStyle.subTextColor,
+              color: SDSColor.snowliveWhite.withOpacity(_kAxisLabelOpacity),
             ),
           ),
           textDirection: TextDirection.ltr,
@@ -945,5 +1072,8 @@ class _CategoryBarsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CategoryBarsPainter old) =>
-      old.values != values || old.labels != labels || old.gradient != gradient;
+      old.values != values ||
+      old.labels != labels ||
+      old.gradient != gradient ||
+      old.max != max;
 }

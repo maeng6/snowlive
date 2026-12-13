@@ -60,7 +60,8 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         children: [
           _scrollBody(context),
           // 체험 화면에서 들어왔을 때만 좌상단 ← 버튼(브라우저 뒤로가기와 동일).
-          if (widget.onBack != null)
+          // 앱 웹뷰는 네이티브 뒤로가기 바가 같은 일을 해서 숨긴다.
+          if (widget.onBack != null && !webIsInApp())
             Positioned(
               top: MediaQuery.of(context).padding.top + 8,
               left: (_tablet ? 24 : DataLabStyle.pagePadding) - 8,
@@ -133,7 +134,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
     style: SDSTextStyle.extraBold.copyWith(
       fontSize: 24,
       height: 29 / 24,
-      color: DataLabStyle.text,
+      color: SDSColor.snowliveWhite,
     ),
   );
 
@@ -145,7 +146,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
       style: SDSTextStyle.regular.copyWith(
         fontSize: 15,
         height: 16 / 13,
-        color: DataLabStyle.text,
+        color: SDSColor.snowliveWhite,
       ),
     ),
   );
@@ -179,7 +180,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   '시즌권 혜택',
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 16,
-                    color: DataLabStyle.text,
+                    color: SDSColor.snowliveWhite,
                   ),
                 ),
               ),
@@ -189,7 +190,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                   '라이딩 상세 데이터',
                   style: SDSTextStyle.regular.copyWith(
                     fontSize: _tablet ? 12 : 13,
-                    color: DataLabStyle.text,
+                    color: SDSColor.snowliveWhite,
                   ),
                 ),
               ),
@@ -221,7 +222,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
           title,
           style: SDSTextStyle.bold.copyWith(
             fontSize: _tablet ? 14 : 15,
-            color: DataLabStyle.text,
+            color: SDSColor.snowliveWhite,
           ),
         ),
         const SizedBox(height: 4),
@@ -239,7 +240,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               softWrap: false,
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _tablet ? 12 : 13,
-                color: DataLabStyle.text,
+                color: SDSColor.snowliveWhite,
               ),
             ),
           ),
@@ -282,7 +283,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DataLabCheck(onDark: false, checked: checked, size: 24),
+          DataLabCheck(checked: checked, size: 24),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -290,7 +291,7 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               style: SDSTextStyle.regular.copyWith(
                 fontSize: _tablet ? 13 : 14,
                 height: 20 / (_tablet ? 13 : 14),
-                color: DataLabStyle.text,
+                color: SDSColor.snowliveWhite,
               ),
             ),
           ),
@@ -367,8 +368,8 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         // 텍스트류 hover 공통 — 60%로 흐려진다.
         foregroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.hovered)
-              ? DataLabStyle.text.withOpacity(0.6)
-              : DataLabStyle.text,
+              ? SDSColor.snowliveWhite.withOpacity(0.6)
+              : SDSColor.snowliveWhite,
         ),
       ),
       child: Text(
@@ -419,8 +420,9 @@ class _BackButton extends StatelessWidget {
           child: const SizedBox(
             width: 44,
             height: 44,
-            child: Icon(Icons.arrow_back_ios_new_rounded,
-                size: 22, color: DataLabStyle.onPage),
+            child: Center(
+              child: DataLabIcon('back', size: 22, color: DataLabStyle.onPage),
+            ),
           ),
         ),
       );
