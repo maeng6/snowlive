@@ -683,8 +683,8 @@
 				DEVELOPMENT_TEAM = YZCR3239M7;
 				ENABLE_BITCODE = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FLUTTER_BUILD_NAME = 3.8.8;
-				FLUTTER_BUILD_NUMBER = 124;
+				FLUTTER_BUILD_NAME = 3.8.9;
+				FLUTTER_BUILD_NUMBER = 125;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "스노우라이브";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
@@ -833,8 +833,8 @@
 				DEVELOPMENT_TEAM = YZCR3239M7;
 				ENABLE_BITCODE = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FLUTTER_BUILD_NAME = 3.8.8;
-				FLUTTER_BUILD_NUMBER = 124;
+				FLUTTER_BUILD_NAME = 3.8.9;
+				FLUTTER_BUILD_NUMBER = 125;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "스노우라이브";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
@@ -875,8 +875,8 @@
 				DEVELOPMENT_TEAM = YZCR3239M7;
 				ENABLE_BITCODE = NO;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				FLUTTER_BUILD_NAME = 3.8.8;
-				FLUTTER_BUILD_NUMBER = 124;
+				FLUTTER_BUILD_NAME = 3.8.9;
+				FLUTTER_BUILD_NUMBER = 125;
 				INFOPLIST_FILE = Runner/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "스노우라이브";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.sports";
