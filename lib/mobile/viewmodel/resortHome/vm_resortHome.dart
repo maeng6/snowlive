@@ -2270,7 +2270,13 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final uid = userId is int ? userId : int.tryParse('$userId');
       if (uid == null) return;
       _polygonRiding ??= PolygonRidingController(uid)
-        ..onLog = ((m) => _dlog('[POLY] $m'))
+        // 세션판별 로그는 release 포함 '모든 빌드'에서 업로드 라이딩로그에 담기도록 무조건 print.
+        // (print → main()의 Zone 후킹 → RideLogRecorder 기록. _dlog는 kDebugMode 전용이라
+        //  실유저 로그에 세션시작/종료/커밋/게이트탈락/진입재앵커가 하나도 안 남던 문제를 해소.)
+        ..onLog = ((m) {
+          // ignore: avoid_print
+          print('[POLY] $m');
+        })
         // 폴리곤(신 방식) 에러 → 서버 에러로그 + 기기 로그 업로드(어드민 에러 리스트에 적재).
         ..onError = ((rt, msg) => _sendLiveLog(
               userId: uid,

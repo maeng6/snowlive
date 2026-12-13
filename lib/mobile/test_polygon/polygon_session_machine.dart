@@ -182,6 +182,12 @@ class PolygonSessionMachine {
           if (buf.isEmpty) {
             buf.add(_EntryPt(p, t, alt, pr));
           } else if (pr < buf.first.pr - entryRetreatRatio) {
+            // 진입 앵커보다 뒤로 감(리프트 상행/역행) → 재앵커. 세션이 시작 안 되는 사유로 남긴다.
+            // ⚠️ 단, 리프트가 폴리곤 안을 '연속 상행'하면 매 점 재앵커(1Hz 스팸)가 되므로,
+            //    버퍼에 전진 시도가 2점 이상 쌓였다가 되돌아간 '의미있는 역행'일 때만 1줄 남긴다.
+            if (buf.length >= 2) {
+              _log('↩ 진입재앵커 ${s.name} (pr ${buf.first.pr.toStringAsFixed(2)}→${pr.toStringAsFixed(2)}, 역행=리프트/후진)');
+            }
             buf
               ..clear()
               ..add(_EntryPt(p, t, alt, pr));
@@ -414,14 +420,34 @@ class PolygonSessionMachine {
     // 상대(축길이×비율)와 절대 중 큰 값 — 긴 슬로프에선 축곡률로 횡단이 수십m 진행률을 만들어서.
     // 🧪 테스트 리조트(relaxGates)는 순하강/고도하강/커버리지하한 게이트를 면제 —
     // 평탄한 QA 위치에서도 짧은 세션이 커밋되게 한다(지터 가드만 유지).
-    final cands = _cluster
-        .where((c) =>
-            relaxGates ||
-            (c.coverageM >= noiseFloorM &&
-                !_isJitter(c) &&  // GPS 지터(제자리 튐)로 생긴 가짜 세션 제외
-                _netDescent(c) >= math.max(minDescentM, minDescentRatio * c.s.axisLen) &&
-                _altDescends(c)))
-        .toList();
+    // 🔎 세션판별 로그: 종료된 각 후보가 커밋 게이트를 '왜' 통과/탈락했는지 값과 함께 남긴다.
+    //    (release 포함 업로드 로그에서 미커밋 원인 추적용 — 어느 게이트에서 떨어졌는지 전부 보인다.)
+    final cands = <_Cand>[];
+    for (final c in _cluster) {
+      final covOk = c.coverageM >= noiseFloorM;
+      final jit = _isJitter(c);
+      final needDesc = math.max(minDescentM, minDescentRatio * c.s.axisLen);
+      final net = _netDescent(c);
+      final netOk = net >= needDesc;
+      final altOk = _altDescends(c);
+      final pass = relaxGates || (covOk && !jit && netOk && altOk);
+      if (pass) {
+        cands.add(c);
+        _log('◻ 게이트통과 ${c.s.name} (${c.reason}) '
+            'cov=${c.coverageM.toStringAsFixed(0)}m/${noiseFloorM.toStringAsFixed(0)} '
+            '순하강=${net.toStringAsFixed(0)}m/${needDesc.toStringAsFixed(0)} '
+            '고도하강=$altOk 지터=$jit p80속도=${_rideSpeedP80(c).toStringAsFixed(0)}km/h '
+            '곡률=${_curvature(c).toStringAsFixed(2)}${relaxGates ? " [relax]" : ""}');
+      } else {
+        final why = <String>[];
+        if (!covOk) why.add('커버리지<하한(${c.coverageM.toStringAsFixed(0)}<${noiseFloorM.toStringAsFixed(0)}m)');
+        if (jit) why.add('지터(곡률=${_curvature(c).toStringAsFixed(2)}≥2.5·고도하강<${jitterExemptDescentM.toStringAsFixed(0)}m)');
+        if (!netOk) why.add('순하강부족(${net.toStringAsFixed(0)}<${needDesc.toStringAsFixed(0)}m)');
+        if (!altOk) why.add('고도미하강(p80속도=${_rideSpeedP80(c).toStringAsFixed(0)}km/h<${skiSpeedKmh.toStringAsFixed(0)}·곡률=${_curvature(c).toStringAsFixed(2)})');
+        _log('✕ 게이트탈락 ${c.s.name} (${c.reason}) maxPr=${c.maxProgress.toStringAsFixed(2)} '
+            '점=${c.track.length} → ${why.join(', ')}');
+      }
+    }
     final Map<int, _Cand> best = {};
     for (final c in cands) {
       final covr = c.covRatio;
@@ -500,12 +526,6 @@ class PolygonSessionMachine {
       }
       onCommit?.call(ev);
       _log('✅ 커밋 ${c.s.name} (${c.reason}) 진행률 ${(c.covRatio * 100).toStringAsFixed(0)}% cov ${c.coverageM.toStringAsFixed(0)}m 거리 ${dist.toStringAsFixed(0)}m');
-    }
-    // 폐기된 노이즈 후보 로그
-    for (final c in _cluster) {
-      if (c.coverageM < noiseFloorM) {
-        _log('✕ 폐기 ${c.s.name} (${c.reason}, cov ${c.coverageM.toStringAsFixed(0)}m < 하한)');
-      }
     }
     _cluster.clear();
   }
