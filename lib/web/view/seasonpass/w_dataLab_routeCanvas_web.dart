@@ -353,15 +353,17 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
         _saveModeItem(
           '이미지',
           DataLabIcon(
-            'photo',
-            asset: 'assets/imgs/icons/icon_community_photo.svg',
+            'image',
             size: 20,
             color: !widget.videoMode ? SDSColor.gray900 : SDSColor.gray400,
           ),
           !widget.videoMode,
           () => widget.onVideoModeChanged(false),
         ),
-        const SizedBox(width: 10),
+        // 항목 사이 구분선 1×16 · gray100
+        const SizedBox(width: 8),
+        Container(width: 1, height: 16, color: SDSColor.gray100),
+        const SizedBox(width: 8),
         _saveModeItem(
           '영상',
           DataLabIcon(
@@ -397,7 +399,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: SDSTextStyle.bold.copyWith(
+              style: SDSTextStyle.regular.copyWith(
                 fontSize: 12,
                 height: 14 / 12,
                 color: on ? SDSColor.gray900 : SDSColor.gray400,

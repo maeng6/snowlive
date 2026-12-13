@@ -222,18 +222,31 @@
       // 하단 — 이미지/영상 토글 바로 위. 화면이 토글 위치(panelBottom = 토글 바닥 + 높이 + 간격)를
       // 넘기면 그대로, 없으면 140.
       var _pb=(typeof panelBottom==='number'&&isFinite(panelBottom))?panelBottom:140;
-      panel.style.cssText='position:absolute;left:10px;right:10px;bottom:'+_pb+'px;z-index:30;display:none;'+
-        'padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.96);border:1px solid #ECECEC;'+
-        'box-shadow:0 2px 10px rgba(0,0,0,.18);align-items:center;gap:10px';
+      // 디자인은 3D 루트(지형) 재생 바와 같다: 반투명 흰 유리 알약(블러) · 회색 트랙에 지나온 쪽만
+      // 스노우라이브 블루 · 흰 테두리 파란 손잡이. 가운데 정렬, 최대 520.
+      if(!document.getElementById('sn-bg-style')){
+        var st=document.createElement('style'); st.id='sn-bg-style';
+        st.textContent='.sn-bg-panel input[type=range]{flex:1;min-width:0;-webkit-appearance:none;appearance:none;height:16px;background:transparent;cursor:pointer;--p:0%;margin:0}'+
+          '.sn-bg-panel input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,#3D83ED 0 var(--p),#D3D9E3 var(--p) 100%)}'+
+          '.sn-bg-panel input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:#D3D9E3}'+
+          '.sn-bg-panel input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:#3D83ED}'+
+          '.sn-bg-panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#3D83ED;border:2px solid #fff;margin-top:-6px;box-shadow:0 1px 3px rgba(10,26,58,.25)}'+
+          '.sn-bg-panel input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#3D83ED;border:2px solid #fff;box-shadow:0 1px 3px rgba(10,26,58,.25)}';
+        document.head.appendChild(st);
+      }
+      panel.style.cssText='position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100% - 32px),520px);bottom:'+_pb+'px;z-index:30;display:none;'+
+        'box-sizing:border-box;height:50px;padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.62);'+
+        'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.7);'+
+        'box-shadow:0 6px 24px rgba(60,45,30,.08);align-items:center;gap:12px';
       var lab=document.createElement('span'); lab.textContent='진하기';
-      lab.style.cssText='font:700 12px Pretendard,sans-serif;color:#111;white-space:nowrap';
+      lab.style.cssText='font:600 13px Pretendard,sans-serif;color:#0A1A3A;white-space:nowrap';
       var slider=document.createElement('input'); slider.type='range';
       slider.min='0'; slider.max='0.6'; slider.step='0.02'; slider.value=String(_snWhiteOpacity());
-      slider.style.cssText='flex:1;accent-color:#2E90FA;min-width:0';
       var val=document.createElement('span');
-      val.style.cssText='font:700 12px Pretendard,sans-serif;color:#2E90FA;width:40px;text-align:right';
+      val.style.cssText='font:600 12px Pretendard,sans-serif;color:rgba(10,26,58,.78);width:38px;text-align:right;font-variant-numeric:tabular-nums';
       function pct(v){ return Math.round(v/0.6*100)+'%'; }
-      val.textContent=pct(parseFloat(slider.value)||0);
+      function fill(v){ slider.style.setProperty('--p', (v/0.6*100).toFixed(1)+'%'); }
+      val.textContent=pct(parseFloat(slider.value)||0); fill(parseFloat(slider.value)||0);
       panel.appendChild(lab); panel.appendChild(slider); panel.appendChild(val);
       // 열리면 '배경' 버튼 색 반전(검정 채움+흰 글자) — 다른 토글 알약과 동일 피드백.
       function _notify(open){ try{ if(typeof window.snowliveMapBgChanged==='function') window.snowliveMapBgChanged(open); }catch(_){ } }
@@ -252,7 +265,7 @@
       // 패널 내부(슬라이더 등) 터치는 닫기로 전파되지 않게.
       panel.addEventListener('click', function(e){ e.stopPropagation(); });
       slider.addEventListener('input', function(){
-        var v=parseFloat(slider.value)||0; val.textContent=pct(v);
+        var v=parseFloat(slider.value)||0; val.textContent=pct(v); fill(v);
         localStorage.setItem('sn_map_white_opacity', String(v));
         (rects||[]).forEach(function(r){ try{ r.setOptions({fillOpacity:v}); }catch(_){ } });
       });
