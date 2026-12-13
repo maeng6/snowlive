@@ -250,15 +250,15 @@ class PolygonSessionMachine {
             c.maxProgress = pr;
             c.maxProgIdx = c.track.length - 1;
           }
-          // 연속 역행 누적: 뒤로 가면 쌓고, 앞으로(또는 정체) 가면 0으로 리셋.
-          // 폴리곤 내부에서 리프트 타고 올라갔다 내려오면 밴드(bandM=25m) 초과 후퇴로 세션이
-          // 분리돼 재하강이 새 커밋이 된다. (S자 카빙의 순간 역행은 곧 전진으로 리셋돼 안 쌓임)
-          if (pr < c.lastPr - 1e-9) {
-            c.retreatM += (c.lastPr - pr) * s.axisLen;
-          } else {
-            c.retreatM = 0;
-          }
+          // 연속 역행 = '세션 최고 진행률 대비' 되돌아간 거리(m). 폴리곤 내부에서 리프트로
+          // 되올라가면 밴드(bandM=25m) 초과 후퇴로 세션이 분리돼 재하강이 새 커밋이 된다.
+          // ⚠️ 과거: 증분 누적(뒤로 가면 += / 전진·정체면 0 리셋)이라, 느린 리프트가 폴리곤을
+          //    통과할 때 GPS 노이즈의 미세 전진에 매번 0으로 리셋돼 25m를 못 채우고 세션이
+          //    안 끊겼다(한 기록에 하강 2개+리프트가 통째로 뭉침, 예: 32887). → '피크 대비'로
+          //    바꾼다. 최고점은 전진에만 갱신되므로 노이즈 전진이 후퇴 누적을 못 지운다.
+          //    (S자 카빙의 순간 역행은 피크 근처라 25m 미만 → 안 끊김, 기존 의도 유지)
           c.lastPr = pr;
+          c.retreatM = (c.maxProgress - pr) * s.axisLen;
           if (c.retreatM >= bandM) {
             _end(c, t, '연속후퇴');
           }
@@ -414,6 +414,29 @@ class PolygonSessionMachine {
     return true;
   }
 
+  /// 곤돌라(하행)로 생긴 가짜 세션. 곤돌라는 케이블에 매달려 '완전 직선(곡률≈1.0)'으로
+  /// '거의 일정한 느린 속도(~10km/h)'로 내려온다. 슬로프 폴리곤이 곤돌라 라인과 겹치면
+  /// 고도↓+진행률↑이라 하강으로 오인 커밋됨(예: 델타2 33186/33189). 실제 스키는 턴 때문에
+  /// 곡률>1.1이고 속도 변동이 크다 → (완전직선 + 저속 + 속도 거의 무변동)이면 곤돌라로 드롭.
+  bool _isGondola(_Cand c) {
+    final n = c.track.length;
+    if (n < 15) return false;                 // 너무 짧으면 판단 보류(짧은 직활강 보호)
+    if (_curvature(c) > 1.12) return false;   // 조금이라도 휘면(턴) 스키로 본다
+    // 점간 속도(km/h) 평균·표준편차
+    final sp = <double>[];
+    for (int i = 1; i < n; i++) {
+      final dt = c.trackT[i].difference(c.trackT[i - 1]).inMilliseconds / 1000.0;
+      if (dt > 0) sp.add(metersBetween(c.track[i - 1], c.track[i]) / dt * 3.6);
+    }
+    if (sp.length < 10) return false;
+    final mean = sp.reduce((a, b) => a + b) / sp.length;
+    if (mean <= 0 || mean >= 18.0) return false;   // 곤돌라 속도대(~5~15km/h) 밖이면 스키
+    double v = 0;
+    for (final x in sp) v += (x - mean) * (x - mean);
+    final cov = math.sqrt(v / sp.length) / mean;   // 변동계수(=std/mean)
+    return cov < 0.22;                              // 속도가 거의 일정 → 곤돌라
+  }
+
   /// 종료된 후보 그룹을 시간포함(nesting) 기반으로 dedup → 커밋
   void _finalizeGroup() {
     // 커버리지 하한 + 순 하강량 하한(리프트/역행/횡단처럼 하강 없는 세션 배제).
@@ -430,7 +453,8 @@ class PolygonSessionMachine {
       final net = _netDescent(c);
       final netOk = net >= needDesc;
       final altOk = _altDescends(c);
-      final pass = relaxGates || (covOk && !jit && netOk && altOk);
+      final gon = _isGondola(c);   // 곤돌라(직선·정속 하행)는 테스트리조트에서도 항상 드롭
+      final pass = !gon && (relaxGates || (covOk && !jit && netOk && altOk));
       if (pass) {
         cands.add(c);
         _log('◻ 게이트통과 ${c.s.name} (${c.reason}) '
@@ -440,6 +464,7 @@ class PolygonSessionMachine {
             '곡률=${_curvature(c).toStringAsFixed(2)}${relaxGates ? " [relax]" : ""}');
       } else {
         final why = <String>[];
+        if (gon) why.add('곤돌라(곡률=${_curvature(c).toStringAsFixed(2)}≈직선·정속저속)');
         if (!covOk) why.add('커버리지<하한(${c.coverageM.toStringAsFixed(0)}<${noiseFloorM.toStringAsFixed(0)}m)');
         if (jit) why.add('지터(곡률=${_curvature(c).toStringAsFixed(2)}≥2.5·고도하강<${jitterExemptDescentM.toStringAsFixed(0)}m)');
         if (!netOk) why.add('순하강부족(${net.toStringAsFixed(0)}<${needDesc.toStringAsFixed(0)}m)');

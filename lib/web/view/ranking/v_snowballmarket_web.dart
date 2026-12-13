@@ -2,6 +2,7 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_snowball.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
+import 'package:com.snowlive/web/view/ranking/w_snowball_item_sheet_web.dart';
 import 'package:com.snowlive/web/view/ranking/w_snowball_web_common.dart';
 import 'package:com.snowlive/web/viewmodel/ranking/vm_snowball_web.dart';
 import 'package:com.snowlive/web/widget/w_network_image_web.dart';
@@ -10,6 +11,11 @@ import 'package:get/get.dart';
 
 /// 웹 눈송이 상점 홈 — `#/snowball-market`.
 /// 앱 [SnowballMarketHomeView]와 동일한 구성·문구·애셋을 세로(폰) 레이아웃으로 재현.
+/// 순서: 히어로 → 브랜드 미션 → 내가 획득한 눈송이 → 교환 가능한 경품(그리드, '참여 방법'
+/// 시트) → 함께 하는 브랜드 → 안내사항.
+///
+/// 앱과 다른 점은 하단 버튼 하나다. 웹에는 `눈송이 pay`가 없고 `눈송이 상점 참여하기`가
+/// 스노우라이브 앱으로 보낸다(눈송이는 앱에서 라이브를 켜야 모인다).
 class SnowballMarketHomeViewWeb extends StatefulWidget {
   const SnowballMarketHomeViewWeb({super.key});
 
@@ -17,6 +23,12 @@ class SnowballMarketHomeViewWeb extends StatefulWidget {
   State<SnowballMarketHomeViewWeb> createState() =>
       _SnowballMarketHomeViewWebState();
 }
+
+/// 본문 영역이 이 폭 이상이면 넓은 화면 배치, 미만이면 앱과 같은 폰 배치.
+/// (화면 폭이 아니라 GNB를 뺀 본문 폭 기준이라 사이드바가 있어도 맞게 갈린다.)
+const double _kWideBreakpoint = 960;
+const double _kWideMaxWidth = 1120;
+const double _kWidePad = 32;
 
 class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
   final SnowballShopViewModelWeb vm = Get.find<SnowballShopViewModelWeb>();
@@ -31,12 +43,41 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
     await vm.fetchHome();
     await vm.fetchUserRecords();
     await vm.fetchSponsors(); // 게스트도 브랜드가 보이도록 공개 엔드포인트로 별도 로드
+    // 경품 그리드(일반 상점 목록) 첫 페이지 — 앱 홈과 같은 조건.
+    await vm.fetchShop(isTierOnly: false, isForMission: false);
+  }
+
+  /// 스크롤 끝에 가까워지면 경품 다음 페이지를 이어 받는다(앱 `_onScroll`과 동일).
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.pixels >= n.metrics.maxScrollExtent - 200 &&
+        vm.hasMore &&
+        !vm.isMoreLoading.value) {
+      vm.fetchNextPageShop();
+    }
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final wide = constraints.maxWidth >= _kWideBreakpoint;
+      return _buildScaffold(wide);
+    });
+  }
+
+  /// 마지막 빌드 기준 넓은 화면 배치 여부(참여 방법을 팝업/바텀시트 중 무엇으로 띄울지).
+  bool _wide = false;
+
+  Widget _buildScaffold(bool wide) {
+    _wide = wide;
     return SnowballPhoneScaffold(
-      bottomBar: Obx(() => vm.canEnterShop ? _bottomBar() : const SizedBox.shrink()),
+      maxWidth: wide ? _kWideMaxWidth : kSnowballPhoneWidth,
+      // 웹(넓은 화면)은 GNB로 이동하므로 뒤로가기 버튼을 두지 않는다.
+      showBack: !wide,
+      // 넓은 화면은 참여 버튼을 본문(내가 획득한 눈송이 옆)에 두고 하단 고정 바는 없앤다.
+      bottomBar: wide
+          ? null
+          : Obx(() => vm.canEnterShop ? _bottomBar() : const SizedBox.shrink()),
       child: Obx(() {
         // 상점 공개 게이트 — 어드민 설정(Firestore)이 로드될 때까지 로딩, 이후 입장 판정.
         if (!vm.marketLoaded) {
@@ -63,31 +104,156 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
           color: Colors.white,
           backgroundColor: SDSColor.snowliveBlue,
           onRefresh: _load,
-          child: ListView(
-            padding: const EdgeInsets.only(top: 8, bottom: 24),
-            children: [
-              _hero(),
-              const SizedBox(height: 20),
-              // 어드민에서 '브랜드 미션 노출'을 끄면 이 영역 전체를 숨긴다.
-              Obx(() => vm.brandMissionVisible
-                  ? Column(children: [_brandMissionSection(), const SizedBox(height: 96)])
-                  : const SizedBox(height: 20)),
-              _myRecordsSection(),
-              const SizedBox(height: 96),
-              _participationSection(),
-              const SizedBox(height: 16),
-              _useStoreCard(),
-              const SizedBox(height: 96),
-              _storySection(),
-              const SizedBox(height: 96),
-              _sponsorSection(),
-              const SizedBox(height: 60),
-              _noticeSection(),
-              const SizedBox(height: 40),
-            ],
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: ListView(
+              padding: EdgeInsets.only(top: wide ? 40 : 8, bottom: 24),
+              children: wide ? _wideChildren() : [
+                _hero(),
+                const SizedBox(height: 20),
+                // 어드민에서 '브랜드 미션 노출'을 끄면 이 영역 전체를 숨긴다.
+                Obx(() => vm.brandMissionVisible
+                    ? _brandMissionSection()
+                    : const SizedBox.shrink()),
+                const SizedBox(height: 48),
+                _myRecordsSection(),
+                const SizedBox(height: 48),
+                _prizeSection(),
+                const SizedBox(height: 96),
+                _sponsorSection(),
+                const SizedBox(height: 60),
+                _noticeSection(),
+                const SizedBox(height: 40),
+              ],
+            ),
           ),
         );
       }),
+    );
+  }
+
+  // ── 넓은 화면 배치
+  // 1행: 히어로(폰 폭 그대로) | 내가 획득한 눈송이 + 참여 버튼
+  // 2행: 브랜드 미션 카드(가로) → 경품 6열 → 브랜드 4열 → 안내사항
+  List<Widget> _wideChildren() {
+    return [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: _kWidePad),
+        // 오른쪽 패널을 히어로와 같은 높이로 늘려 위아래 끝을 맞춘다
+        // (패널 안에서 참여 버튼은 맨 아래 = 히어로 일러스트 하단과 같은 선).
+        child: IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(width: kSnowballPhoneWidth, child: _hero()),
+            const SizedBox(width: 40),
+            Expanded(child: _wideSidePanel()),
+          ]),
+        ),
+      ),
+      Obx(() => vm.brandMissionVisible
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(_kWidePad, 72, _kWidePad, 0),
+              child: _brandMissionWide(),
+            )
+          : const SizedBox.shrink()),
+      const SizedBox(height: 72),
+      _prizeSection(columns: 6, hPad: _kWidePad),
+      const SizedBox(height: 96),
+      _sponsorSection(columns: 4, hPad: _kWidePad),
+      const SizedBox(height: 60),
+      _noticeSection(hPad: _kWidePad),
+      const SizedBox(height: 48),
+    ];
+  }
+
+  /// 넓은 화면 첫 줄 오른쪽 패널: 내가 획득한 눈송이 → 참여 방법 3단계 → 참여 버튼.
+  Widget _wideSidePanel() {
+    Widget step(String n, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(children: [
+            Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12), shape: BoxShape.circle),
+              child: Text(n,
+                  style: SDSTextStyle.bold.copyWith(fontSize: 12, color: Colors.white)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(text,
+                  style: SDSTextStyle.regular
+                      .copyWith(fontSize: 14, color: Colors.white.withOpacity(0.8))),
+            ),
+          ]),
+        );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF141F30),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withOpacity(0.08)),
+      ),
+      padding: const EdgeInsets.all(32),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _myRecordsSection(wide: true),
+        const SizedBox(height: 32),
+        Divider(height: 1, color: Colors.white.withOpacity(0.08)),
+        const SizedBox(height: 28),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('참여 방법',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: _openGuideSheet,
+              child: Text('자세히',
+                  style: SDSTextStyle.bold
+                      .copyWith(fontSize: 13, color: Colors.white.withOpacity(0.6))),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        step('1', '스노우라이브 앱에서 라이브를 켜요.'),
+        step('2', '휘닉스 파크를 달리며 하얀·황금 눈송이를 모아요.'),
+        step('3', '호크 리프트 옆 눈송이 상점에서 경품으로 교환해요.'),
+        const Spacer(),
+        const SizedBox(height: 24),
+        _joinButton(),
+      ]),
+    );
+  }
+
+  /// 넓은 화면용 브랜드 미션: 왼쪽 문구·버튼, 오른쪽 배너.
+  Widget _brandMissionWide() {
+    return Container(
+      decoration:
+          BoxDecoration(color: const Color(0xFF18273E), borderRadius: BorderRadius.circular(16)),
+      padding: const EdgeInsets.all(32),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('브랜드 미션',
+                style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text('주어진 미션을 빠르게 완수하고,\n25/26 신상 의류의 주인이 될 기회를 잡아라!',
+                style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 15, height: 1.5)),
+            const SizedBox(height: 24),
+            SizedBox(width: 240, child: _brandMissionButton()),
+          ]),
+        ),
+        const SizedBox(width: 32),
+        SizedBox(
+          width: 420,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: _goBrand,
+              child: _img('brand_banner', 'icon_snowballshop_store_brand.png'),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -219,24 +385,25 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 20, left: 40, right: 40),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _goBrand,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                Text('브랜드 미션 보러가기',
-                    style: SDSTextStyle.extraBold.copyWith(color: Colors.black, fontSize: 13)),
-                _img('brand_arrow', 'icon_snowballshop_arrow_b.png', width: 16, height: 16),
-              ]),
-            ),
-          ),
+          child: SizedBox(width: double.infinity, child: _brandMissionButton()),
         ),
+      ]),
+    );
+  }
+
+  Widget _brandMissionButton() {
+    return ElevatedButton(
+      onPressed: _goBrand,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('브랜드 미션 보러가기',
+            style: SDSTextStyle.extraBold.copyWith(color: Colors.black, fontSize: 13)),
+        _img('brand_arrow', 'icon_snowballshop_arrow_b.png', width: 16, height: 16),
       ]),
     );
   }
@@ -247,13 +414,15 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
   }
 
   // ── 내가 획득한 눈송이(최대 3개 + 새로고침/자세히)
-  Widget _myRecordsSection() {
-    return Column(children: [
+  Widget _myRecordsSection({bool wide = false}) {
+    return Column(
+        crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+        children: [
       const Text('내가 획득한 눈송이',
           style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
       const SizedBox(height: 16),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: EdgeInsets.symmetric(horizontal: wide ? 0 : 16),
         child: Obx(() {
           final records = vm.userSnowballRecords;
           final preview = records.take(3).toList();
@@ -263,7 +432,9 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
             else
               for (final r in preview) ...[_recordBox(r), const SizedBox(height: 8)],
             const SizedBox(height: 12),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(
+                mainAxisAlignment: wide ? MainAxisAlignment.start : MainAxisAlignment.center,
+                children: [
               ElevatedButton(
                 onPressed: () async {
                   await vm.fetchUserRecords();
@@ -393,109 +564,279 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
     );
   }
 
-  // ── 눈송이 상점 이용하기 카드
-  // ── 눈송이 상점 참여 방법 (앱 SnowballMarketHomeView와 동일: '눈송이 모으기' 카드)
-  Widget _participationSection() {
+  // ── 교환 가능한 경품: 타이틀 줄 오른쪽 '참여 방법' 링크 + 3열 그리드(앱과 동일)
+  Widget _prizeSection({int columns = 3, double hPad = 16}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: hPad),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: 16),
-          child: Text('눈송이 상점 참여 방법',
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('교환 가능한 경품',
               style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-        ),
-        Container(
-          width: double.infinity,
-          decoration:
-              BoxDecoration(color: const Color(0xFF18273E), borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
-          child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              _img('collect_white_ball', 'icon_snowballshop_whiteball.png', height: 60),
-              const SizedBox(width: 6),
-              _img('collect_gold_ball', 'icon_snowballshop_goldball.png', height: 60),
-            ]),
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8, top: 16),
-              child: Text('눈송이 모으기',
-                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-            ),
-            Text('라이브를 켜고 휘닉스 파크에서 라이딩 시 일정 확률로\n하얀 눈송이 혹은 황금 눈송이를 획득할 수 있어요!',
-                textAlign: TextAlign.center,
-                style: SDSTextStyle.regular.copyWith(color: Colors.white.withOpacity(0.6), fontSize: 13)),
-            const SizedBox(height: 8),
-            Text('단, 황금 눈송이는 1시간에 한 번 랜덤으로 등장해요.\n황금 눈송이가 내리는 위치는 매시 정각마다\n눈송이 상점에서 알려드릴게요.',
-                textAlign: TextAlign.center,
-                style: SDSTextStyle.regular.copyWith(color: const Color(0xFFBDD7FF), fontSize: 13)),
-          ]),
-        ),
-      ]),
-    );
-  }
-
-  Widget _useStoreCard() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        width: double.infinity,
-        decoration:
-            BoxDecoration(color: const Color(0xFF18273E), borderRadius: BorderRadius.circular(12)),
-        padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
-        child: Column(children: [
-          _img('use_store_banner', 'icon_snowballshop_store_banner.png', height: 100),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8, top: 16),
-            child: Text('눈송이 상점 이용하기',
-                style: SDSTextStyle.bold.copyWith(color: Colors.white, fontSize: 16)),
-          ),
-          Text('획득한 눈송이로 경품을 교환할 수 있어요.\n호크 리프트 옆 눈송이 상점을 방문해 주세요.',
-              textAlign: TextAlign.center,
-              style: SDSTextStyle.regular.copyWith(color: Colors.white.withOpacity(0.6), fontSize: 13)),
-          const SizedBox(height: 8),
-          Text('경품 교환 후 취소 및 변경이 불가능하니\n신중하게 골라주세요!',
-              textAlign: TextAlign.center,
-              style: SDSTextStyle.regular.copyWith(color: const Color(0xFFBDD7FF), fontSize: 13)),
-        ]),
-      ),
-    );
-  }
-
-  // ── 눈송이 상점 이야기
-  Widget _storySection() {
-    return Column(children: [
-      const Text('눈송이 상점 이야기',
-          style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-      Text('눈송이를 모아 스노빌리지 친구들이\n여름을 날 수 있도록 도와주세요!',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 13)),
-      const SizedBox(height: 16),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Stack(children: [
-          _img('story_bg', 'img_snowballshop_store_bottom_image2.png'),
-          Positioned.fill(
-            bottom: 20,
-            child: Center(
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _openGuideSheet,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 40),
-                child: Text(
-                  '안녕하세요?\n저는 눈송이를 찾아 전국을 유랑하는\n상인 하람이에요.\n\n저의 고향 스노빌리지에서는\n제가 눈송이를 가득 싣고 오기를\n애타게 기다리고 있어요.\n\n눈송이가 왜 필요하냐구요?\n\n눈송이는 우리 스노 친구들이 더운 여름을 견디기 위해 꼭 필요한 자원이랍니다.\n그래서 저는 이번 겨울 최대한 많은 눈송이를 모으기 위해 전국을 유랑하고 있어요.\n\n그런데 이번 겨울 휘닉스 파크에서 대량의 눈송이가 내린다는 예보가 있지 뭐에요?\n제가 다양한 선물을 가지고 왔으니, 여러분이 힘을 합쳐 눈송이를 모아서 가져와주세요!\n\n눈송이 값은 섭섭치 않게 쳐드릴게요~',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Color(0xFF111111), fontSize: 14),
-                ),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(children: [
+                  Text('참여 방법',
+                      style: SDSTextStyle.bold
+                          .copyWith(fontSize: 13, color: Colors.white.withOpacity(0.7))),
+                  const SizedBox(width: 4),
+                  Icon(Icons.arrow_forward_ios_rounded,
+                      size: 12, color: Colors.white.withOpacity(0.7)),
+                ]),
               ),
             ),
           ),
         ]),
-      ),
-    ]);
+        const SizedBox(height: 16),
+        _prizeGrid(columns),
+      ]),
+    );
   }
 
+  Widget _prizeGrid(int columns) {
+    return Obx(() {
+      final items = vm.shopItems.toList();
+      if (vm.isLoading.value && items.isEmpty) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 40),
+          child: Center(
+            child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white54)),
+          ),
+        );
+      }
+      if (items.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 40),
+          child: Center(
+            child: Text('준비 중인 경품이 없어요',
+                style: SDSTextStyle.regular
+                    .copyWith(fontSize: 14, color: Colors.white.withOpacity(0.6))),
+          ),
+        );
+      }
+      return Column(children: [
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: columns > 3 ? 16 : 10,
+            childAspectRatio: 0.72, // 이미지(정사각) + 상품명 2줄 기준
+          ),
+          itemCount: items.length,
+          itemBuilder: (_, i) => _prizeCard(items[i]),
+        ),
+        if (vm.isMoreLoading.value)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white54)),
+            ),
+          ),
+      ]);
+    });
+  }
+
+  /// 그리드 한 칸: 정사각 이미지 + 상품명(앱처럼 가격·잔여 수량은 숨김). 품절이면 어둡게 덮는다.
+  Widget _prizeCard(SnowballShopItem item) {
+    final soldOut = item.itemCount == 0;
+    return MouseRegion(
+      cursor: soldOut ? SystemMouseCursors.basic : SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: soldOut ? null : () => _openPrize(item),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Stack(fit: StackFit.expand, children: [
+                Container(color: Colors.white),
+                WebNetworkImage(
+                  url: item.imageUrl,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  fallback:
+                      Image.asset('assets/imgs/imgs/img_flea_default.png', fit: BoxFit.cover),
+                ),
+                if (soldOut) Container(color: SDSColor.sBlue900.withOpacity(0.8)),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: Text(item.name ?? '상품 이름',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: SDSTextStyle.bold.copyWith(fontSize: 12, color: Colors.white)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  /// 목록이 갱신됐을 수 있으니 최신 수량으로 다시 확인한 뒤 상세·교환 시트를 띄운다(앱과 동일).
+  void _openPrize(SnowballShopItem item) {
+    final latest = vm.shopItems.firstWhereOrNull((u) => u.snowballItemId == item.snowballItemId);
+    if ((latest?.itemCount ?? 0) == 0) return;
+    showSnowballItemSheetWeb(context, latest!);
+  }
+
+  /// '참여 방법' → 눈송이 모으기 / 눈송이 상점 이용하기 안내 시트(앱 `_openGuideBottomSheet`).
+  /// 넓은 화면은 가운데 팝업(두 카드 가로 배치), 폰 배치는 앱처럼 바텀시트.
+  void _openGuideSheet() {
+    if (_wide) {
+      showDialog(
+        context: context,
+        barrierColor: Colors.black.withOpacity(0.6),
+        builder: (ctx) => Dialog(
+          backgroundColor: const Color(0xFF0F1A2B),
+          insetPadding: const EdgeInsets.all(24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  const SizedBox(width: 40),
+                  Expanded(
+                    child: Text('눈송이 상점 참여 방법',
+                        textAlign: TextAlign.center,
+                        style: SDSTextStyle.bold.copyWith(color: Colors.white, fontSize: 18)),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: Icon(Icons.close, color: Colors.white.withOpacity(0.7), size: 22),
+                    splashRadius: 20,
+                  ),
+                ]),
+                const SizedBox(height: 16),
+                IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(child: _guideCollectBox()),
+                    const SizedBox(width: 16),
+                    Expanded(child: _guideUseBox()),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final maxH = MediaQuery.of(context).size.height * 0.85;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      constraints: BoxConstraints(maxWidth: kSnowballPhoneWidth, maxHeight: maxH),
+      builder: (_) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFF0F1A2B),
+            borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(24), topRight: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const SizedBox(height: 12),
+              Container(
+                height: 4,
+                width: 36,
+                decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.3), borderRadius: BorderRadius.circular(10)),
+              ),
+              const SizedBox(height: 20),
+              Text('눈송이 상점 참여 방법',
+                  style: SDSTextStyle.bold.copyWith(color: Colors.white, fontSize: 18)),
+              const SizedBox(height: 20),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  child: Column(children: [
+                    _guideCollectBox(),
+                    const SizedBox(height: 16),
+                    _guideUseBox(),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  // 참여 방법 안내 카드(앱 `_openGuideBottomSheet`와 같은 문구·애셋).
+  Widget _guideBox(List<Widget> children) => Container(
+        width: double.infinity,
+        decoration:
+            BoxDecoration(color: const Color(0xFF18273E), borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 16),
+        child: Column(children: children),
+      );
+
+  Widget _guideTitle(String t) =>
+      Text(t, style: SDSTextStyle.bold.copyWith(color: Colors.white, fontSize: 16));
+
+  Widget _guideBody(String t, {bool accent = false}) => Text(t,
+      textAlign: TextAlign.center,
+      style: SDSTextStyle.regular.copyWith(
+          fontSize: 13, color: accent ? const Color(0xFFBDD7FF) : Colors.white.withOpacity(0.6)));
+
+  Widget _guideCollectBox() => _guideBox([
+        SizedBox(
+          height: 100,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            _img('collect_white_ball', kWhiteBall, height: 60),
+            const SizedBox(width: 6),
+            _img('collect_gold_ball', kGoldBall, height: 60),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        _guideTitle('눈송이 모으기'),
+        const SizedBox(height: 8),
+        _guideBody('라이브를 켜고 휘닉스 파크에서 라이딩 시 일정 확률로\n하얀 눈송이 혹은 황금 눈송이를 획득할 수 있어요!'),
+        const SizedBox(height: 8),
+        _guideBody('단, 황금 눈송이는 1시간에 한 번 랜덤으로 등장해요.\n황금 눈송이가 내리는 위치는 매시 정각마다\n눈송이 상점에서 알려드릴게요.',
+            accent: true),
+      ]);
+
+  Widget _guideUseBox() => _guideBox([
+        _img('use_store_banner', 'icon_snowballshop_store_banner.png', height: 100),
+        const SizedBox(height: 16),
+        _guideTitle('눈송이 상점 이용하기'),
+        const SizedBox(height: 8),
+        _guideBody('획득한 눈송이로 경품을 교환할 수 있어요.\n호크 리프트 옆 눈송이 상점을 방문해 주세요.'),
+        const SizedBox(height: 8),
+        _guideBody('경품 교환 후 취소 및 변경이 불가능하니\n신중하게 골라주세요!', accent: true),
+      ]);
+
   // ── 함께 하는 브랜드
-  Widget _sponsorSection() {
+  Widget _sponsorSection({int columns = 2, double hPad = 16}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(children: [
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 8),
+      // 폰 배치는 앱처럼 제목 가운데, 넓은 배치는 다른 섹션 제목과 맞춰 왼쪽.
+      child: Column(
+          crossAxisAlignment:
+              columns > 2 ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+          children: [
         Text('함께 하는 브랜드',
             style: SDSTextStyle.bold.copyWith(fontSize: 20, color: Colors.white)),
         const SizedBox(height: 20),
@@ -506,10 +847,10 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             padding: EdgeInsets.zero,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
               mainAxisSpacing: 12,
-              crossAxisSpacing: 10,
+              crossAxisSpacing: columns > 2 ? 16 : 10,
               childAspectRatio: 1 / 0.9,
             ),
             itemCount: list.length,
@@ -550,184 +891,46 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
   }
 
   // ── 안내사항
-  Widget _noticeSection() {
+  Widget _noticeSection({double hPad = 16}) {
     final style = TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 14);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: hPad),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('안내사항',
             style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
         const SizedBox(height: 10),
-        Text('· 교환이 완료된 경품은 취소나 변경이 불가합니다.', style: style),
-        const SizedBox(height: 5),
-        Text('· 앱에서 교환한 경품은 반드시 현장 행사 부스에서 실물 경품으로 교환해야 합니다.', style: style),
-        const SizedBox(height: 5),
         Text('· 당일 획득한 눈송이는 반드시 당일에 모두 사용해야 합니다.\n사용하지 않은 눈송이는 다음 날 자동으로 소멸되니 꼭 모두 사용해 주세요.',
             style: style),
       ]),
     );
   }
 
-  /// 비로그인 유저에게 로그인 유도 다이얼로그를 띄운다.
-  void _promptLogin() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text('로그인이 필요합니다',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        content: const Text('눈송이 Pay는 로그인 후 이용할 수 있어요.\n로그인하시겠어요?',
-            style: TextStyle(fontSize: 14, color: SDSColor.gray700, height: 1.4)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('닫기', style: TextStyle(color: SDSColor.gray500)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Get.toNamed(WebRoutes.login);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF3D83ED),
-              elevation: 0,
-            ),
-            child: const Text('로그인하기', style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── 하단 바(눈송이 pay / 눈송이 상점)
+  // ── 하단 버튼: 웹은 눈송이 pay 대신 앱으로 보내는 `눈송이 상점 참여하기` 하나만 둔다.
   Widget _bottomBar() {
     return Container(
       color: const Color(0xFF050E1B),
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
       child: SafeArea(
         top: false,
-        child: Row(children: [
-          Expanded(
-            child: ElevatedButton(
-              onPressed: () {
-                // 비로그인(게스트)은 유저 식별이 안 되므로 Pay QR을 띄우지 않고
-                // 로그인으로 유도한다(QR 데이터에 user_id가 들어가기 때문).
-                if (!vm.isLoggedIn) {
-                  _promptLogin();
-                  return;
-                }
-                showSnowballPayQrDialog(context,
-                    userId: vm.myUserId, eventDate: vm.eventDate.value);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF7C899D),
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-              ),
-              child: const Text('눈송이 pay',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ElevatedButton(
-              onPressed: _showStoreSelect,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF3D83ED),
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-              ),
-              child: const Text('눈송이 상점',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-            ),
-          ),
-        ]),
+        child: _joinButton(),
       ),
     );
   }
 
-  void _showStoreSelect() {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.white,
-        insetPadding: const EdgeInsets.all(24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 620),
-          child: SingleChildScrollView(
-          child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _storeCard(
-                ctx,
-                title: '프리미엄 눈송이 상점',
-                subtitle: '랭킹 등급 골드 이상 이용 가능',
-                image: _imgProvider('store_premium', 'img_snowballshop_store_premium.png'),
-                route: WebRoutes.snowballMarketPremium,
-              ),
-              const SizedBox(width: 12),
-              _storeCard(
-                ctx,
-                title: '일반 눈송이 상점',
-                subtitle: '누구나 이용 가능',
-                image: _imgProvider('store_public', 'img_snowballshop_store_public.png'),
-                route: WebRoutes.snowballMarketPublic,
-              ),
-            ]),
-            const SizedBox(height: 20),
-            OutlinedButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                vm.fetchPurchaseHistory();
-                Get.toNamed(WebRoutes.snowballMarketBuyRecord);
-              },
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFDDDDDD)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              ),
-              child: const Text('경품 교환 목록',
-                  style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 13)),
-            ),
-          ]),
+  Widget _joinButton() {
+    return SizedBox(
+      width: double.infinity,
+      // 웹 기본(컴팩트 밀도)에서는 패딩만으로 높이가 낮게 나와 높이를 고정한다.
+      height: 52,
+      child: ElevatedButton(
+        onPressed: () => showSnowballJoinAppDialog(context),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF3D83ED),
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
-        ),
-        ),
-      ),
-    );
-  }
-
-  Widget _storeCard(BuildContext ctx,
-      {required String title,
-      required String subtitle,
-      required ImageProvider image,
-      required String route}) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          Navigator.of(ctx).pop();
-          Get.toNamed(route);
-        },
-        child: Column(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: Image(image: image, fit: BoxFit.cover),
-          ),
-          const SizedBox(height: 12),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 4),
-          Text(subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-        ]),
+        child: const Text('눈송이 상점 참여하기',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
       ),
     );
   }

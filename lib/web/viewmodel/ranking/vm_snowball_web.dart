@@ -62,10 +62,12 @@ class SnowballShopViewModelWeb extends GetxController {
     return (v is String && v.isNotEmpty) ? v : null;
   }
 
-  int get myUserId => _userViewModel.user.user_id;
+  // `user`가 dynamic이라 비로그인이면 user_id가 null로 들어와 int 변환에서 터졌다
+  // (게스트가 상점에 들어오면 입장 게이트 계산 중 빨간 화면). 0 = 게스트.
+  int get myUserId => (_userViewModel.user.user_id as int?) ?? 0;
   String get myDisplayName => _userViewModel.user.display_name ?? '';
 
-  /// 로그인 여부. 게스트(비로그인)는 user_id가 0 이하 → 눈송이 Pay QR 등 유저
+  /// 로그인 여부. 게스트(비로그인)는 user_id가 0 이하 → 유저
   /// 식별이 필요한 기능을 막는다.
   bool get isLoggedIn => myUserId > 0;
 
