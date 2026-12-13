@@ -366,8 +366,10 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
         const SizedBox(width: 8),
         _saveModeItem(
           '영상',
+          // 파일 이름이 예전 임시 아이콘(icon_datalab_video)과 같으면 1년 캐시 때문에 옛 그림이
+          // 남아서 새 이름으로 둔다.
           DataLabIcon(
-            'video',
+            'movie',
             size: 20,
             color: widget.videoMode ? SDSColor.gray900 : SDSColor.gray400,
           ),
