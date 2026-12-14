@@ -7,11 +7,11 @@ import 'package:com.snowlive/web/widget/w_network_image_web.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// 경품 상세·교환 바텀시트(상세 정보 보기 · 교환하기) + 부족/완료/실패 팝업.
+/// 경품 상세 바텀시트(이미지·이름·설명 + 상세 정보 보기).
 /// 눈송이 상점 홈의 경품 그리드와 일반/프리미엄 상점 화면이 함께 쓴다
-/// (앱 `showSnowballShopItemSheet`와 같은 동작).
+/// (앱 `showSnowballShopItemSheet`와 같은 동작). 교환은 현장 상점에서만 하므로 교환하기 버튼은 없다.
 ///
-/// [isPremium]이면 골드 미만 유저에게 교환 버튼 대신 등급 안내를 띄운다.
+/// [isPremium]이면 골드 미만 유저에게 등급 안내를 띄운다.
 void showSnowballItemSheetWeb(
   BuildContext context,
   SnowballShopItem item, {
@@ -72,57 +72,11 @@ void showSnowballItemSheetWeb(
                             color: isPremium ? Colors.white : SDSColor.snowliveBlack)),
                   ),
                 ),
-                const SizedBox(width: 10),
               ],
-              if (!premiumLocked)
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => _tryPurchase(context, sheetCtx, item),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      elevation: 0,
-                      minimumSize: const Size(100, 48),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
-                    ),
-                    child: Text('교환하기',
-                        style:
-                            SDSTextStyle.bold.copyWith(color: SDSColor.snowliveBlack, fontSize: 16)),
-                  ),
-                ),
             ]),
           ]),
         ),
       );
     },
   );
-}
-
-Future<void> _tryPurchase(
-    BuildContext context, BuildContext sheetCtx, SnowballShopItem item) async {
-  final vm = Get.find<SnowballShopViewModelWeb>();
-  final needWhite = item.price?[0].snowballCount ?? 0;
-  final needGold = item.price?[1].snowballCount ?? 0;
-  final whiteShort = vm.whiteRemaining < needWhite ? needWhite - vm.whiteRemaining : 0;
-  final goldShort = vm.goldRemaining < needGold ? needGold - vm.goldRemaining : 0;
-
-  if (whiteShort > 0 || goldShort > 0) {
-    final details = [
-      if (whiteShort > 0) '하얀 눈송이 $whiteShort개 부족',
-      if (goldShort > 0) '황금 눈송이 $goldShort개 부족',
-    ].join('\n');
-    await showSnowballInfoDialog(context,
-        title: '눈송이가 부족해요', message: '교환에 필요한 눈송이가 부족해요.\n$details');
-    return;
-  }
-
-  Navigator.of(sheetCtx).pop();
-  final ok = await vm.purchaseItem(item.snowballItemId!);
-  if (!context.mounted) return;
-  if (ok) {
-    await showSnowballInfoDialog(context,
-        title: '교환 완료!',
-        message: '경품 교환이 성공적으로 완료되었습니다.\n경품 수령처에서 경품을 수령해 주세요.');
-  } else {
-    await showSnowballInfoDialog(context, title: '교환 실패', message: '이미 품절된 상품입니다.');
-  }
 }

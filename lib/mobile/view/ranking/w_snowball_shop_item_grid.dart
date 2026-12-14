@@ -1,8 +1,6 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_snowball.dart';
-import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
-import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 import 'package:com.snowlive/mobile/viewmodel/ranking/vm_snowball.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
@@ -241,10 +239,9 @@ Widget snowballShopItemCard(SnowballShopItem item) {
     );
 }
 
-/// 아이템 구매 바텀시트(상세 정보 보기 · 교환하기). 눈송이 부족/성공/실패 팝업까지 포함.
+/// 경품 상세 바텀시트(이미지·이름·설명 + 상세 정보 보기). 교환은 현장 상점에서만 하므로 교환하기 버튼은 없다.
 /// 호출 전에 [SnowballShopViewModel.selectItem] 으로 선택 아이템을 넣어 둬야 한다.
 void showSnowballShopItemSheet(BuildContext context, SnowballShopItem item) {
-  final vm = Get.find<SnowballShopViewModel>();
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -327,7 +324,8 @@ void showSnowballShopItemSheet(BuildContext context, SnowballShopItem item) {
                     ),
                     const SizedBox(height: 40),
                     // 버튼들
-                    if (item.isFieldGame == false)
+                    // 경품 교환은 현장 눈송이 상점에서만 해요(앱 교환하기 버튼 없음).
+                    if (item.isFieldGame == false && (item.landingUrl ?? '').isNotEmpty)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
@@ -354,273 +352,6 @@ void showSnowballShopItemSheet(BuildContext context, SnowballShopItem item) {
                                   ),
                                 )
                               : Container(),
-                          (item.landingUrl != null && item.landingUrl != '') ? const SizedBox(width: 10) : Container(),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () async {
-                                final userWhite = vm.summary[0].remaining ?? 0;
-                                final userGold = vm.summary[1].remaining ?? 0;
-
-                                final needWhite = item.price![0].snowballCount ?? 0;
-                                final needGold = item.price![1].snowballCount ?? 0;
-
-                                final whiteShort = userWhite < needWhite ? needWhite - userWhite : 0;
-                                final goldShort = userGold < needGold ? needGold - userGold : 0;
-
-                                final isNotEnough = whiteShort > 0 || goldShort > 0;
-
-                                if (isNotEnough) {
-                                  final shortfallTitle = '교환에 필요한 눈송이가 부족해요.';
-                                  String? shortfallWhite;
-                                  String? shortfallGold;
-
-                                  if (whiteShort > 0) {
-                                    shortfallWhite = '하얀 눈송이 ${whiteShort}개 부족';
-                                  }
-
-                                  if (goldShort > 0) {
-                                    shortfallGold = '황금 눈송이 ${goldShort}개 부족';
-                                  }
-
-                                  final shortfallDetails = [
-                                    if (shortfallWhite != null) '$shortfallWhite',
-                                    if (shortfallGold != null) '$shortfallGold',
-                                  ].join('\n');
-
-                                  showDialog(
-                                    context: context,
-                                    builder: (_) => AlertDialog(
-                                      backgroundColor: SDSColor.snowliveWhite,
-                                      contentPadding: const EdgeInsets.only(bottom: 0, left: 28, right: 28, top: 36),
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      content: SizedBox(
-                                        height: 90,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              '눈송이가 부족해요',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.bold.copyWith(
-                                                color: SDSColor.gray900,
-                                                fontSize: 16,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              shortfallTitle,
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.regular.copyWith(
-                                                color: SDSColor.gray500,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              shortfallDetails,
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.regular.copyWith(
-                                                color: Color(0xFF0B5E2A),
-                                                fontSize: 12,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      actions: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 24),
-                                          child: SizedBox(
-                                            width: 240,
-                                            height: 48,
-                                            child: ElevatedButton(
-                                              onPressed: () => Navigator.of(context).pop(),
-                                              style: ElevatedButton.styleFrom(
-                                                elevation: 0,
-                                                backgroundColor: const Color(0xFF3D83ED),
-                                                foregroundColor: Colors.white,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius: BorderRadius.circular(6),
-                                                ),
-                                              ),
-                                              child: const Text(
-                                                '확인',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 15,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                  return;
-                                }
-
-                                Navigator.pop(context); // 바텀시트 닫기
-                                CustomFullScreenDialog.showDialog();
-                                final result = await vm.purchaseSnowballItem(
-                                  snowballItemId: vm.selectedItem.value.snowballItemId!,
-                                );
-                                await vm.fetchSnowballShopExchange(
-                                  isTierOnly: false,
-                                  isForMission: false,
-                                );
-                                CustomFullScreenDialog.cancelDialog();
-
-                                if (result) {
-                                  // 성공 팝업
-                                  Get.dialog(
-                                    AlertDialog(
-                                      backgroundColor: SDSColor.snowliveWhite,
-                                      contentPadding: const EdgeInsets.only(bottom: 0, left: 28, right: 28, top: 36),
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      buttonPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
-                                      content: SizedBox(
-                                        height: 80,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              '교환 완료!',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.bold.copyWith(
-                                                color: SDSColor.gray900,
-                                                fontSize: 16,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              '경품 교환이 성공적으로 완료되었습니다.\n경품 수령처에서 경품을 수령해 주세요.',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.regular.copyWith(
-                                                color: SDSColor.gray500,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      actions: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 24),
-                                          child: SizedBox(
-                                            child: SizedBox(
-                                              width: 240,
-                                              height: 48,
-                                              child: ElevatedButton(
-                                                onPressed: () => Get.back(),
-                                                style: ElevatedButton.styleFrom(
-                                                  elevation: 0,
-                                                  backgroundColor: const Color(0xFF3D83ED),
-                                                  foregroundColor: Colors.white,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                ),
-                                                child: const Text(
-                                                  '확인',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 15,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                } else {
-                                  // 실패 팝업
-                                  Get.dialog(
-                                    AlertDialog(
-                                      backgroundColor: SDSColor.snowliveWhite,
-                                      contentPadding: const EdgeInsets.only(bottom: 0, left: 28, right: 28, top: 36),
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                                      buttonPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 0),
-                                      content: SizedBox(
-                                        height: 80,
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              '교환 실패',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.bold.copyWith(
-                                                color: SDSColor.gray900,
-                                                fontSize: 16,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              '이미 품절된 상품입니다.',
-                                              textAlign: TextAlign.center,
-                                              style: SDSTextStyle.regular.copyWith(
-                                                color: SDSColor.gray500,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      actions: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(top: 24),
-                                          child: SizedBox(
-                                            child: SizedBox(
-                                              width: 240,
-                                              height: 48,
-                                              child: ElevatedButton(
-                                                onPressed: () => Get.back(),
-                                                style: ElevatedButton.styleFrom(
-                                                  elevation: 0,
-                                                  backgroundColor: const Color(0xFF3D83ED),
-                                                  foregroundColor: Colors.white,
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                ),
-                                                child: const Text(
-                                                  '확인',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 15,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }
-                              },
-                              style: ElevatedButton.styleFrom(
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.all(Radius.circular(5)),
-                                ),
-                                splashFactory: InkRipple.splashFactory,
-                                elevation: 0,
-                                minimumSize: const Size(100, 48),
-                                backgroundColor: SDSColor.snowliveWhite,
-                              ),
-                              child: Text(
-                                '교환하기',
-                                style: SDSTextStyle.bold.copyWith(
-                                  color: SDSColor.snowliveBlack,
-                                  fontSize: 16,
-                                ),
-                              ),
-                            ),
-                          ),
                         ],
                       ),
                   ],
