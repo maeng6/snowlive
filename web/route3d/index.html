@@ -406,6 +406,7 @@ if (!FOLLOW){
   const el = renderer.domElement, sph = new THREE.Spherical(), off = new THREE.Vector3();
   const fwd = new THREE.Vector3(), right = new THREE.Vector3();
   let t0 = null;   // 직전 터치 상태 {n, x, y, dist, ang}
+  const TWIST_GAIN = Number(Q.get('twist') || 0.5);   // 비틀기 회전 감도(1 = 손가락과 같은 각도)
   const state = ts => {
     if (ts.length === 1) return { n: 1, x: ts[0].clientX, y: ts[0].clientY };
     const a = ts[0], b = ts[1];
@@ -435,7 +436,9 @@ if (!FOLLOW){
     else {
       let da = t.ang - t0.ang; while (da > Math.PI) da -= 2*Math.PI; while (da < -Math.PI) da += 2*Math.PI;
       panBy(t.x - t0.x, 0);                                           // 두 손가락 가로 이동은 옆으로
-      orbit(da, (t.y - t0.y) * 0.004, t0.dist / t.dist);              // 비틀기 = 회전, 세로 = 기울기, 벌리기 = 확대
+      // 비틀기 = 회전(손가락 각도의 절반만 — 그대로면 확대하며 살짝 비틀어도 화면이 크게 돈다),
+      // 세로 = 기울기, 벌리기 = 확대
+      orbit(da * TWIST_GAIN, (t.y - t0.y) * 0.004, t0.dist / t.dist);
     }
     t0 = t; controls.update(); dirty = true;
   }, { passive: false });

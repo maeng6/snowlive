@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
@@ -259,8 +260,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         expandTitle: false,
         actions: [
           if (_slopeFullName.isNotEmpty)
-            // 타이틀('라이딩 경로')과 같은 크기, 굵기만 레귤러. 이름이 길면 타이틀과
-            // 16 간격을 지키고 그 안에 들어가게 글자를 줄인다(오른쪽 정렬).
+            // 모바일(인앱 포함)은 16, 타블렛은 타이틀과 같은 크기 · 레귤러. 이름이 길면
+            // 타이틀과 16 간격을 지키고 그 안에 들어가게 글자를 줄인다(오른쪽 정렬).
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.only(left: 16),
@@ -273,7 +274,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                       _slopeFullName,
                       maxLines: 1,
                       style: SDSTextStyle.regular.copyWith(
-                        fontSize: dataLabSubHeaderTitleSize(context),
+                        fontSize: context.screenType == WebScreenType.tablet
+                            ? dataLabSubHeaderTitleSize(context)
+                            : 16,
                         color: SDSColor.gray900,
                       ),
                     ),

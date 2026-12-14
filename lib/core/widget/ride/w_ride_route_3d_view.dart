@@ -858,7 +858,8 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       setState(() {
         if (d.pointerCount >= 2) {
           _vScale = (_s0 * d.scale).clamp(1.0, 8.0);
-          _manualRot = _r0 - d.rotation;
+          // 비틀기 회전은 손가락 각도의 절반만(그대로면 확대하며 조금만 비틀어도 크게 돈다).
+          _manualRot = _r0 - d.rotation * 0.5;
           _vPan = _clampPan(_p0 + (d.focalPoint - _f0));
         } else if (_panDrag) {
           _vPan = _clampPan(_p0 + (d.focalPoint - _f0));

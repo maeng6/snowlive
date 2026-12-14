@@ -1,6 +1,7 @@
 import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'dart:math' as math;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
@@ -119,10 +120,23 @@ class _RoutePopupState extends State<_RoutePopup> {
   /// 2D 루트 탭에서 무엇을 저장할지(이미지 vs 영상). 버튼 라벨만 바꾼다.
   bool _videoMode = false;
 
+  /// 지도 진하기 패널이 열려 있는지('배경' 알약 색 반전용).
+  bool _bgOpen = false;
+
   @override
   void initState() {
     super.initState();
     _loadToggles();
+    // 지도 진하기 패널이 열리고 닫히면(바깥 클릭 포함) '배경' 알약 색을 맞춘다.
+    kakaoMapBgListen((open) {
+      if (mounted) setState(() => _bgOpen = open);
+    });
+  }
+
+  @override
+  void dispose() {
+    kakaoMapBgListen(null);
+    super.dispose();
   }
 
   /// 저장해 둔 턴·반경·지표 토글을 불러온다(한 번 켜면 기억).
@@ -259,6 +273,8 @@ class _RoutePopupState extends State<_RoutePopup> {
           // 타블렛은 제목을 캔버스 좌상단에 올려 슬로프명이 겹친다.
           showSlopeChip: false,
           terrain3d: _terrain3d,
+          // 맵 스타일 흰 음영 '배경' 버튼은 모바일처럼 화면(하단바) 알약으로 — 지도엔 패널만.
+          mapShadeBtnExternal: true,
         ),
       ),
       // 지표 칩 — 어두운 캔버스 위, 우상단(타블렛 제목이 좌상단이라 겹치지 않게).
@@ -359,6 +375,12 @@ class _RoutePopupState extends State<_RoutePopup> {
       }),
       const SizedBox(width: 8),
     ],
+    // 지도 흰 음영 진하기 — 모바일과 같이 반경 옆. 패널은 지도(JS)에 있고 여기서 연다.
+    // 켜고 끄는 토글이 아니라 패널을 여는 버튼이라 체크는 없다.
+    if (_tab == DataLabRouteTab.map) ...[
+      _togglePill('배경', _bgOpen, kakaoMapBgToggle, check: false),
+      const SizedBox(width: 8),
+    ],
     // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정). 흰 음영 조절 '배경' 버튼은
     // 맵 스타일 탭에서 지도 위(JS)에 뜬다.
     // 맵 스타일(지도 배경)에서 이미지/영상 저장 버튼 — PC는 눌러도 앱 저장 안내로 간다.
@@ -374,7 +396,12 @@ class _RoutePopupState extends State<_RoutePopup> {
 
   /// 켜짐/꺼짐이 또렷한 토글 알약(지표·지형·턴·반경). 켜지면 검정 채움 + 흰 글자.
   /// 모바일 칩과 같은 체크 아이콘(13, 꺼짐 gray400 · 켜짐 흰색)을 앞에 붙인다.
-  Widget _togglePill(String label, bool on, VoidCallback onTap) => DataLabHover(
+  Widget _togglePill(
+    String label,
+    bool on,
+    VoidCallback onTap, {
+    bool check = true,
+  }) => DataLabHover(
     builder: (hovered) => InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
@@ -396,12 +423,14 @@ class _RoutePopupState extends State<_RoutePopup> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DataLabIcon(
-              'check',
-              size: 13,
-              color: on ? SDSColor.snowliveWhite : SDSColor.gray400,
-            ),
-            const SizedBox(width: 3),
+            if (check) ...[
+              DataLabIcon(
+                'check',
+                size: 13,
+                color: on ? SDSColor.snowliveWhite : SDSColor.gray400,
+              ),
+              const SizedBox(width: 3),
+            ],
             Text(
               label,
               style: SDSTextStyle.regular.copyWith(

@@ -100,10 +100,183 @@
     if(L<1e-6)return{lat:lat,lng:lng,hx:null,hy:null}; return{lat:lat,lng:lng,hx:ux/L,hy:uy/L};
   }
   function _snMToLL(lat0,ex,ey){ var R=6371000,cos0=Math.cos(lat0*Math.PI/180); return{dlat:ey/R*180/Math.PI,dlng:ex/(R*cos0)*180/Math.PI}; }
-  function _snLabel(map,ll,txt,color,z){ new kakao.maps.CustomOverlay({map:map,position:ll,yAnchor:0.5,xAnchor:0.5,zIndex:z,
-    content:'<div style="font:700 10px Pretendard,sans-serif;color:'+color+';text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff;white-space:nowrap">'+txt+'</div>'}); }
-  function _snDot(map,ll,color,size,z){ new kakao.maps.CustomOverlay({map:map,position:ll,yAnchor:0.5,xAnchor:0.5,zIndex:z,
-    content:'<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+color+';border:1px solid #fff"></div>'}); }
+  // 반경 수치 라벨 — 흰 반투명 알약 위 빨간 숫자. 지도마다 모아 두고(_snLayoutLabels) 확대 단계에
+  // 따라 글자를 키우고, 서로 겹치면 경로 순서상 먼저 자리 잡은 것만 보인다(축소하면 촘촘한 곳은
+  // 일부만, 확대하면 자리가 나는 만큼 다시 나타남).
+  // seg=[A,B](LatLng): 이 선(반경선) 가운데 옆에 일정 간격(6px) 띄워 둔다 — 화면에서 선에 수직으로,
+  // 한쪽이 다른 숫자와 겹치면 반대쪽, 둘 다 막히면 숨긴다.
+  function _snLabel(map,ll,txt,color,z,seg,line,ord){
+    // 기준점(ll)에 크기 0인 틀을 두고, 그 안에 숫자와 '이음선'(반경선 끝/가운데 → 숫자)을 절대 위치로 놓는다.
+    var el=document.createElement('div'); el.style.cssText='position:relative;width:0;height:0;pointer-events:none';
+    var lead=document.createElement('div');
+    // 반경선과 같은 모양: 2px, 색도 지도 종류에 따라 같다.
+    lead.style.cssText='position:absolute;left:0;top:0;height:2px;margin-top:-1px;background:'+_snRadiusColor(map)+';transform-origin:0 50%;display:none';
+    var tx=document.createElement('div'); tx.textContent=txt;
+    // 뱃지(바탕 알약) 없이 글자만 — 흰 테두리(헤일로)로 위성지도 위에서 읽히게. 바탕이 없어야 경로를 덜 가린다.
+    tx.style.cssText='position:absolute;left:0;top:0;font-family:Pretendard,sans-serif;font-weight:700;color:'+color+';white-space:nowrap;line-height:1;'+
+      '-webkit-text-stroke:3px #fff;paint-order:stroke fill;text-shadow:0 0 2px rgba(255,255,255,.9)';
+    el.appendChild(lead); el.appendChild(tx);
+    new kakao.maps.CustomOverlay({map:map,position:ll,yAnchor:0.5,xAnchor:0.5,zIndex:z,content:el});
+    (map.__snLabels=map.__snLabels||[]).push({el:el,tx:tx,lead:lead,ll:ll,txt:txt,seg:seg,line:line||null,lineOn:true,ord:(ord!=null?ord:(map.__snLabels?map.__snLabels.length:0))});
+    if(!map.__snLabelHook){ map.__snLabelHook=true;
+      kakao.maps.event.addListener(map,'zoom_changed',function(){ _snLayoutLabels(map); });
+      kakao.maps.event.addListener(map,'idle',function(){ _snLayoutLabels(map); }); }
+  }
+  // 확대 단계(level, 작을수록 확대)별 글자 크기: 1→14 · 2→13 · 3→12 · 4→11 · 5 이상→10.
+  function _snLabelFont(level){ return Math.max(10, Math.min(14, 15-level)); }
+  function _snLayoutLabels(map){
+    var L=map.__snLabels; if(!L||!L.length) return;
+    var base=_snLabelFont(map.getLevel()), MINF=9, proj=map.getProjection(), gap=2, RM=7;   // RM: 경로 중심선에서 떨어질 거리(본선 반폭 4 + 여유)
+    // 반경선은 숫자와 함께 보이고 숨는다(숫자 없는 선만 남으면 어느 턴 값인지 헷갈린다).
+    var showLine=function(o,on){ if(!o.line||o.lineOn===on) return; o.lineOn=on; try{ o.line.setMap(on?map:null); }catch(_){ } };
+    var hide=function(o){ o.el.style.display='none'; showLine(o,false); };
+    // 라이딩 경로(화면 좌표 선분) — 숫자가 경로를 덮지 않게 이 선분들과 RM 이상 떨어뜨린다.
+    var segs=[], rp=map.__snRoutePath||[];
+    for(var k=0;k<rp.length;k++){ segs.push(proj.containerPointFromCoords(rp[k])); }
+    var routeScore=function(r){ var cnt=0;
+      for(var k=1;k<segs.length;k++){ var p0=segs[k-1], p1=segs[k];
+        if(Math.max(p0.x,p1.x)<r.l-RM||Math.min(p0.x,p1.x)>r.r+RM||Math.max(p0.y,p1.y)<r.t-RM||Math.min(p0.y,p1.y)>r.b+RM) continue;
+        var len=Math.hypot(p1.x-p0.x,p1.y-p0.y), n=Math.max(1,Math.ceil(len/3));
+        for(var j=0;j<=n;j++){ var x=p0.x+(p1.x-p0.x)*j/n, y=p0.y+(p1.y-p0.y)*j/n;
+          if(x>=r.l-RM&&x<=r.r+RM&&y>=r.t-RM&&y<=r.b+RM) cnt++; } }
+      return cnt; };
+    // 아주 축소(반경선 화면 길이 중앙값 < 4px — 선이 점과 구분 안 될 정도)하면 숫자·반경선 전부 숨긴다.
+    // 그보다 크면 아래 단계(글자 줄이기 → 고르게 건너뛰기)로 보여 준다.
+    var lens=L.filter(function(o){return o.seg;}).map(function(o){ var a=proj.containerPointFromCoords(o.seg[0]),
+      b=proj.containerPointFromCoords(o.seg[1]); return Math.hypot(b.x-a.x,b.y-a.y); }).sort(function(x,y){return x-y;});
+    if(lens.length>0 && lens[Math.floor(lens.length/2)] < 4){ L.forEach(hide); return; }
+    // 경로 순서(라이딩 진행 순)로 — 건너뛸 때 경로 전체에 고르게 남는다.
+    var order=L.slice().sort(function(x,y){ return (x.ord||0)-(y.ord||0); });
+    // 글자 크기별 후보 자리(선호 순): 경로를 안 덮는 자리(선 끝 → 선 옆 가까운 곳부터) → 덜 덮는 순.
+    var candCache={};
+    var candsFor=function(o,idx,fs){
+      var key=idx+'@'+fs; if(candCache[key]) return candCache[key];
+      var p=proj.containerPointFromCoords(o.ll), w=o.txt.length*fs*0.58+4, h=fs+4, cs=[];
+      if(o.seg){
+        var a=proj.containerPointFromCoords(o.seg[0]), b=proj.containerPointFromCoords(o.seg[1]);
+        var ux=b.x-a.x, uy=b.y-a.y, ul=Math.hypot(ux,uy)||1; ux/=ul; uy/=ul;
+        var nx=-uy, ny=ux, ext=Math.abs(nx)*w/2+Math.abs(ny)*h/2, mx=(a.x+b.x)/2-p.x, my=(a.y+b.y)/2-p.y;
+        var extU=Math.abs(ux)*w/2+Math.abs(uy)*h/2+4;
+        cs.push({x:b.x-p.x+ux*extU, y:b.y-p.y+uy*extU, ax:b.x-p.x, ay:b.y-p.y});   // 1순위: 선 끝
+        [6,12,20,30,42].forEach(function(dd){ var e=ext+dd;
+          cs.push({x:mx+nx*e,y:my+ny*e,ax:mx,ay:my}); cs.push({x:mx-nx*e,y:my-ny*e,ax:mx,ay:my}); });
+      } else cs.push({x:0,y:0});
+      cs.forEach(function(c,i){ var cx=p.x+c.x, cy=p.y+c.y; c.i=i; c.w=w; c.h=h;
+        c.r={l:cx-w/2, r:cx+w/2, t:cy-h/2, b:cy+h/2}; c.sc=routeScore(c.r); });
+      cs.sort(function(u,v){ return (u.sc===0?0:1)-(v.sc===0?0:1) || (u.sc===0 ? u.i-v.i : u.sc-v.sc); });
+      return (candCache[key]=cs);
+    };
+    var overlap=function(r,placed){ return placed.some(function(q){ return !(r.r<q.l-gap||r.l>q.r+gap||r.b<q.t-gap||r.t>q.b+gap); }); };
+    // 한 번 놓아 보기: step개마다 하나(1 = 전부), 이 글자 크기로 서로 안 겹치게 다 놓이면 성공.
+    var attempt=function(fs,step){ var placed=[], res=[];
+      for(var k=0;k<order.length;k++){
+        if(k%step){ res.push(null); continue; }
+        var cs=candsFor(order[k],k,fs), pick=null;
+        for(var i=0;i<cs.length;i++){ if(!overlap(cs[i].r,placed)){ pick=cs[i]; break; } }
+        if(!pick) return null;
+        placed.push(pick.r); res.push(pick); }
+      return res; };
+    // 1) 전부, 글자 base → 9까지 줄이며  2) 그래도 겹치면 하나 걸러 하나 → 두 개 걸러 … (최대 6개마다 하나)
+    var res=null, fsUse=base;
+    for(var step=1; step<=6 && !res; step++){
+      for(var fs=base; fs>=MINF && !res; fs--){ res=attempt(fs,step); if(res) fsUse=fs; } }
+    if(!res){   // 끝까지 안 되면: 6개마다 하나, 9px로 겹치지 않는 것만
+      var placed=[]; fsUse=MINF; res=order.map(function(o,k){ if(k%6) return null;
+        var cs=candsFor(o,k,MINF); for(var i=0;i<cs.length;i++){ if(!overlap(cs[i].r,placed)){ placed.push(cs[i].r); return cs[i]; } }
+        return null; });
+    }
+    order.forEach(function(o,k){
+      var pick=res[k];
+      if(!pick){ hide(o); return; }
+      showLine(o,true);
+      o.el.style.display='block'; o.tx.style.fontSize=fsUse+'px';
+      o.tx.style.transform='translate(calc(-50% + '+pick.x.toFixed(1)+'px),calc(-50% + '+pick.y.toFixed(1)+'px))';
+      // 이음선: 반경선 끝(또는 가운데)에서 숫자 가장자리 바로 앞까지.
+      if(pick.ax==null){ o.lead.style.display='none'; return; }
+      var w=pick.w, h=pick.h, dx=pick.x-pick.ax, dy=pick.y-pick.ay, dl=Math.hypot(dx,dy);
+      var edge=Math.min((w/2)/Math.max(1e-6,Math.abs(dx)/dl), (h/2)/Math.max(1e-6,Math.abs(dy)/dl)) - 1;
+      var len=dl-edge;
+      if(!(len>1.5)){ o.lead.style.display='none'; return; }
+      o.lead.style.display='block'; o.lead.style.width=len.toFixed(1)+'px';
+      o.lead.style.transform='translate('+pick.ax.toFixed(1)+'px,'+pick.ay.toFixed(1)+'px) rotate('+Math.atan2(dy,dx)+'rad)';
+    });
+  }
+
+
+  function _snDot(map,ll,color,size,z,border){ new kakao.maps.CustomOverlay({map:map,position:ll,yAnchor:0.5,xAnchor:0.5,zIndex:z,
+    content:'<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+color+';border:'+(border||'1px solid #fff')+'"></div>'}); }
+  // 반경선: 2px, 테두리 없음. 색은 지도 종류에 따라 — 밝은 일반 지도는 남색, 어두운 위성·하이브리드는 흰색
+  // (한 색이면 어느 한쪽 배경에서 묻힌다). 지도 종류를 바꾸면 _snRecolorRadius로 바로 다시 칠한다.
+  // 라이딩 경로(z 9~10) **위층**(z 11) — 아래층이면 굵은 경로(8px)가 선 시작 4px을 덮어 점에서
+  // 시작하지 않아 보였다. 반경선은 경로에서 바깥으로 뻗으므로 경로를 덮는 건 시작점 부근뿐이다.
+  // 같은 라이딩을 다시 그릴 때(턴·반경·지표 토글 등) 직전 확대 단계·위치를 이어받는다 — 처음 열 때만
+  // 경로 전체에 맞춘다. 지도 요소가 새로 만들어져도 이어지게 라이딩별로 30초간 기억한다.
+  window.__snViewCache = window.__snViewCache || {};
+  function _snFitOrRestore(el, map, bounds, key){
+    var v = (el.__snViewKey===key && el.__snView) ? el.__snView : null;
+    if(!v){ var c=window.__snViewCache[key]; if(c && Date.now()-c.at < 30000) v=c; }
+    var apply=function(){ try{ map.relayout();
+      if(v){ map.setLevel(v.level); map.setCenter(new kakao.maps.LatLng(v.lat, v.lng)); }
+      else map.setBounds(bounds); }catch(_){} };
+    apply(); requestAnimationFrame(apply);
+    el.__snViewKey = key;
+    kakao.maps.event.addListener(map,'idle',function(){ try{ var c=map.getCenter();
+      el.__snView = {level:map.getLevel(), lat:c.getLat(), lng:c.getLng()};
+      window.__snViewCache[key] = {level:el.__snView.level, lat:el.__snView.lat, lng:el.__snView.lng, at:Date.now()}; }catch(_){} });
+  }
+  // 경로 색 → 시작점 색: 경로 블루(#3D83ED) → 턴 점 블루(#1A4AAE)와 같은 비율로 짙게.
+  // HSL로 밝기 × 0.67, 채도 × 0.89(색상은 그대로) — 여러 경로의 어떤 색에도 같은 규칙.
+  function _snDeepen(hex){
+    var h=(hex||'#3D83ED').replace('#',''); if(h.length===3) h=h.split('').map(function(c){return c+c;}).join('');
+    var n=parseInt(h,16); if(isNaN(n)) return hex;
+    var r=((n>>16)&255)/255, g=((n>>8)&255)/255, b=(n&255)/255;
+    var mx=Math.max(r,g,b), mn=Math.min(r,g,b), l=(mx+mn)/2, sat=0, hue=0, d=mx-mn;
+    if(d){ sat = l>0.5 ? d/(2-mx-mn) : d/(mx+mn);
+      hue = mx===r ? ((g-b)/d + (g<b?6:0)) : mx===g ? ((b-r)/d + 2) : ((r-g)/d + 4); hue/=6; }
+    l*=0.67; sat*=0.89;
+    var q=l<0.5 ? l*(1+sat) : l+sat-l*sat, p2=2*l-q;
+    var f=function(t){ if(t<0)t+=1; if(t>1)t-=1; return t<1/6 ? p2+(q-p2)*6*t : t<1/2 ? q : t<2/3 ? p2+(q-p2)*(2/3-t)*6 : p2; };
+    var R=Math.round((sat?f(hue+1/3):l)*255), G=Math.round((sat?f(hue):l)*255), B=Math.round((sat?f(hue-1/3):l)*255);
+    return '#'+((1<<24)+(R<<16)+(G<<8)+B).toString(16).slice(1);
+  }
+  // #RRGGBB에 검정을 amt(0~1)만큼 섞는다 — 선의 안쪽 테두리 색.
+  function _snDarken(hex, amt){
+    var h=(hex||'#3D83ED').replace('#',''); if(h.length===3) h=h.split('').map(function(c){return c+c;}).join('');
+    var n=parseInt(h,16); if(isNaN(n)) return hex;
+    var f=function(v){ return Math.round(v*(1-amt)); }, r=f((n>>16)&255), g=f((n>>8)&255), b=f(n&255);
+    return '#'+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+  }
+  function _snRadiusColor(map){
+    try{ return map.getMapTypeId()===kakao.maps.MapTypeId.ROADMAP ? '#0A1A3A' : '#FFFFFF'; }catch(_){ return '#FFFFFF'; }
+  }
+  function _snRadiusLine(map,path){
+    var pl=new kakao.maps.Polyline({map:map,path:path,strokeWeight:2,strokeColor:_snRadiusColor(map),strokeOpacity:1,zIndex:11});
+    (map.__snRadiusLines=map.__snRadiusLines||[]).push(pl);
+    return pl;
+  }
+  function _snRecolorRadius(map){
+    if(!map) return; var c=_snRadiusColor(map);
+    (map.__snRadiusLines||[]).forEach(function(pl){ try{ pl.setOptions({strokeColor:c}); }catch(_){ } });
+    (map.__snLabels||[]).forEach(function(o){ if(o.lead) o.lead.style.background=c; });
+  }
+  // 확대·축소 버튼(마우스 환경만) — 카카오 기본 컨트롤은 위치를 정해진 몇 곳만 고를 수 있어,
+  // 같은 동작의 버튼을 직접 두고 지도 오른쪽 **세로 가운데**에 놓는다.
+  function _snZoomButtons(el, map){
+    try{ var old=el.querySelector('.sn-zoom'); if(old) old.remove(); }catch(_){}
+    var box=document.createElement('div'); box.className='sn-zoom';
+    box.style.cssText='position:absolute;right:16px;top:50%;transform:translateY(-50%);z-index:30;display:flex;flex-direction:column;'+
+      'background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.18);overflow:hidden';
+    var mk=function(txt,d){ var b=document.createElement('div'); b.textContent=txt;
+      b.style.cssText='width:36px;height:36px;display:flex;align-items:center;justify-content:center;font:500 20px/1 Pretendard,sans-serif;'+
+        'color:#111;cursor:pointer;user-select:none';
+      b.addEventListener('mouseenter',function(){ b.style.background='#F5F5F5'; });
+      b.addEventListener('mouseleave',function(){ b.style.background='#fff'; });
+      b.addEventListener('click',function(e){ e.stopPropagation(); try{ map.setLevel(map.getLevel()+d, {animate:true}); }catch(_){} });
+      return b; };
+    var line=document.createElement('div'); line.style.cssText='height:1px;background:#EFEFEF';
+    box.appendChild(mk('+',-1)); box.appendChild(line); box.appendChild(mk('−',1));
+    el.appendChild(box);
+  }
   function _snTouch(){ try{ return !!(window.matchMedia && matchMedia('(pointer:coarse)').matches); }catch(_){ return false; } }
   // 지도 우하단 범례 — 초록=시작, 빨강=종료. _draw가 다시 돌아도 중복 안 되게 기존 것 제거.
   // 좌하단은 카카오 로고·축척 자리라(약관상 로고를 가리면 안 된다) 오른쪽에 둔다.
@@ -112,35 +285,44 @@
     try{ var old=el.querySelector('.sn-legend'); if(old) old.remove(); }catch(_){}
     var d=document.createElement('div'); d.className='sn-legend';
     d.style.cssText='position:absolute;right:10px;bottom:calc(10px + env(safe-area-inset-bottom, 0px));z-index:30;display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.55);border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.12);padding:6px 10px;font:600 11px Pretendard,sans-serif;color:#fff;pointer-events:none';
-    d.innerHTML='<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#2E9E63;border:1px solid #fff"></span>시작</span>'+
-                '<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#E4564E;border:1px solid #fff"></span>종료</span>';
+    d.innerHTML='<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#1A4AAE;border:1px solid #fff"></span>시작</span>'+
+                '<span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:50%;background:#1A4AAE;border:1px solid #fff"></span>종료</span>';
     el.appendChild(d);
   }
   // 지도 위 턴/반경 오버레이. t={lat,lng,t,imu_events}.
+  // 턴 점은 짙은 블루(#1A4AAE) 6px, 테두리 없음 — 경로 블루(#3D83ED)와 밝기 차이만으로 구분된다. 반경 선은 지도 종류별 색 — 배경(숲·마른 풀·눈)과 상관없이 또렷하고 파란 경로·
+  // 시작(초록)·종료(빨강)와 섞이지 않는다. 숫자는 남색 + 흰 알약.
   window.snowliveDrawTurnsMap = function(map, t, showTurns, showRadius){
     if(!map||!t||!t.lat||t.lat.length<6) return;
     var LL=function(la,ln){return new kakao.maps.LatLng(la,ln);};
+    // 턴 꼭짓점은 원본 GPS 점이라 다듬어 그린 곡선에서 살짝 벗어난다 → 그린 곡선의 가장 가까운 점으로
+    // 붙이고(snap), 반경선도 같은 만큼 옮겨 점에서 정확히 시작하게 한다.
+    var dr=map.__snDrawnFull||null;
+    var snap=function(la,ln){
+      if(!dr||!dr.length) return {lat:la,lng:ln,idx:null};
+      var best=0,bd=1e18; for(var k=0;k<dr.length;k++){ var dy=dr[k].getLat()-la, dx=dr[k].getLng()-ln, d=dy*dy+dx*dx; if(d<bd){bd=d;best=k;} }
+      return {lat:dr[best].getLat(), lng:dr[best].getLng(), idx:best}; };
     var turns=_snComputeTurns(t.lat,t.lng);
     if(showRadius){ turns.forEach(function(tn,i){ var g=_snChordGeo(t.lat,t.lng,turns,i); if(!g)return;
-      new kakao.maps.Polyline({map:map,path:[LL(t.lat[g.a],t.lng[g.a]),LL(t.lat[g.c],t.lng[g.c])],strokeWeight:1,strokeColor:'#3D83ED',strokeOpacity:0.8,strokeStyle:'shortdash',zIndex:19});
-      new kakao.maps.Polyline({map:map,path:[LL(t.lat[g.apex],t.lng[g.apex]),LL(g.footLat,g.footLng)],strokeWeight:2,strokeColor:'#ff2d2d',strokeOpacity:0.95,zIndex:20});
-      // 반경 수치는 수선(정점→foot)에 **수직**으로 밀어 턴 점/선과 안 겹치게(어드민 동일).
-      var dvlat=g.footLat-t.lat[g.apex], dvlng=g.footLng-t.lng[g.apex];
-      var L=Math.hypot(dvlat,dvlng)||1e-9, plat=-dvlng/L, plng=dvlat/L, off=L*0.9+0.00002;
-      var ml=(t.lat[g.apex]+g.footLat)/2+plat*off, mg=(t.lng[g.apex]+g.footLng)/2+plng*off;
-      _snLabel(map,LL(ml,mg),g.depth.toFixed(1)+'m','#c0392b',22); }); }
+      new kakao.maps.Polyline({map:map,path:[LL(t.lat[g.a],t.lng[g.a]),LL(t.lat[g.c],t.lng[g.c])],strokeWeight:1,strokeColor:'#FFFFFF',strokeOpacity:0.6,strokeStyle:'shortdash',zIndex:5});   // 턴 사이 기준선 — 경로(블루)와 헷갈리지 않게 흰 반투명, 경로 아래
+      // 반경선·수치 — 꼭짓점을 그린 곡선에 붙인 위치(A)에서 시작. 수치 자리는 _snLayoutLabels가 화면 기준으로.
+      var sp=snap(t.lat[g.apex],t.lng[g.apex]), dla=sp.lat-t.lat[g.apex], dln=sp.lng-t.lng[g.apex];
+      var A=LL(sp.lat,sp.lng), B=LL(g.footLat+dla,g.footLng+dln);
+      var pl=_snRadiusLine(map,[A,B]);
+      _snLabel(map,A,g.depth.toFixed(1)+'m','#0A1A3A',22,[A,B],pl,sp.idx!=null?sp.idx:g.apex); }); }
     // 턴 토글: 빨간 점만(번호 라벨 없음). 점 크기는 기존의 절반(사용자 확정).
-    if(showTurns){ turns.forEach(function(tn,i){ var ll=LL(t.lat[tn.apex],t.lng[tn.apex]);
-      _snDot(map,ll,'#ff2d2d',3.5,21); }); }
-    (t.imu_events||[]).forEach(function(e){ var g=_snImuGeom(t,e&&e.t); if(!g)return; var ll=LL(g.lat,g.lng);
+    if(showTurns){ turns.forEach(function(tn,i){ var sp=snap(t.lat[tn.apex],t.lng[tn.apex]), ll=LL(sp.lat,sp.lng);
+      _snDot(map,ll,'#1A4AAE',6,21,'0'); }); }
+    (t.imu_events||[]).forEach(function(e){ var g=_snImuGeom(t,e&&e.t); if(!g)return;
+      var sp=snap(g.lat,g.lng), ll=LL(sp.lat,sp.lng), ordI=sp.idx; g={lat:sp.lat,lng:sp.lng,hx:g.hx,hy:g.hy};
       var r=(e&&e.radius!=null)?e.radius:null;
       if(showRadius&&r!=null&&g.hx!=null){ var s=(e.side>0)?1:-1,d=_snMToLL(t.lat[0],(-g.hy*s)*r,(g.hx*s)*r);
         var end=LL(g.lat+d.dlat,g.lng+d.dlng);
-        new kakao.maps.Polyline({map:map,path:[ll,end],strokeWeight:2,strokeColor:'#ff2d2d',strokeOpacity:0.95,zIndex:20});
-        // 수치는 반경선 끝(end, 점에서 반경 길이만큼 떨어진 곳)에 둬 점과 안 겹친다.
-        _snLabel(map,end,r.toFixed(1)+'m','#c0392b',24); }
+        var pl=_snRadiusLine(map,[ll,end]);
+        _snLabel(map,ll,r.toFixed(1)+'m','#0A1A3A',24,[ll,end],pl,ordI); }
       // GPS 턴점과 함께 자이로로 판별된 융합 점도 모두 빨간점으로(사용자 확정).
-      if(showTurns){ _snDot(map,ll,'#ff2d2d',3.5,23); } });
+      if(showTurns){ _snDot(map,ll,'#1A4AAE',6,23,'0'); } });
+    _snLayoutLabels(map);
   };
   // ── 어드민 riding_browser.html 궤적 렌더 포팅(스타일 동일화) ──
   // 거리기반 갭 판정 + centripetal Catmull-Rom 평활 + 말미 저속 꼬리 트림.
@@ -192,6 +374,10 @@
   // external=true: 지도 위 '배경' 버튼은 만들지 않고 패널만 둔다 — 버튼은 Flutter
   // 칩 줄에 있고 window.snowliveMapBgToggle()로 연다. 열림/닫힘은
   // window.snowliveMapBgChanged(open)로 Flutter에 알린다(칩 색 반전용).
+  // 지도 종류(일반·위성·하이브리드) — 배경 패널에서 고르고 기억한다(기본 하이브리드).
+  function _snMapTypeKey(){ var k=''; try{ k=localStorage.getItem('sn_map_type')||''; }catch(_){}
+    return (k==='ROADMAP'||k==='SKYVIEW'||k==='HYBRID') ? k : 'HYBRID'; }
+  function _snMapType(){ return kakao.maps.MapTypeId[_snMapTypeKey()]; }
   function _snAddBgControl(el, rects, top, pill, external, panelBottom){
     try{
       el.style.position = 'relative';
@@ -235,19 +421,38 @@
         document.head.appendChild(st);
       }
       panel.style.cssText='position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100% - 32px),520px);bottom:'+_pb+'px;z-index:30;display:none;'+
-        'box-sizing:border-box;height:50px;padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.62);'+
+        'box-sizing:border-box;padding:10px 14px 14px;border-radius:22px;background:rgba(255,255,255,.62);'+
         'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.7);'+
-        'box-shadow:0 6px 24px rgba(60,45,30,.08);align-items:center;gap:12px';
+        'box-shadow:0 6px 24px rgba(60,45,30,.08);flex-direction:column;align-items:stretch;gap:10px';
       var lab=document.createElement('span'); lab.textContent='진하기';
       lab.style.cssText='font:600 13px Pretendard,sans-serif;color:#0A1A3A;white-space:nowrap';
       var slider=document.createElement('input'); slider.type='range';
-      slider.min='0'; slider.max='0.6'; slider.step='0.02'; slider.value=String(_snWhiteOpacity());
+      // 슬라이더 = 지도 진하기(0% = 흰 음영 최대로 지도가 흐림/투명 · 100% = 음영 없이 지도 그대로).
+      // 저장·적용 값은 흰 음영 불투명도(= 0.6 − 슬라이더) — 예전 저장값과 그대로 호환된다.
+      slider.min='0'; slider.max='0.6'; slider.step='0.02'; slider.value=String(0.6-_snWhiteOpacity());
       var val=document.createElement('span');
       val.style.cssText='font:600 12px Pretendard,sans-serif;color:rgba(10,26,58,.78);width:38px;text-align:right;font-variant-numeric:tabular-nums';
       function pct(v){ return Math.round(v/0.6*100)+'%'; }
       function fill(v){ slider.style.setProperty('--p', (v/0.6*100).toFixed(1)+'%'); }
       val.textContent=pct(parseFloat(slider.value)||0); fill(parseFloat(slider.value)||0);
-      panel.appendChild(lab); panel.appendChild(slider); panel.appendChild(val);
+      // 1줄: 지도 종류(일반·위성·하이브리드) 세그먼트 / 2줄: 진하기 슬라이더.
+      var seg=document.createElement('div');
+      // 모서리는 바깥 카드(22)와 같은 동심 곡선: 카드 안쪽 여백 10 → 세그 12, 세그 안쪽 3 → 칸 9.
+      seg.style.cssText='display:flex;gap:4px;padding:3px;border-radius:12px;background:rgba(10,26,58,.08)';
+      var types=[['ROADMAP','일반'],['SKYVIEW','위성'],['HYBRID','하이브리드']], segBtns=[];
+      function paintSeg(){ var cur=_snMapTypeKey(); segBtns.forEach(function(b){ var on=b.__k===cur;
+        b.style.background=on?'#111111':'transparent'; b.style.color=on?'#fff':'#949494'; }); }   // 미선택 = gray500
+      types.forEach(function(t){ var b=document.createElement('div'); b.__k=t[0]; b.textContent=t[1];
+        b.style.cssText='flex:1;text-align:center;padding:7px 0;border-radius:9px;font:600 13px Pretendard,sans-serif;cursor:pointer;user-select:none';
+        b.addEventListener('click',function(e){ e.stopPropagation();
+          try{ localStorage.setItem('sn_map_type',t[0]); }catch(_){}
+          try{ if(el.__snMap){ el.__snMap.setMapTypeId(kakao.maps.MapTypeId[t[0]]); _snRecolorRadius(el.__snMap); } }catch(_){}
+          paintSeg(); });
+        segBtns.push(b); seg.appendChild(b); });
+      paintSeg();
+      var row=document.createElement('div'); row.style.cssText='display:flex;align-items:center;gap:12px';
+      row.appendChild(lab); row.appendChild(slider); row.appendChild(val);
+      panel.appendChild(seg); panel.appendChild(row);
       // 열리면 '배경' 버튼 색 반전(검정 채움+흰 글자) — 다른 토글 알약과 동일 피드백.
       function _notify(open){ try{ if(typeof window.snowliveMapBgChanged==='function') window.snowliveMapBgChanged(open); }catch(_){ } }
       function openPanel(){ panel.style.display='flex'; scrim.style.display='block';
@@ -266,8 +471,9 @@
       panel.addEventListener('click', function(e){ e.stopPropagation(); });
       slider.addEventListener('input', function(){
         var v=parseFloat(slider.value)||0; val.textContent=pct(v); fill(v);
-        localStorage.setItem('sn_map_white_opacity', String(v));
-        (rects||[]).forEach(function(r){ try{ r.setOptions({fillOpacity:v}); }catch(_){ } });
+        var op=Math.max(0, Math.min(0.6, 0.6-v));
+        localStorage.setItem('sn_map_white_opacity', String(op));
+        (rects||[]).forEach(function(r){ try{ r.setOptions({fillOpacity:op}); }catch(_){ } });
       });
       el.appendChild(scrim); if(!external) el.appendChild(btn); el.appendChild(panel);
       _notify(false);
@@ -313,13 +519,14 @@
         path.forEach(function(ll){ bounds.extend(ll); });
         if(_slope && _slope.area){ _slope.area.forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0],c[1])); }); }
         // 위성(HYBRID) 지도
-        var map = new kakao.maps.Map(el, {center: path[0], level: 4, mapTypeId: kakao.maps.MapTypeId.HYBRID});
+        var map = new kakao.maps.Map(el, {center: path[0], level: 4, mapTypeId: _snMapType()}); el.__snMap = map;
         // 확대/축소 버튼은 마우스 환경만 — 터치 기기는 두 손가락으로 줌하고, 버튼이
         // 오른쪽 알약 열(지표·턴·반경)과 겹친다.
-        if(!_snTouch()) map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
+        if(!_snTouch()) _snZoomButtons(el, map);
         // 레이아웃 확정 후 경계 맞춤(0x0/리사이즈로 '너무 확대' 되던 문제 방지). 어드민과 동일하게 여백 없이 꽉 맞춤.
-        map.relayout(); map.setBounds(bounds);
-        requestAnimationFrame(function(){ try{ map.relayout(); map.setBounds(bounds); }catch(_){}});
+        // 라이딩 식별(점 개수 + 처음·끝 좌표) — 같은 라이딩 재그리기면 확대 상태 유지.
+        var _vk='s:'+coords.length+':'+coords[0].join(',')+':'+coords[coords.length-1].join(',');
+        _snFitOrRestore(el, map, bounds, _vk);
         // 경로보기는 지도 전용 화면/팝업이라 드래그·줌을 항상 연다(한 손가락 이동 + 핀치/휠 확대축소).
         map.setDraggable(true); map.setZoomable(true);
         if('ontouchstart' in window){ el.style.touchAction='none'; }
@@ -338,24 +545,41 @@
             strokeWeight:2, strokeColor:'#475569', strokeOpacity:0.95, strokeStyle:'shortdash', zIndex:6 });
         }
         // 궤적 라인 — 갭에서 끊어 연속 구간만 Catmull-Rom 평활 후 케이싱+본선, 갭은 연한 점선(어드민 동일).
-        var runs=_snRunsOf(coords), prevEnd=null, core=2;
+        // 본선 4px(이전 2) 스노우라이브 블루 + 남색 테두리 — 반경 표시가 많아도 경로가 먼저 보이게.
+        var runs=_snRunsOf(coords), prevEnd=null, core=8;   // 아래(가장자리 포함) 8 · 위 6
+        // 화면에 실제로 그린 선의 점들(평활 곡선 + 갭 직선) — 움직이는 점·시작/끝 점·숫자 배치가 모두
+        // 이 점들을 쓴다. 원본 GPS 점을 쓰면 턴에서 곡선과 어긋났다.
+        var drawn=[];
         runs.forEach(function(run){
           var first=new kakao.maps.LatLng(coords[run[0]][0],coords[run[0]][1]);
           if(prevEnd){ new kakao.maps.Polyline({ map:map, path:[prevEnd,first], strokeWeight:core,
-            strokeColor:'#2E90FA', strokeOpacity:0.35, strokeStyle:'shortdash', zIndex:8 }); }
+            strokeColor:'#3D83ED', strokeOpacity:0.35, strokeStyle:'shortdash', zIndex:8 }); }
           if(run.length>=2){
             var raw=run.map(function(i){ return coords[i]; });
             var sm=_snCrSmooth(raw,12).map(function(p){ return new kakao.maps.LatLng(p[0],p[1]); });
-            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core+3, strokeColor:'#0b1220', strokeOpacity:0.9, zIndex:9 });
-            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core, strokeColor:'#2E90FA', strokeOpacity:1, zIndex:10 });
+            Array.prototype.push.apply(drawn, sm);
+            // 바깥 검정 테두리 대신 **안쪽** 테두리: 블루에 검정 10%를 섞은 8px 위에 블루 6px를 겹쳐
+            // 선 가장자리 1px씩만 살짝 어둡게(선 폭은 8 그대로, 바깥으로 안 커진다).
+            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core, strokeColor:'#3776D5', strokeOpacity:1, zIndex:9 });
+            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core-2, strokeColor:'#3D83ED', strokeOpacity:1, zIndex:10 });
           }
+          else drawn.push(first);
           prevEnd=new kakao.maps.LatLng(coords[run[run.length-1]][0],coords[run[run.length-1]][1]);
         });
+        if(drawn.length<2) drawn=path.slice();
+        map.__snDrawnFull = drawn;   // 턴 점·반경선을 그린 곡선에 붙일 때(snap) 쓴다
+        // 숫자 배치(경로 피하기)용 — 평활 점이 촘촘해 4개마다 하나만(모양은 같고 계산은 1/4).
+        map.__snRoutePath = drawn.filter(function(_,i){ return i%4===0 || i===drawn.length-1; });
         // 시작/끝 점 — 크기 1/2(사용자 확정). 초록=시작, 빨강=종료.
-        function dot(ll,color){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:12,
-          content:'<div style="width:6px;height:6px;border-radius:50%;background:'+color+';border:1px solid #fff;box-shadow:0 0 2px rgba(0,0,0,.6)"></div>' }); }
-        dot(path[0], '#2E9E63'); dot(path[path.length-1], '#E4564E');
-        _snLegend(el);
+        // 시작(스노우라이브 블루)·종료(검정) 모두 14px — 검정 1px 테두리. 그린 선의 양 끝에 둔다.
+        // 턴 점(z 21·23)보다 위(z 25), 움직이는 점(z 30)보다는 아래. 테두리 검정 10% + 옅은 그림자.
+        function dot(ll,color,size,bd){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:25,
+          content:'<div style="width:'+size+'px;height:'+size+'px;box-sizing:border-box;border-radius:50%;background:'+color+';border:1px solid '+bd+';box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>' }); }
+        // 시작점 테두리는 검정 10%(블루 위에 은은하게), 종료점은 검정.
+        // 시작·종료 모두 턴 점과 같은 짙은 블루(#1A4AAE).
+        dot(drawn[0], '#1A4AAE', 14, 'rgba(0,0,0,.1)'); dot(drawn[drawn.length-1], '#1A4AAE', 14, 'rgba(0,0,0,.1)');
+        // 범례(시작·종료)는 두 점 색이 같아져 없앴다 — 기존 범례만 지운다.
+        try{ var _lg=el.querySelector('.sn-legend'); if(_lg) _lg.remove(); }catch(_){}
         // 턴/반경 오버레이(어드민 동일).
         if((opts.showTurns||opts.showRadius) && opts.turns){
           try{ window.snowliveDrawTurnsMap(map, opts.turns, !!opts.showTurns, !!opts.showRadius); }catch(_){}
@@ -365,10 +589,13 @@
           turns:opts.turns, rideMs:(opts.rideMs||0),
           showTurns:!!opts.showTurns, showRadius:!!opts.showRadius };
         if(animate){
-          var mk = new kakao.maps.CustomOverlay({ map:map, position:path[0], yAnchor:0.5, xAnchor:0.5, zIndex:20,
-            content:'<div style="width:6px;height:6px;border-radius:50%;background:#FACC15;border:1px solid #fff;box-shadow:0 0 4px rgba(250,204,21,.95)"></div>' });
-          // 점 사이를 선형보간해 60fps로 부드럽게 이동(끊김 제거). 전체 주행 ~한 바퀴 duration.
-          var n = path.length;
+          // 현재 위치 점 — 20px 흰색 + gray150(#E7E7E7, gray100·200 중간) 2px 테두리 + 옅은 그림자, 반경 숫자(z 22~24)보다 위.
+          var mk = new kakao.maps.CustomOverlay({ map:map, position:drawn[0], yAnchor:0.5, xAnchor:0.5, zIndex:30,
+            content:'<div style="width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#fff;border:2px solid #E7E7E7;'+
+              'box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>' });
+          // 그린 선의 점(drawn) 사이를 선형보간해 60fps로 이동 — 화면의 곡선 위에 정확히 얹힌다.
+          // (평활은 원본 점 사이를 같은 개수로 나누므로 점 순번 비율이 원래 시간 흐름과 같다.)
+          var mpath = drawn, n = mpath.length;
           // 배속(3D 루트와 **완전히 동일**): 1배속 = 실제 라이딩 경과시간(샘플 t 마지막-처음,
           // ms, 3~900초 클램프), duration = 실제시간 / 배속. 기본 8배속.
           var _spd = (opts && opts.speed) ? opts.speed : 1;
@@ -386,14 +613,23 @@
             _baseMs = Math.max(4000, Math.min(16000, n * 70));
           }
           var dur = _baseMs / _spd; // ms
+          // 같은 라이딩을 다시 그릴 때(턴·반경·지표 토글, 배속 변경 등)는 재생을 처음부터 다시 하지 않고
+          // 지금 위치(진행 비율)에서 이어간다. 진행 비율은 지도 요소와 전역(라이딩별)에 같이 둔다.
+          var _ak = _vk, _prev = el.__snAnim || (window.__snAnimCache||{})[_ak];
+          var _resume = (_prev && _prev.key===_ak) ? _prev : null;
           var t0 = null;
           function frame(ts){
-            if(t0===null) t0=ts;
+            if(t0===null){
+              t0 = ts;
+              if(_resume){ var fr0=((performance.now()-_resume.t0)%_resume.dur)/_resume.dur; t0 = ts - fr0*dur; }
+              el.__snAnim = {key:_ak, t0:t0, dur:dur};
+              (window.__snAnimCache = window.__snAnimCache||{})[_ak] = el.__snAnim;
+            }
             var frac = ((ts - t0) % dur) / dur;          // 0..1 반복
             var fp = frac * (n - 1);
             var i = Math.floor(fp); if(i >= n-1) i = n-2;
             var f = fp - i;
-            var a = path[i], b = path[i+1], pos;
+            var a = mpath[i], b = mpath[i+1], pos;
             // 지도 투영(화면 픽셀) 공간에서 보간 → 그려진 폴리라인(직선 화면 세그먼트) 위에 정확히 위치.
             // 위경도 선형보간은 줌아웃 시 선과 어긋나므로 사용 안 함.
             try{
@@ -450,13 +686,13 @@
       lines.forEach(function(l){ l.coords.forEach(function(c){ acc(c[0],c[1]); }); });
       slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ acc(c[0],c[1]); }); });
       var center = new kakao.maps.LatLng((minLa+maxLa)/2, (minLn+maxLn)/2);
-      var map = new kakao.maps.Map(el, {center: center, level: 4, mapTypeId: kakao.maps.MapTypeId.HYBRID});
-      if(!_snTouch()) map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
+      var map = new kakao.maps.Map(el, {center: center, level: 4, mapTypeId: _snMapType()}); el.__snMap = map;
+      if(!_snTouch()) _snZoomButtons(el, map);
       var bounds = new kakao.maps.LatLngBounds();
       lines.forEach(function(l){ l.coords.forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
       slopes.forEach(function(s){ (s.area||[]).forEach(function(c){ bounds.extend(new kakao.maps.LatLng(c[0], c[1])); }); });
-      map.relayout(); map.setBounds(bounds);
-      requestAnimationFrame(function(){ try{ map.relayout(); map.setBounds(bounds); }catch(_){}});
+      var _vk='m:'+lines.map(function(l){ return l.coords.length+'@'+l.coords[0].join(','); }).join('|');
+      _snFitOrRestore(el, map, bounds, _vk);
       // 단일 경로 보기와 동일: 드래그·줌 항상 허용(한 손가락 이동 + 핀치/휠 확대축소).
       map.setDraggable(true); map.setZoomable(true);
       if('ontouchstart' in window){ el.style.touchAction='none'; }
@@ -476,30 +712,37 @@
           new kakao.maps.Polyline({ map:map, path:apath, strokeWeight:2, strokeColor:'#475569', strokeOpacity:0.95, strokeStyle:'shortdash', zIndex:6 });
         }
       });
-      // 시작/끝 점 — 크기 1/2(사용자 확정). 초록=시작, 빨강=종료.
-      function dot(ll,color){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:12,
-        content:'<div style="width:5px;height:5px;border-radius:50%;background:'+color+';border:1px solid #fff;box-shadow:0 0 2px rgba(0,0,0,.5)"></div>' }); }
-      // 궤적 — 단일과 동일하게 갭 분할 + Catmull-Rom 평활 + 말미 트림. 얇게(core 1.5).
+      // 시작/끝 점 — 단일 경로와 같은 모양. 시작 = 그 경로 색, 종료 = 검정, 둘 다 14px.
+      function dot(ll,color,size,bd){ new kakao.maps.CustomOverlay({ map:map, position:ll, yAnchor:0.5, xAnchor:0.5, zIndex:25,
+        content:'<div style="width:'+size+'px;height:'+size+'px;box-sizing:border-box;border-radius:50%;background:'+color+';border:1px solid '+bd+';box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>' }); }
+      // 궤적 — 단일과 동일: 갭 분할 + Catmull-Rom 평활 + 말미 트림, 선은 아래 8(경로 색에 검정 10% 섞음)
+      // + 위 6(경로 색)으로 안쪽 테두리. 색은 경로마다 다르다.
       // (여러 경로 보기에선 턴 점/반경 오버레이는 그리지 않는다 — 지표로만 본다.)
       lines.forEach(function(l){
+        var col = l.color||'#3D83ED', dark = _snDarken(col, 0.1);
         var co = _snTrimTail(l.coords);
-        var runs = _snRunsOf(co), prevEnd=null, core=1.5;
+        var runs = _snRunsOf(co), prevEnd=null, core=8, drawn=[];
         runs.forEach(function(run){
           var first=new kakao.maps.LatLng(co[run[0]][0],co[run[0]][1]);
           if(prevEnd){ new kakao.maps.Polyline({ map:map, path:[prevEnd,first], strokeWeight:core,
-            strokeColor:(l.color||'#2E90FA'), strokeOpacity:0.35, strokeStyle:'shortdash', zIndex:8 }); }
+            strokeColor:col, strokeOpacity:0.35, strokeStyle:'shortdash', zIndex:8 }); }
           if(run.length>=2){
             var raw=run.map(function(i){ return co[i]; });
             var sm=_snCrSmooth(raw,12).map(function(p){ return new kakao.maps.LatLng(p[0],p[1]); });
-            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core+2.5, strokeColor:'#0b1220', strokeOpacity:0.85, zIndex:9 });
-            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core, strokeColor:(l.color||'#2E90FA'), strokeOpacity:1, zIndex:10 });
+            Array.prototype.push.apply(drawn, sm);
+            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core, strokeColor:dark, strokeOpacity:1, zIndex:9 });
+            new kakao.maps.Polyline({ map:map, path:sm, strokeWeight:core-2, strokeColor:col, strokeOpacity:1, zIndex:10 });
           }
+          else drawn.push(first);
           prevEnd=new kakao.maps.LatLng(co[run[run.length-1]][0],co[run[run.length-1]][1]);
         });
-        dot(new kakao.maps.LatLng(co[0][0],co[0][1]), '#2E9E63');
-        dot(new kakao.maps.LatLng(co[co.length-1][0],co[co.length-1][1]), '#E4564E');
+        if(drawn.length<2) drawn=co.map(function(c){ return new kakao.maps.LatLng(c[0],c[1]); });
+        // 단일 경로와 같은 규칙: 선 = 아래 8(색+검정 10%)·위 6(색), 시작 = 그 색을 턴 점만큼 짙게,
+        // 종료 = 시작과 같은 색, 점 테두리 검정 10% + 그림자, 턴 점보다 위.
+        dot(drawn[0], _snDeepen(col), 14, 'rgba(0,0,0,.1)');
+        dot(drawn[drawn.length-1], _snDeepen(col), 14, 'rgba(0,0,0,.1)');   // 종료도 시작과 같은 색
       });
-      _snLegend(el);
+      try{ var _lg=el.querySelector('.sn-legend'); if(_lg) _lg.remove(); }catch(_){}
       // '이미지 저장(지도 배경)' 캡쳐용 컨텍스트 저장. (멀티 지도는 화면과 동일하게 턴/반경은 안 그림.)
       window._snowCapCtx = { el:el, map:map, kind:'multi', lines:lines, slopes:slopes };
     }catch(e){ console.log('snowliveRideMapMulti error', e); }
