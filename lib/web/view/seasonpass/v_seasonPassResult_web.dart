@@ -55,20 +55,39 @@ class _SeasonPassSuccessViewWebState extends State<SeasonPassSuccessViewWeb> {
 }
 
 /// 토스 결제 실패/취소 리다이렉트.
-class SeasonPassFailViewWeb extends StatelessWidget {
+/// 토스가 failUrl로 리다이렉트해 이 화면으로 들어오면, 사용자가 버튼을 누르지
+/// 않아도 곧바로 페이월(시즌권 화면)로 자동 복귀시킨다. 취소 사유는 공통 토스트로.
+class SeasonPassFailViewWeb extends StatefulWidget {
   const SeasonPassFailViewWeb({super.key});
 
   @override
+  State<SeasonPassFailViewWeb> createState() => _SeasonPassFailViewWebState();
+}
+
+class _SeasonPassFailViewWebState extends State<SeasonPassFailViewWeb> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final p = readTossFailParams();
+      final msg = p['message'];
+      // 페이월이 vm.message를 공통 토스트로 띄우므로, 사유를 넘겨준다.
+      if (Get.isRegistered<SeasonPassViewModelWeb>()) {
+        Get.find<SeasonPassViewModelWeb>().message.value =
+            (msg != null && msg.isNotEmpty) ? msg : '결제가 취소되었습니다.';
+      }
+      Get.offAllNamed(WebRoutes.seasonPass);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = readTossFailParams();
-    final msg = p['message'];
-    return _ResultScaffold(
-      child: _ResultBody(
-        title: '결제가 완료되지 않았습니다',
-        desc: (msg != null && msg.isNotEmpty)
-            ? msg
-            : '결제가 취소되었거나 승인되지 않았습니다. 시즌권 화면에서 다시 시도해주세요.',
-        accent: SDSColor.red,
+    // 리다이렉트 직전 잠깐만 보이는 과도 화면.
+    return const _ResultScaffold(
+      child: Padding(
+        padding: EdgeInsets.all(40),
+        child: Center(child: CircularProgressIndicator()),
       ),
     );
   }

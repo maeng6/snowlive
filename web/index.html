@@ -868,8 +868,9 @@
        그러면 Flutter 엔진이 브라우저 뒤로가기를 받아 popRoute를 쏘는 자리까지 같이 막혀
        **브라우저 뒤로가기 버튼이 통째로 먹통**이 된다(크루홈에서 라이브크루 홈으로 못 돌아감).
        가로 스와이프는 아래 CSS의 overscroll-behavior-x: none으로 막는다. -->
-  <!-- 토스페이먼츠 결제 SDK (시즌권 결제) -->
-  <script src="https://js.tosspayments.com/v1/payment"></script>
+  <!-- 토스페이먼츠 결제 SDK v2 standard (시즌권 결제) — v2 payment()의 method:'CARD'는
+       카드/간편결제 통합결제창이라 간편결제(토스페이 등)까지 노출된다(v1 '카드'는 카드만). -->
+  <script src="https://js.tosspayments.com/v2/standard"></script>
   <!-- This script adds the flutter initialization JS code -->
   <script src="flutter.js" defer=""></script>
   
