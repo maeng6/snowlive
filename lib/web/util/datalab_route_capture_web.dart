@@ -13,7 +13,10 @@ import 'dart:typed_data';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart'
+    show kDataLabBrandLogoAsset;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:image/image.dart' as img;
 
 /// 이미지 저장 한 변(px). 정사각으로 뽑는다.
@@ -24,12 +27,42 @@ const int _kGifSize = 540;
 const int _kGifFrames = 40;
 const int _kGifFrameMs = 60;
 
-/// 페인터를 [size]×[size]로 오프스크린 래스터화.
-Future<ui.Image> _rasterize(CustomPainter painter, int size) {
+/// 스노우라이브 로고(흰색 가로형) — 한 번 읽어 두고 저장 이미지마다 오른쪽 아래에 찍는다.
+ui.Image? _logo;
+Future<ui.Image?> _loadLogo() async {
+  if (_logo != null) return _logo;
+  try {
+    final data = await rootBundle.load(kDataLabBrandLogoAsset);
+    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    _logo = (await codec.getNextFrame()).image;
+  } catch (_) {}
+  return _logo;
+}
+
+/// 오른쪽 아래 로고 — 폭은 한 변의 17%, 여백 3.5%. 옅은 그림자(검정 35%, 살짝 흐림)를 먼저 깐다.
+void _paintLogo(Canvas canvas, double sz, ui.Image logo) {
+  final w = sz * 0.17, h = w * logo.height / logo.width, m = sz * 0.035;
+  final dst = Rect.fromLTWH(sz - m - w, sz - m - h, w, h);
+  final src = Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble());
+  canvas.drawImageRect(
+    logo,
+    src,
+    dst.shift(Offset(0, sz * 0.002)),
+    Paint()
+      ..colorFilter = const ColorFilter.mode(Color(0x59000000), BlendMode.srcIn)
+      ..imageFilter = ui.ImageFilter.blur(sigmaX: sz * 0.003, sigmaY: sz * 0.003),
+  );
+  canvas.drawImageRect(logo, src, dst, Paint()..filterQuality = FilterQuality.high);
+}
+
+/// 페인터를 [size]×[size]로 오프스크린 래스터화(+ 스노우라이브 로고).
+Future<ui.Image> _rasterize(CustomPainter painter, int size) async {
+  final logo = await _loadLogo();
   final recorder = ui.PictureRecorder();
   final sz = size.toDouble();
   final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, sz, sz));
   painter.paint(canvas, Size(sz, sz));
+  if (logo != null) _paintLogo(canvas, sz, logo);
   return recorder.endRecording().toImage(size, size);
 }
 

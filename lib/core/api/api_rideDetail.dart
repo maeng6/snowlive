@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:com.snowlive/core/api/ApiResponse.dart';
+import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart'
+    show RideTrackLine;
 
 /// 유료 궤적 상세 조회 API. 유료 게이트는 서버에서(그 시즌 PAID 시즌권 보유).
 class RideDetailAPI {
@@ -53,6 +56,28 @@ class RideDetailAPI {
       return ApiResponse.success(json.decode(utf8.decode(response.bodyBytes)));
     }
     return ApiResponse.error(json.decode(utf8.decode(response.bodyBytes)));
+  }
+
+  /// 여러 경로 보기용 — [ids]를 [chunk]개씩 나눠 받고, 받는 즉시 가벼운 사본([RideTrackLine.lite])
+  /// 으로 바꿔 원본은 버린다. 100개 넘게 한 번에 받으면 응답·파싱 원본이 한꺼번에 메모리에 올라가
+  /// 휴대폰에서 튕겼다. 응답 순서는 [ids] 순서를 따른다(요청 단위로 이어 붙인다).
+  Future<List<RideTrackLine>> fetchRideTrackLinesLite(
+      {required int userId,
+      required List<int> ids,
+      int chunk = 25,
+      void Function(int done, int total)? onProgress}) async {
+    final out = <RideTrackLine>[];
+    for (var i = 0; i < ids.length; i += chunk) {
+      final part = ids.sublist(i, math.min(i + chunk, ids.length));
+      final res = await fetchRideTracks(userId: userId, ids: part);
+      if (res.success && res.data is Map && res.data['tracks'] is List) {
+        for (final e in (res.data['tracks'] as List)) {
+          out.add(RideTrackLine.fromJson(Map<String, dynamic>.from(e)).lite());
+        }
+      }
+      onProgress?.call(math.min(i + chunk, ids.length), ids.length);
+    }
+    return out;
   }
 
   /// 프로모션(쿠폰) 코드 적용. 성공 시 해당 시즌 유료기능 해금.

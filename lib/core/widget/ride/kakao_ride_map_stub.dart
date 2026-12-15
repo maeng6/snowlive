@@ -76,6 +76,9 @@ class KakaoMultiTrackMapView extends StatelessWidget {
   /// 지도 위 '배경' 버튼을 만들지 않고 진하기 패널만 둘지 — 버튼은 화면(Flutter)
   /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
   final bool shadeButtonExternal;
+
+  /// 지도가 실제로 다 그려졌을 때(타일까지, 실패·빈 화면 포함) — 화면이 로딩을 내리는 데 쓴다.
+  final VoidCallback? onDrawn;
   const KakaoMultiTrackMapView({
     super.key,
     required this.lines,
@@ -85,6 +88,7 @@ class KakaoMultiTrackMapView extends StatelessWidget {
     this.shadeButtonTop,
     this.shadeButtonPill = false,
     this.shadeButtonExternal = false,
+    this.onDrawn,
   });
 
   @override
@@ -105,6 +109,9 @@ class KakaoMultiTrackMapView extends StatelessWidget {
 }
 
 /// 웹이 아닌 곳에서는 지도 진하기 패널이 없다 — no-op.
+/// 웹 전용(밝은 일반 지도 여부). 앱에선 항상 false.
+final ValueNotifier<bool> kakaoMapLight = ValueNotifier<bool>(false);
+
 void kakaoMapBgToggle() {}
 
 /// 웹이 아닌 곳에서는 지도 진하기 패널이 없다 — no-op.

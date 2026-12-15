@@ -10,7 +10,6 @@ import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabDashboard_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabPaywall_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
-import 'package:com.snowlive/web/util/web_back_intercept.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -34,7 +33,6 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
 
   /// 비구독자 체험 화면에서 '이용하기'를 눌렀는지 — true면 결제 안내 화면을
   /// 보여준다. (구독 확정되면 무의미해지므로 초기화는 신경 쓸 필요 없다.)
-  bool _showPaywall = false;
 
   // 데이터 요약 기간(기본: 로드된 라이딩의 최소~최대 날짜).
   DateTime? _sumStart;
@@ -209,25 +207,11 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
           skeleton: true,
         );
       }
-      // 미결제: 바로 결제화면으로 보내지 않고 **체험(목업) 대시보드**를 보여준다
-      // — 가상 데이터로 "이런 서비스예요"를 체험시키고, '이용하기'를 누르면
-      // 그때 결제 안내(DataLabPaywallView)로 넘어간다. (앱 인앱 웹뷰에서는
-      // 결제화면이 결제 UI를 숨기므로, 실제 결제는 외부 브라우저에서 진행된다.)
+      // 미결제: 결제(로그인·구매) 화면을 먼저 보여 준다. 체험(목업) 대시보드는 결제 화면의
+      // '라이브로그 둘러보기' 버튼으로 별도 페이지(`/season-pass-demo`)에서 본다.
+      // (앱 인앱 웹뷰에서는 결제 UI를 숨기고 둘러보기만 남는다 — 실제 결제는 외부 브라우저.)
       if (!vm.isPaid.value) {
-        if (_showPaywall) {
-          // 결제 안내 화면 — ← 버튼/브라우저 뒤로가기로 체험 화면으로 돌아간다.
-          return DataLabPaywallView(onBack: triggerBack);
-        }
-        return DataLabDashboardView(
-          demo: true,
-          onUse: () {
-            setState(() => _showPaywall = true);
-            // 브라우저 '뒤로가기'로도 체험 화면으로 돌아오도록 히스토리 1칸 쌓기.
-            pushBackIntercept(() {
-              if (mounted) setState(() => _showPaywall = false);
-            });
-          },
-        );
+        return const DataLabPaywallView();
       }
       return const DataLabDashboardView();
     });

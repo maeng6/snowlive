@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
@@ -103,6 +105,19 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
   final Set<int> _selected = {};
   List<RideTrackLine> _cumLines = [];
   bool _cumLoading = false;
+
+  /// 나눠 받는 진행률 · 지도 그리는 중(그렸다는 알림까지 로딩 유지, 15초 안전장치).
+  int _progDone = 0, _progTotal = 0;
+  bool _mapDrawing = false;
+  Timer? _drawGuard;
+
+  void _setDrawing(bool on) {
+    _drawGuard?.cancel();
+    if (on) {
+      _drawGuard = Timer(const Duration(seconds: 15), () => _setDrawing(false));
+    }
+    if (mounted && _mapDrawing != on) setState(() => _mapDrawing = on);
+  }
   int _cumReq = 0;
 
   /// 스키장 드롭다운 필터 — 기본값은 **내 기록이 가장 많은 스키장**.
@@ -125,6 +140,17 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
               .key;
     }
     _loadToggles();
+    // 진하기 패널이 열리고 닫히면(바깥 클릭 포함) '배경' 알약 색을 맞춘다. 값이 바뀔 때만.
+    kakaoMapBgListen((open) {
+      if (mounted && open != _bgOpen) setState(() => _bgOpen = open);
+    });
+  }
+
+  @override
+  void dispose() {
+    kakaoMapBgListen(null);
+    _drawGuard?.cancel();
+    super.dispose();
   }
 
   /// 저장해 둔 지표 토글을 불러온다(경로 보기와 공유).
@@ -221,18 +247,20 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
       });
       return;
     }
-    setState(() => _cumLoading = true);
-    final res = await _rideApi.fetchRideTracks(
+    setState(() {
+      _cumLoading = true;
+      _progDone = 0;
+      _progTotal = _selected.length;
+    });
+    final lines = await _rideApi.fetchRideTrackLinesLite(
       userId: widget.userId,
       ids: _selected.toList(),
+      onProgress: (d, t) {
+        if (mounted && req == _cumReq) setState(() => _progDone = d);
+      },
     );
     if (!mounted || req != _cumReq) return;
-    final lines = <RideTrackLine>[];
-    if (res.success && res.data is Map && res.data['tracks'] is List) {
-      for (final e in (res.data['tracks'] as List)) {
-        lines.add(RideTrackLine.fromJson(Map<String, dynamic>.from(e)));
-      }
-    }
+    _setDrawing(lines.isNotEmpty);
     setState(() {
       _cumLines = lines;
       _cumLoading = false;
@@ -365,16 +393,8 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
         ),
       );
     } else if (_cumLoading && _cumLines.isEmpty) {
-      body = const Center(
-        child: SizedBox(
-          width: 28,
-          height: 28,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: SDSColor.snowliveBlue,
-          ),
-        ),
-      );
+      // 받는 중 로딩은 캔버스 위 공통 오버레이([DataLabRouteLoadingOverlay])가 띄운다.
+      body = const SizedBox.shrink();
     } else {
       // 카카오 위성지도 위 누적 궤적(어드민 라이딩 조회와 동일 스타일, 사용자 확정).
       body = LayoutBuilder(
@@ -384,6 +404,9 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
           // 여러 경로 보기는 턴 점/반경을 그리지 않는다 — 지표(평균)만 본다.
           showTurns: false,
           showRadius: false,
+          // '배경'(흰 음영 진하기) 버튼은 지도 위가 아니라 제목 줄 '지표' 왼쪽(Flutter)에 둔다.
+          shadeButtonExternal: true,
+          onDrawn: () => _setDrawing(false),
         ),
       );
     }
@@ -393,13 +416,54 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
       child: Stack(
         children: [
           Positioned.fill(child: body),
+          // 경로 받는 중·지도 그리는 중 — 기존 경로 위에 겹쳐 로딩(많이 고르면 진행률).
+          if (_cumLoading || _mapDrawing)
+            DataLabRouteLoadingOverlay(done: _progDone, total: _progTotal),
           // PC 여러 경로 보기에서는 저장 버튼을 두지 않는다(저장은 모바일/경로 보기에서).
           if (_metrics.isNotEmpty && _cumLines.isNotEmpty)
             Positioned(top: 12, right: 12, child: _legend()),
+          // 스노우라이브 로고 — 경로 보기 PC와 같은 자리(오른쪽 30, 이미지/영상 토글 줄 높이).
+          if (_cumLines.isNotEmpty)
+            const Positioned(
+              right: 30,
+              bottom: 20 + (48 - kDataLabBrandLogoH) / 2,
+              child: DataLabBrandLogo(onMap: true),
+            ),
         ],
       ),
     );
   }
+
+  /// 지도 흰 음영 진하기 패널('배경')이 열려 있는지 — 알약 색 반전용.
+  bool _bgOpen = false;
+
+  /// '배경' 알약 — 지표 알약과 같은 디자인. 누르면 지도(JS)의 진하기 패널을 연다/닫는다.
+  Widget _bgPill() => DataLabHover(
+    builder: (hovered) {
+      final bg = _bgOpen ? SDSColor.snowliveBlack : SDSColor.gray100;
+      return InkWell(
+        onTap: kakaoMapBgToggle,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          height: _tablet ? 36 : 38,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: hovered ? DataLabStyle.hovered(bg) : bg,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            '배경',
+            style: SDSTextStyle.regular.copyWith(
+              fontSize: 14,
+              height: 18 / 14,
+              color: _bgOpen ? SDSColor.snowliveWhite : SDSColor.gray900,
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   /// 지표 알약 — 경로 보기 하단바와 **같은 디자인**(gray100 채움,
   /// 켜지면 검정 채움 + 흰 글자). 제목 줄 오른쪽 끝에 선다.
@@ -564,6 +628,10 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
                   ),
                 ),
               ),
+              if (_cumLines.isNotEmpty) ...[
+                _bgPill(),
+                const SizedBox(width: 8),
+              ],
               _metricPill(),
             ],
           ),

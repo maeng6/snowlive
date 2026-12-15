@@ -26,6 +26,29 @@ external void _snowliveMapBgToggle();
 @JS('snowliveMapBgChanged')
 external set _snowliveMapBgChanged(JSFunction? f);
 
+/// 지금 고른 지도 종류가 밝은 **일반 지도**인지 — 지도 위 스노우라이브 로고를 검정으로 바꾸는 데 쓴다.
+/// 배경 패널에서 고르면 JS가 `sn-map-type` 이벤트로 알리고, 처음 값은 저장된 선택(sn_map_type)에서 읽는다.
+final ValueNotifier<bool> kakaoMapLight = _initKakaoMapLight();
+
+ValueNotifier<bool> _initKakaoMapLight() {
+  bool read() {
+    try {
+      return web.window.localStorage.getItem('sn_map_type') == 'ROADMAP';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  final n = ValueNotifier<bool>(read());
+  try {
+    web.window.addEventListener(
+      'sn-map-type',
+      ((web.Event _) => n.value = read()).toJS,
+    );
+  } catch (_) {}
+  return n;
+}
+
 /// 지도 흰 음영 '진하기' 패널 열기/닫기(지도 위 버튼 대신 화면 칩에서 부른다).
 void kakaoMapBgToggle() {
   try {
@@ -239,6 +262,9 @@ class KakaoMultiTrackMapView extends StatefulWidget {
   /// 칩 줄에 있고 [kakaoMapBgToggle]로 연다.
   final bool shadeButtonExternal;
 
+  /// 지도가 실제로 다 그려졌을 때(타일까지, 실패·빈 화면 포함) — 화면이 로딩을 내리는 데 쓴다.
+  final VoidCallback? onDrawn;
+
   const KakaoMultiTrackMapView({
     super.key,
     required this.lines,
@@ -248,6 +274,7 @@ class KakaoMultiTrackMapView extends StatefulWidget {
     this.shadeButtonTop,
     this.shadeButtonPill = false,
     this.shadeButtonExternal = false,
+    this.onDrawn,
   });
 
   @override
@@ -258,13 +285,30 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
   late final String _viewType;
   web.HTMLDivElement? _div;
 
+  /// JS가 그리기를 마치면 보내는 `sn-multi-drawn` 이벤트 → [KakaoMultiTrackMapView.onDrawn].
+  late final JSFunction _onDrawnJs = ((web.Event _) {
+    if (mounted) widget.onDrawn?.call();
+  }).toJS;
+
+  @override
+  void dispose() {
+    try {
+      web.window.removeEventListener('sn-multi-drawn', _onDrawnJs);
+    } catch (_) {}
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    try {
+      web.window.addEventListener('sn-multi-drawn', _onDrawnJs);
+    } catch (_) {}
     _viewType = 'snow-multimap-view-${_seq++}';
     // ignore: undefined_prefixed_name
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int _) {
-      final div = _makeDiv(background: '#ffffff');
+      // 지도가 뜨기 전·못 불러올 때 보이는 바탕 — 데이터랩 캔버스와 같은 어두운 색(흰색이면 튀었다).
+      final div = _makeDiv(background: '#1D1E1F');
       _div = div;
       Future.delayed(const Duration(milliseconds: 60), _draw);
       return div;
@@ -274,7 +318,15 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
   @override
   void didUpdateWidget(covariant KakaoMultiTrackMapView old) {
     super.didUpdateWidget(old);
-    _draw();
+    // JS는 그릴 때마다 지도를 **새로 만든다** — 부모가 다시 그려질 때마다 그리면(배경 패널의
+    // 열림 신호 → setState → 여기 → 새 지도 → 다시 신호 …) 지도가 끝없이 새로 생겨 메모리가
+    // 쌓이고 아이폰에서 페이지가 강제 종료됐다. 그릴 내용이 바뀔 때만 다시 그린다.
+    if (!identical(old.lines, widget.lines) ||
+        old.showTurns != widget.showTurns ||
+        old.showRadius != widget.showRadius ||
+        old.shadeButtonExternal != widget.shadeButtonExternal) {
+      _draw();
+    }
   }
 
   void _draw() {
@@ -297,11 +349,12 @@ class _KakaoMultiTrackMapViewState extends State<KakaoMultiTrackMapView> {
       final tms = (ln.t.length >= cut.length)
           ? ln.t.sublist(0, cut.length)
           : ln.t;
+      final wantTurns = widget.showTurns || widget.showRadius;
       lines.add({
         'color': _kMultiPalette[i % _kMultiPalette.length],
         'coords': cut.map((p) => [p[1], p[0]]).toList(),
-        // 턴/반경 오버레이 입력(선택된 각 궤적마다, 어드민 동일).
-        'turns': {
+        // 턴/반경 오버레이 입력 — 켰을 때만 보낸다(여러 경로 보기는 끄고 쓴다: 수백 개를 보내면 무겁다).
+        if (wantTurns) 'turns': {
           'lat': cutLat,
           'lng': cutLng,
           't': tms,

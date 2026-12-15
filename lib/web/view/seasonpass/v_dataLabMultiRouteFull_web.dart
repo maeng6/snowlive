@@ -11,11 +11,13 @@
 /// 전체를 받아 클라이언트에서 거르는 구조라 그대로 재현된다).
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_saving_overlay_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
@@ -103,14 +105,19 @@ class _DataLabMultiRouteFullViewWebState
   List<RideTrackLine> _lines = [];
   bool _saving = false;
   bool _linesLoading = false;
+
+  /// 나눠 받는 진행률(받은 개수/고른 개수) — 로딩 위 '경로 불러오는 중 n/N'.
+  int _progDone = 0, _progTotal = 0;
+
+  /// 받기는 끝났고 지도가 그려지는 중 — 지도가 다 그렸다고 알릴 때까지 로딩을 유지한다.
+  bool _mapDrawing = false;
+  Timer? _drawGuard;
   int _req = 0;
 
   /// 지표 표시(선택된 기록들의 **평균치**).
   final Set<String> _metrics = {};
 
   /// 턴 점 / 턴 반경 오버레이(경로 보기와 동일 토글·동일 prefs 공유).
-  bool _showTurns = false;
-  bool _showRadius = false;
 
   @override
   void initState() {
@@ -124,7 +131,8 @@ class _DataLabMultiRouteFullViewWebState
     _load();
     // 지도 진하기 패널이 열리고 닫히면(바깥 터치 포함) '배경' 칩 색을 맞춘다.
     kakaoMapBgListen((open) {
-      if (mounted) setState(() => _bgOpen = open);
+      // 값이 바뀔 때만 다시 그린다(지도를 새로 그릴 때마다 '닫힘' 신호가 온다).
+      if (mounted && open != _bgOpen) setState(() => _bgOpen = open);
     });
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
@@ -136,20 +144,17 @@ class _DataLabMultiRouteFullViewWebState
   void dispose() {
     kakaoMapBgListen(null);
     _authWorker?.dispose();
+    _drawGuard?.cancel();
     super.dispose();
   }
 
   Future<void> _loadMetrics() async {
     final m = await DataLabTogglePrefs.getMetrics();
-    final t = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kTurns);
-    final r = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kRadius);
     if (!mounted) return;
     setState(() {
       _metrics
         ..clear()
         ..addAll(m);
-      _showTurns = t;
-      _showRadius = r;
     });
   }
 
@@ -209,22 +214,33 @@ class _DataLabMultiRouteFullViewWebState
       });
       return;
     }
-    setState(() => _linesLoading = true);
-    final res = await _api.fetchRideTracks(
+    setState(() {
+      _linesLoading = true;
+      _progDone = 0;
+      _progTotal = _selected.length;
+    });
+    final lines = await _api.fetchRideTrackLinesLite(
       userId: userId,
       ids: _selected.toList(),
+      onProgress: (d, t) {
+        if (mounted && req == _req) setState(() => _progDone = d);
+      },
     );
     if (!mounted || req != _req) return;
-    final lines = <RideTrackLine>[];
-    if (res.success && res.data is Map && res.data['tracks'] is List) {
-      for (final e in (res.data['tracks'] as List)) {
-        lines.add(RideTrackLine.fromJson(Map<String, dynamic>.from(e)));
-      }
-    }
+    _setDrawing(lines.isNotEmpty);
     setState(() {
       _lines = lines;
       _linesLoading = false;
     });
+  }
+
+  /// 지도 그리는 중 표시 — 알림이 안 오는 경우를 대비해 15초 뒤엔 내린다.
+  void _setDrawing(bool on) {
+    _drawGuard?.cancel();
+    if (on) {
+      _drawGuard = Timer(const Duration(seconds: 15), () => _setDrawing(false));
+    }
+    if (mounted && _mapDrawing != on) setState(() => _mapDrawing = on);
   }
 
   void _back() {
@@ -339,6 +355,23 @@ class _DataLabMultiRouteFullViewWebState
               child: _avgMetricsPanel(),
             ),
           ),
+        // 스노우라이브 로고(휴대폰) — 경로 보기와 같은 자리(칩 줄 아래, 지표 줄 오른쪽).
+        if (context.screenType == WebScreenType.mobile && _lines.isNotEmpty)
+          const Positioned(
+            right: 16,   // 버튼 줄(12)보다 4 안쪽
+            top: _kMetricValuesTop,
+            child: DataLabBrandLogo(width: kDataLabBrandLogoMobileW, onMap: true),
+          ),
+        // 경로 받는 중·지도 그리는 중 — 기존 경로 위에 겹쳐 로딩(많이 고르면 진행률).
+        if (_linesLoading || _mapDrawing)
+          DataLabRouteLoadingOverlay(done: _progDone, total: _progTotal),
+        // 타블렛 — 경로 보기처럼 오른쪽 아래(오른쪽 30), 하단 버튼 줄 위 20.
+        if (context.screenType == WebScreenType.tablet && _lines.isNotEmpty)
+          Positioned(
+            right: 30,
+            bottom: _kCtaBarH + MediaQuery.of(context).padding.bottom + 20,
+            child: const DataLabBrandLogo(onMap: true),
+          ),
       ],
     );
   }
@@ -355,17 +388,9 @@ class _DataLabMultiRouteFullViewWebState
     },
   );
 
-  /// 위쪽 칩 줄 — 경로 보기와 똑같이 지표·턴·반경·배경.
+  /// 위쪽 칩 줄 — 지표·배경. 턴·반경은 여러 경로 보기에선 보여 주지 않는 정보라 뺐다.
   List<Widget> _toggleChips() => [
     _metricTogglePill(),
-    _toggleChip('턴', _showTurns, () {
-      setState(() => _showTurns = !_showTurns);
-      DataLabTogglePrefs.setBool(DataLabTogglePrefs.kTurns, _showTurns);
-    }),
-    _toggleChip('반경', _showRadius, () {
-      setState(() => _showRadius = !_showRadius);
-      DataLabTogglePrefs.setBool(DataLabTogglePrefs.kRadius, _showRadius);
-    }),
     // 지도 흰 음영 진하기 — 패널은 지도(JS)에 있고 여기서 연다.
     _toggleChip('배경', _bgOpen, kakaoMapBgToggle, check: false),
   ];
@@ -469,19 +494,19 @@ class _DataLabMultiRouteFullViewWebState
         ),
       );
     }
-    if (_linesLoading && _lines.isEmpty) {
-      return const Center(child: DataLabLoadingBox());
-    }
+    // 받는 중 로딩은 캔버스 위 공통 오버레이([DataLabRouteLoadingOverlay])가 띄운다.
+    if (_linesLoading && _lines.isEmpty) return const SizedBox.shrink();
     // 카카오 위성지도 위 누적 궤적(어드민 라이딩 조회와 동일 스타일, 사용자 확정).
     return LayoutBuilder(
       builder: (_, c) => KakaoMultiTrackMapView(
         lines: _lines,
         height: c.maxHeight,
-        showTurns: _showTurns,
-        showRadius: _showRadius,
+        showTurns: false,
+        showRadius: false,
         // 흰 음영 조절 '배경' 버튼은 위쪽 칩 줄(Flutter)에 있다 — 지도엔 진하기
         // 패널만 둔다.
         shadeButtonExternal: true,
+        onDrawn: () => _setDrawing(false),
       ),
     );
   }
@@ -574,7 +599,7 @@ class _DataLabMultiRouteFullViewWebState
       final stamp = rideFileStamp(earliest);
       if (video) {
         final bytes = await captureMultiRouteGif(_lines,
-            showTurns: _showTurns, showRadius: _showRadius);
+            showTurns: false, showRadius: false);
         await saveWebBytesToDevice(
             bytes: bytes,
             filename: 'snowlive_routes_$stamp.gif',
@@ -587,7 +612,7 @@ class _DataLabMultiRouteFullViewWebState
           bytes = await captureRouteMapPng();
         } catch (_) {
           bytes = await captureMultiRoutePng(_lines,
-              showTurns: _showTurns, showRadius: _showRadius);
+              showTurns: false, showRadius: false);
         }
         if (!mounted) return;
         final fn = 'snowlive_routes_$stamp.png';

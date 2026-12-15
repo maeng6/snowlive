@@ -26,6 +26,12 @@ class DataLabTerrain3DView extends StatefulWidget {
   /// 루트추적 — 카메라가 라이더 뒤를 따라간다(직접 돌리기·옮기기는 막힌다).
   final bool follow;
 
+  /// 스노우라이브 로고 바닥 높이(px) — 뷰어가 이 자리에 로고를, 그 위에 속도계를 그린다.
+  final double logoBottom;
+
+  /// 속도계 오른쪽 여백(px).
+  final double hudRight;
+
   const DataLabTerrain3DView({
     super.key,
     required this.detail,
@@ -34,6 +40,8 @@ class DataLabTerrain3DView extends StatefulWidget {
     this.speed = 8,
     this.demoRide = false,
     this.follow = false,
+    this.logoBottom = 20,
+    this.hudRight = 20,
   });
 
   @override
@@ -61,6 +69,8 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       '&bottom=${widget.bottomInset.round()}'
       '&speed=${widget.speed}'
       '${widget.follow ? '&follow=1' : ''}'
+      '&logoBottom=${widget.logoBottom.round()}'
+      '&hudRight=${widget.hudRight.round()}'
       '${start > 0 ? '&start=${start.toStringAsFixed(4)}' : ''}'
       '${gear == 'ski' ? '&gear=ski' : ''}'
       // 뷰어 파일은 작아서(25KB) 매번 새로 받는다 — 고친 뒤 iframe이 옛 파일을 쓰지 않게.
@@ -136,6 +146,9 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
     super.didUpdateWidget(old);
     if (old.speed != widget.speed) {
       _post({'type': 'route3d-speed', 'value': widget.speed});
+    }
+    if (old.logoBottom != widget.logoBottom || old.hudRight != widget.hudRight) {
+      _post({'type': 'route3d-logo', 'bottom': widget.logoBottom, 'hudRight': widget.hudRight});
     }
   }
 

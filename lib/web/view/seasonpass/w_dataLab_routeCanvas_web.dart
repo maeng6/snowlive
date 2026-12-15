@@ -7,6 +7,8 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
+import 'dart:math' as math;
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
@@ -58,6 +60,10 @@ class DataLabRouteCanvas extends StatefulWidget {
   /// 모바일은 탭 줄이 캔버스 위에 떠 있어 그만큼 더 띄운다.
   final double toggleBottom;
 
+  /// 캔버스 오른쪽 아래에 로고를 둘지 — 휴대폰 전체 화면은 로고를 위쪽 버튼 줄 아래에 따로 두므로 끈다
+  /// (그때 3D 속도계도 원래 자리).
+  final bool brandLogo;
+
   /// 2D 루트 배경을 지도로 볼지(배경만 맵 스타일). 바깥(껍데기)에서 제어하면
   /// 이 값을 쓰고 캔버스 안 '지도배경' 토글은 숨긴다. null이면 캔버스가 자체 제어.
   final bool? bgMap;
@@ -98,6 +104,7 @@ class DataLabRouteCanvas extends StatefulWidget {
     this.bgMap,
     this.onBgMapChanged,
     this.toggleBottom = 20,
+    this.brandLogo = true,
     this.routePadding = const EdgeInsets.all(24),
     this.chartPadding = const EdgeInsets.all(32),
     this.bottomInset = 0,
@@ -141,12 +148,59 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     }
   }
 
+  /// 지형 3D 뷰어는 로고를 스스로(속도계 아래, 짙은 색) 그린다 — 밝은 눈밭이라 흰 로고가 안 보인다.
+  bool get _terrainShown =>
+      dataLabIs3DTab(widget.tab) &&
+      widget.terrain3d &&
+      _terrainKey != null &&
+      (_hasSamples || _terrainDemo);
+
+  /// 로고 바닥 높이 — **모든 탭에서 같은 자리**(오른쪽 30). 넓은 화면은 이미지/영상 토글과 세로 가운데,
+  /// 좁은 화면(폰)은 가운데 토글(폭 약 150)·지형 3D 재생 바(가운데, 최대 520)와 가로로 겹치므로
+  /// 둘 다 피하는 높이(토글 위 · 재생 바·보드/스키 묶음 116 위)로 올린다. 3D 속도계는 이 로고 위에 선다.
+  double _logoBottom(double w) {
+    final logoL = w - 30 - kDataLabBrandLogoW;
+    final barRight = (w + math.min(w - 32, 520)) / 2;
+    // 이미지/영상 토글과 세로 가운데 정렬이 기본(타블렛·PC). 토글과 가로로 겹치는 좁은 화면이거나,
+    // 지형 3D에서 재생 바(가운데, 최대 520)와 겹칠 때만 위로 올린다.
+    final hitsToggle = w / 2 + 75 + 8 > logoL;
+    final hitsBar = _terrainShown && barRight + 8 > logoL;
+    if (!hitsToggle && !hitsBar) return widget.toggleBottom + (48 - kDataLabBrandLogoH) / 2;
+    return math.max(widget.toggleBottom + 48 + 12, widget.bottomInset + 128);
+  }
+
+  /// 3D 속도계 바닥 여백(속도계 자체 여백 20을 뺀 값) — 로고 위 30에 오게.
+  double _hudInset(double w) => widget.brandLogo
+      ? _logoBottom(w) + kDataLabBrandLogoH + 30 - 20
+      : widget.bottomInset;
+
+  /// 속도계 오른쪽 여백 — PC는 로고와 같은 30, 그 밖은 기본(기존 3D 14 · 지형 20).
+  bool get _desktop => context.screenType == WebScreenType.desktop;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) => SizedBox.expand(child: _body(c.maxHeight)),
+    builder: (context, c) => SizedBox.expand(
+      child: Stack(
+        children: [
+          Positioned.fill(child: _body(c.maxHeight, c.maxWidth)),
+          // 스노우라이브 로고 — 모든 탭 같은 자리(_logoBottom, 오른쪽 30). 지형 3D는 뷰어가 같은 자리에
+          // 짙은 색으로 그린다(밝은 눈밭).
+          if (widget.brandLogo && !_terrainShown)
+            Positioned(
+              right: 30,
+              bottom: _logoBottom(c.maxWidth),
+              // 맵 스타일, 또는 지도배경을 켠 2D 루트면 카카오 지도 위다.
+              child: DataLabBrandLogo(
+                onMap: widget.tab == DataLabRouteTab.map ||
+                    (widget.tab == DataLabRouteTab.route2d && _bgMap),
+              ),
+            ),
+        ],
+      ),
+    ),
   );
 
-  Widget _body(double h) {
+  Widget _body(double h, [double w = 0]) {
     final d = widget.detail;
     final s = d.samples;
     return switch (widget.tab) {
@@ -159,6 +213,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 detail: d,
                 slopeKey: _terrainKey!,
                 bottomInset: widget.bottomInset,
+                logoBottom: widget.brandLogo ? _logoBottom(w) : -1,
+                hudRight: _desktop ? 30 : 20,
                 speed: widget.speed,
                 demoRide: _terrainDemo,
               )
@@ -172,7 +228,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 showControls: false,
                 speed: widget.speed,
                 showSlopeChip: widget.showSlopeChip,
-                bottomInset: widget.bottomInset,
+                bottomInset: _hudInset(w),
+                hudRightPad: _desktop ? 30 : 14,
               )
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.tracking =>
@@ -186,6 +243,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 detail: d,
                 slopeKey: _terrainKey!,
                 bottomInset: widget.bottomInset,
+                logoBottom: widget.brandLogo ? _logoBottom(w) : -1,
+                hudRight: _desktop ? 30 : 20,
                 speed: widget.speed,
                 demoRide: _terrainDemo,
                 follow: true,
@@ -201,7 +260,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 showControls: false,
                 speed: widget.speed,
                 showSlopeChip: widget.showSlopeChip,
-                bottomInset: widget.bottomInset,
+                bottomInset: _hudInset(w),
+                hudRightPad: _desktop ? 30 : 14,
               )
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.map =>

@@ -788,7 +788,17 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) => _page(c.maxWidth));
+    return LayoutBuilder(
+      builder: (context, c) => widget.demo
+          // 체험(샘플) 페이지: 맨 위에 화면 끝까지 꽉 찬 파란 안내 띠 + 그 아래 대시보드.
+          ? Column(
+              children: [
+                _demoBanner(),
+                Expanded(child: _page(c.maxWidth)),
+              ],
+            )
+          : _page(c.maxWidth),
+    );
   }
 
   /// 필터칩 + 배지 묶음은 **카드(블록) 우측 끝**에 정렬한다.
@@ -850,8 +860,8 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
           // 전체 라이딩 기록 표: 날짜+열머리글을 스크롤 중 상단에 고정(sticky).
           _stickyGroupHeader(),
           ..._floatingControls(avail),
-          // 체험(목업) 모드: 상단 '예시' 리본 + 하단 '라이브로그 이용하기' CTA.
-          if (widget.demo) ..._demoOverlays(),
+          // 체험(목업) 모드의 이용 안내는 맨 위 파란 띠([_demoBanner])가 맡는다 —
+          // 하단 '라이브로그 이용하기' CTA는 띠와 겹쳐 뺐다.
           // 탭·보기 전환, 기간·스키장·슬로프 변경 중 — 내용을 치우지 않고 **위에
           // 겹쳐서** 공통 로딩을 띄운다(치우면 높이가 줄었다 늘며 스크롤이 튄다).
           if (_switching)
@@ -868,21 +878,58 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     );
   }
 
-  /// 체험 화면 오버레이 — 결제 안내로 넘어가는 하단 중앙 CTA.
-  /// ('예시 화면' 배지는 타이틀 우측([_header])에 붙어 겹치지 않는다.)
-  /// 결제 UI는 담지 않는다([widget.onUse]만 호출).
-  List<Widget> _demoOverlays() => [
-        // 하단 중앙 CTA — '라이브로그 이용하기'. 누르면 결제 안내 화면으로.
-        // 안드로이드 하단 제스처/내비 바(세이프 영역)만큼 더 올린다.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: (_mobile ? 20 : 28) + MediaQuery.of(context).padding.bottom,
-          child: Center(
-            child: _DemoUseCta(onTap: widget.onUse),
+  /// 체험(샘플) 안내 띠 — 화면 양 끝까지 스노우라이브 블루, 높이 60. 안내 문구와 흰 버튼
+  /// ('라이브로그 시즌권 이용하기')을 16 간격으로 가운데 정렬. 버튼은 [widget.onUse](결제 화면).
+  /// 휴대폰은 폭이 모자라 문구가 두 줄로 내려가므로 높이는 최소 60으로 늘어난다.
+  Widget _demoBanner() {
+    final m = _mobile;
+    final text = Text(
+      '현재 보시는 라이브로그 데이터는 샘플 데이터에요! '
+      '자세한 라이딩 기록 데이터를 보시려면 라이브로그 시즌권을 구매해 이용해보세요!',
+      textAlign: m ? TextAlign.left : TextAlign.center,
+      style: SDSTextStyle.bold.copyWith(
+        fontSize: m ? 12 : 14,
+        height: m ? 16 / 12 : 18 / 14,
+        color: SDSColor.snowliveWhite,
+      ),
+    );
+    final button = Material(
+      color: SDSColor.snowliveWhite,
+      borderRadius: BorderRadius.circular(5),
+      child: InkWell(
+        onTap: widget.onUse,
+        borderRadius: BorderRadius.circular(5),
+        hoverColor: DataLabStyle.hoverScrim,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: m ? 10 : 14, vertical: m ? 8 : 9),
+          child: Text(
+            '라이브로그 시즌권 이용하기',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: m ? 12 : 14,
+              height: m ? 16 / 12 : 18 / 14,
+              color: SDSColor.gray900,
+            ),
           ),
         ),
-      ];
+      ),
+    );
+    return Container(
+      width: double.infinity,
+      constraints: const BoxConstraints(minHeight: 60),
+      color: SDSColor.snowliveBlue,
+      padding: EdgeInsets.symmetric(horizontal: _pagePad, vertical: 10),
+      alignment: Alignment.center,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // 넓은 화면은 문구 폭만큼, 휴대폰은 남는 폭을 다 써서 줄바꿈.
+          if (m) Expanded(child: text) else Flexible(child: text),
+          const SizedBox(width: 16),
+          button,
+        ],
+      ),
+    );
+  }
 
   /// 표의 날짜 머리글 + 열 머리글을 스크롤 중 상단에 **고정**하고, 다음 날짜
   /// 묶음이 올라오면 위로 밀어낸다(iOS 섹션 헤더식). 좁은 화면(가로 스크롤)
@@ -1548,19 +1595,20 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     ),
   );
 
-  /// '예시 화면' 배지 — 타이틀 우측에 붙는 작은 알약. 줄 높이(모바일 20) 안에
-  /// 들어가도록 글자 11·상하 2.
+  /// '예시 화면' 배지 — 타이틀 우측. 스노우라이브 블루 채움 + 흰 굵은 글씨,
+  /// 높이 32 · 좌우 완전히 둥근 알약.
   Widget _demoRibbon() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    height: 32,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    alignment: Alignment.center,
     decoration: BoxDecoration(
-      color: SDSColor.snowliveBlue.withOpacity(0.16),
-      borderRadius: BorderRadius.circular(5),
-      border: Border.all(color: SDSColor.snowliveBlue.withOpacity(0.55)),
+      color: SDSColor.snowliveBlue,
+      borderRadius: BorderRadius.circular(16),
     ),
     child: Text(
       '예시 화면',
       style: SDSTextStyle.bold.copyWith(
-        fontSize: 11,
+        fontSize: 14,
         height: 1.0,
         color: SDSColor.snowliveWhite,
       ),
@@ -5359,43 +5407,3 @@ class _InfoDotState extends State<_InfoDot> {
   }
 }
 
-/// 체험 화면 하단 중앙 CTA — '라이브로그 이용하기'. 누르면 결제 안내로 넘어간다
-/// (결제 UI는 담지 않는다 — 넘겨받은 콜백만 호출). hover에 살짝 어두워진다.
-class _DemoUseCta extends StatelessWidget {
-  final VoidCallback? onTap;
-  const _DemoUseCta({this.onTap});
-
-  @override
-  Widget build(BuildContext context) => DataLabHover(
-        builder: (hovered) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            decoration: BoxDecoration(
-              color: hovered
-                  ? DataLabStyle.hovered(SDSColor.snowliveBlue)
-                  : SDSColor.snowliveBlue,
-              borderRadius: BorderRadius.circular(26),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '라이브로그 이용하기',
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 16,
-                height: 1.0,
-                color: SDSColor.snowliveWhite,
-              ),
-            ),
-          ),
-        ),
-      );
-}

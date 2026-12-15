@@ -52,6 +52,9 @@ class RideRoute3DView extends StatelessWidget {
   /// 웹 모바일 궤적 화면처럼 탭 줄이 캔버스 위에 뜨는 경우에 쓴다.
   final double bottomInset;
 
+  /// 속도계 HUD 오른쪽 여백(기본 14). 웹 PC 경로 화면은 30.
+  final double hudRightPad;
+
   const RideRoute3DView({
     super.key,
     required this.samples,
@@ -64,6 +67,7 @@ class RideRoute3DView extends StatelessWidget {
     this.speed,
     this.showSlopeChip = true,
     this.bottomInset = 0,
+    this.hudRightPad = 14,
   });
 
   List<RoutePoint> _routePoints() {
@@ -100,6 +104,7 @@ class RideRoute3DView extends StatelessWidget {
       score: score,
       distance: distance,
       bottomInset: bottomInset,
+      hudRightPad: hudRightPad,
     );
   }
 
@@ -683,6 +688,9 @@ class RideRoute25DView extends StatefulWidget {
   /// 웹 모바일 궤적 화면처럼 탭 줄이 캔버스 위에 뜨는 경우에 쓴다.
   final double bottomInset;
 
+  /// 속도계 HUD 오른쪽 여백(기본 14). 웹 PC 경로 화면은 30.
+  final double hudRightPad;
+
   const RideRoute25DView({
     super.key,
     required this.samples,
@@ -695,6 +703,7 @@ class RideRoute25DView extends StatefulWidget {
     this.speed,
     this.showSlopeChip = true,
     this.bottomInset = 0,
+    this.hudRightPad = 14,
   });
 
   @override
@@ -1250,6 +1259,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                       showScore: true,
                       showDist: true,
                       bottomInset: widget.bottomInset,
+                      rightPad: widget.hudRightPad,
                     ),
                   ),
                 ),
@@ -1787,6 +1797,7 @@ class _HudPainter extends CustomPainter {
 
   /// 캔버스 바닥에 떠 있는 다른 UI의 높이 — 아래에 붙는 요소를 그만큼 올린다.
   final double bottomInset;
+  final double rightPad;
   _HudPainter({
     required this.spd,
     required this.maxSpd,
@@ -1796,6 +1807,7 @@ class _HudPainter extends CustomPainter {
     required this.showScore,
     required this.showDist,
     this.bottomInset = 0,
+    this.rightPad = 14,
   });
 
   @override
@@ -1822,6 +1834,7 @@ class _HudPainter extends CustomPainter {
       peak,
       showScore,
       showDist,
+      rightPad,
     );
   }
 

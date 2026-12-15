@@ -169,7 +169,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     _load();
     // 지도 진하기 패널이 열리고 닫히면(바깥 터치 포함) '배경' 칩 색을 맞춘다.
     kakaoMapBgListen((open) {
-      if (mounted) setState(() => _bgOpen = open);
+      // 값이 바뀔 때만 다시 그린다(지도를 새로 그릴 때마다 '닫힘' 신호가 온다).
+      if (mounted && open != _bgOpen) setState(() => _bgOpen = open);
     });
     // 주소로 바로 들어오면 자동로그인이 아직 안 끝나 user_id가 없다 → 확정되면 다시 받는다.
     _authWorker = ever<WebAuthStatus>(_authVm.statusRx, (status) {
@@ -334,6 +335,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
             toggleBottom: _kToggleBottom + sb,
+            // 휴대폰은 로고를 위쪽 버튼 줄 아래 오른쪽에 따로 둔다(아래쪽이 버튼들로 차 있다).
+            brandLogo: context.screenType != WebScreenType.mobile,
             // 탭 줄이 캔버스 위에 떠 있어 3D 뷰 바닥 UI를 그만큼 올린다.
             bottomInset: _kBarBottom + _kBarH + sb,
             // 2D 궤적 painter는 자기 배경(#0B1220)을 칠한다 — 여백을 주면
@@ -358,6 +361,17 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                 metrics: _metrics,
                 alignEnd: false,
               ),
+            ),
+          ),
+        // 스노우라이브 로고(휴대폰) — 위쪽 버튼 줄 아래, 지표 값과 같은 줄의 오른쪽(이미지 저장 밑).
+        if (context.screenType == WebScreenType.mobile)
+          Positioned(
+            right: 16,   // 버튼 줄(12)보다 4 안쪽
+            top: _metricValuesTop,
+            child: DataLabBrandLogo(
+              width: kDataLabBrandLogoMobileW,
+              onMap: _tab == DataLabRouteTab.map ||
+                  (_tab == DataLabRouteTab.route2d && _bgMap),
             ),
           ),
         // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)

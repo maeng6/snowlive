@@ -1,3 +1,4 @@
+import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
@@ -100,8 +101,14 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
                 _consents(),
                 const SizedBox(height: 40),
                 _purchaseButton(),
+                const SizedBox(height: 12),
+                _exploreButton(),
                 const SizedBox(height: 20),
                 _paymentInfoButton(),
+              ] else ...[
+                // 앱 웹뷰는 결제 UI가 없어도 둘러보기는 보여 준다(결제가 아니다).
+                const SizedBox(height: 40),
+                _exploreButton(),
               ],
               const SizedBox(height: 120),
             ],
@@ -347,6 +354,34 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
         ),
       );
     }),
+  );
+
+  /// '라이브로그 둘러보기' — 구매 버튼과 같은 모양(높이 48·모서리 5·굵게 16)에 색만 흰 바탕 +
+  /// 검정 글씨. 목업 데이터로 같은 대시보드를 보는 체험 페이지(`/season-pass-demo`)로 간다.
+  Widget _exploreButton() => DataLabStyle.block(
+    width: DataLabStyle.paywallFormWidth,
+    child: SizedBox(
+      height: 48,
+      child: ElevatedButton(
+        onPressed: () => Get.toNamed(WebRoutes.seasonPassDemo),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: SDSColor.snowliveWhite,
+          elevation: 0,
+          splashFactory: NoSplash.splashFactory,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+        ).copyWith(
+          overlayColor: const WidgetStatePropertyAll(DataLabStyle.hoverScrim),
+        ),
+        child: Text(
+          '라이브로그 둘러보기',
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: 16,
+            height: 20 / 16,
+            color: SDSColor.gray900,
+          ),
+        ),
+      ),
+    ),
   );
 
   /// 구매내역·환불은 목업에서 빠졌지만 접수 경로는 남아야 한다 →

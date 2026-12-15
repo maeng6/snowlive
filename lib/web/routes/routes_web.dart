@@ -52,6 +52,7 @@ import 'package:com.snowlive/web/view/seasonpass/v_seasonPassHome_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_seasonPassResult_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabMultiRouteFull_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabRouteFull_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/v_dataLabDemo_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideDetail_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideListWeb.dart';
 import 'package:com.snowlive/web/view/location/v_liveMap_web.dart';
@@ -157,6 +158,9 @@ class WebRoutes {
   static const seasonPass = '/season-pass';
   static const seasonPassSuccess = '/season-pass-success';
   static const seasonPassFail = '/season-pass-fail';
+  // 라이브로그 둘러보기(체험) — 미결제·비로그인도 볼 수 있는 목업 데이터 대시보드.
+  // 결제 화면의 '라이브로그 둘러보기'로 들어오고, 공유·광고 링크로도 쓴다.
+  static const seasonPassDemo = '/season-pass-demo';
   // 시즌어워즈(휘닉스파크). GNB '데이터랩' 위 진입점. 공개 범위는 어드민 토글로 제어.
   static const phoenixAwards = '/phoenixpark-awards';
   // 내 라이딩 궤적 목록.
@@ -289,6 +293,11 @@ class WebRoutes {
       name: phoenixAwards,
       page: () => const PhoenixAwardsViewWeb(),
       binding: WebSeasonAwardsBinding(),
+    ),
+    GetPage(
+      name: seasonPassDemo,
+      page: () => const DataLabDemoViewWeb(),
+      binding: WebSeasonPassBinding(),
     ),
     GetPage(
       name: seasonPassSuccess,

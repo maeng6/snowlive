@@ -9,6 +9,12 @@ class DataLabTerrain3DView extends StatelessWidget {
   final double speed;
   final bool demoRide;
   final bool follow;
+
+  /// 스노우라이브 로고 바닥 높이(px) — 뷰어가 이 자리에 로고를, 그 위에 속도계를 그린다.
+  final double logoBottom;
+
+  /// 속도계 오른쪽 여백(px).
+  final double hudRight;
   const DataLabTerrain3DView({
     super.key,
     required this.detail,
@@ -17,6 +23,8 @@ class DataLabTerrain3DView extends StatelessWidget {
     this.speed = 8,
     this.demoRide = false,
     this.follow = false,
+    this.logoBottom = 20,
+    this.hudRight = 20,
   });
 
   @override

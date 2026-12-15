@@ -827,6 +827,22 @@ renderer.shadowMap.needsUpdate = true;
 const hudCv = document.getElementById('hud2d'), hudCx = hudCv.getContext('2d');
 const HUD_BOTTOM = Number(Q.get('bottom')) || 0, HUD_FONT = "'SLPretendard','Pretendard',-apple-system,sans-serif";
 let hudKey = '';
+// 스노우라이브 로고 — 속도계 아래(오른쪽 끝 맞춤). 밝은 눈밭이라 흰 로고를 속도계 글자와 같은 짙은 색으로
+// 칠해 쓴다(같은 출처의 앱 에셋). 폭 176·오른쪽 여백 30(앱 화면 로고와 같음).
+const LOGO_W = 176, LOGO_GAP = 30, LOGO_RIGHT = 30;   // 로고~속도계 묶음 간격 30
+let HUD_RIGHT = Number(Q.get('hudRight')) || 20;    // 속도계 오른쪽 여백(PC 30)
+// 로고 바닥 높이(px) — 앱이 모든 탭에서 같은 자리가 되게 계산해 넘긴다(?logoBottom, 화면 폭이 바뀌면 메시지).
+let LOGO_BOTTOM = Q.get('logoBottom') != null ? Number(Q.get('logoBottom')) : null;
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'route3d-logo'){
+  LOGO_BOTTOM = Number(e.data.bottom); if (e.data.hudRight) HUD_RIGHT = Number(e.data.hudRight); hudKey = ''; dirty = true; } });
+let logoInk = null, LOGO_H = LOGO_W * 33 / 292;
+if (EMBED) { const li = new Image(); li.onload = () => {
+  LOGO_H = LOGO_W * li.naturalHeight / li.naturalWidth;
+  const c = document.createElement('canvas'), dpr = 3; c.width = Math.round(LOGO_W*dpr); c.height = Math.round(LOGO_H*dpr);
+  const x = c.getContext('2d'); x.drawImage(li, 0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = 'rgba(17,17,17,.8)'; x.fillRect(0, 0, c.width, c.height);
+  logoInk = c; hudKey = ''; dirty = true; };
+  li.src = '/assets/assets/imgs/logos/snowliveLogo_main_white.png'; }
 function hudSpeedAt(tMs){            // 기록 속도(samples.t 사이 선형 보간) — 기존 3D·지표와 같은 데이터
   const sp = hudData.spd, ts = S.t, n = Math.min(ts.length, sp.length);
   if (!n) return 0; if (tMs <= ts[0]) return sp[0]; if (tMs >= ts[n-1]) return sp[n-1];
@@ -844,10 +860,17 @@ function drawHud(){
   if (hudCv.width !== Math.round(W*dpr) || hudCv.height !== Math.round(H*dpr)){ hudCv.width = Math.round(W*dpr); hudCv.height = Math.round(H*dpr); }
   const c = hudCx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
   const barRight = (W + Math.min(W - 32, 520)) / 2, overlaps = W - 20 - 150 < barRight + 8;
-  const availH = H - HUD_BOTTOM - (overlaps ? 116 : 0);
+  // 로고 자리를 앱이 정했으면 그 위 10에 속도계 묶음의 바닥을 둔다(재생 바 피하기는 앱 계산에 포함).
+  // 로고 바닥 < 0 = 앱이 로고를 다른 곳(휴대폰: 위쪽)에 둠 → 뷰어는 로고 없이 원래 자리에 속도계.
+  const noLogo = LOGO_BOTTOM != null && LOGO_BOTTOM < 0;
+  const logoY = (LOGO_BOTTOM != null && !noLogo) ? H - LOGO_BOTTOM - LOGO_H : null;
+  const availH = logoY != null ? logoY - LOGO_GAP + 20 + (LOGO_H + LOGO_GAP)   // 아래 cy 식의 20·logoSpace 상쇄
+                               : H - HUD_BOTTOM - (overlaps ? 116 : 0);
   const r = Math.max(34, Math.min(54, Math.min(W, availH) * 0.17));
   const linesH = (score > 0 ? 22 : 0) + (showDist ? 20 : 0);
-  const cx = W - 20 - r, cy = availH - 20 - linesH - 6 - r;
+  const logoSpace = noLogo ? 0 : LOGO_H + LOGO_GAP;   // 속도계를 로고 자리만큼 위로
+  const cx = W - HUD_RIGHT - r, cy = availH - 20 - logoSpace - linesH - 6 - r;
+  if (logoInk && !noLogo) c.drawImage(logoInk, W - LOGO_RIGHT - LOGO_W, logoY != null ? logoY : availH - 20 - LOGO_H, LOGO_W, LOGO_H);
   const ink = a => `rgba(17,17,17,${a})`, start = 0.75*Math.PI, sweep = 1.5*Math.PI, ratio = Math.max(0, Math.min(1, spd/120));
   c.lineWidth = 6; c.lineCap = 'round';
   c.strokeStyle = ink(0.16); c.beginPath(); c.arc(cx, cy, r, start, start + sweep); c.stroke();

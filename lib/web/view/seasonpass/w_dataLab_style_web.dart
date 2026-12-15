@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 export 'package:com.snowlive/web/util/web_in_app.dart';
 
 import 'dart:async';
@@ -5,6 +6,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart' show kakaoMapLight;
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/web_in_app.dart';
 import 'package:flutter/material.dart';
@@ -354,6 +356,50 @@ class DataLabLoadingBox extends StatelessWidget {
     ),
     child: Lottie.asset('assets/json/loadings_wht_final.json'),
   );
+}
+
+/// 여러 경로 불러오는 중 — 공통 로딩 박스 + (많이 고르면) '경로 불러오는 중 50/150'.
+/// 기존 경로 위에 겹쳐 띄운다(조작은 막는다). [total]이 25 이하이거나 받기가 끝나 지도를
+/// 그리는 중([done] == [total])이면 숫자 대신 로딩만.
+class DataLabRouteLoadingOverlay extends StatelessWidget {
+  final int done;
+  final int total;
+  const DataLabRouteLoadingOverlay({super.key, this.done = 0, this.total = 0});
+
+  @override
+  Widget build(BuildContext context) {
+    final showCount = total > 25 && done < total;
+    return Positioned.fill(
+      child: AbsorbPointer(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DataLabLoadingBox(),
+              if (showCount) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: SDSColor.snowliveBlack.withOpacity(0.8),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    '경로 불러오는 중 $done/$total',
+                    style: SDSTextStyle.regular.copyWith(
+                      fontSize: 13,
+                      height: 16 / 13,
+                      color: SDSColor.snowliveWhite,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 데이터랩 아이콘(SVG) — Material 아이콘과 같은 모양을 SVG로 둔 것.
@@ -716,3 +762,65 @@ class DataLabMapToggle extends StatelessWidget {
     ),
   );
 }
+
+/// 경로 화면·저장 이미지의 스노우라이브 로고(흰색 가로형) — "스노우라이브 데이터" 홍보용.
+/// 위성·어두운 배경 위라 흰 로고에 옅은 그림자를 깔아 밝은 지도에서도 읽히게 한다.
+const String kDataLabBrandLogoAsset = 'assets/imgs/logos/snowliveLogo_main_white.png';
+const double kDataLabBrandLogoW = 176;
+const double kDataLabBrandLogoH = kDataLabBrandLogoW * 33 / 292; // 원본 292×33
+
+class DataLabBrandLogo extends StatelessWidget {
+  final double width;
+
+  /// 카카오 지도 위에 놓이는지 — 그렇다면 밝은 일반 지도일 때 검정 로고로 바꾼다([kakaoMapLight]).
+  final bool onMap;
+  const DataLabBrandLogo({
+    super.key,
+    this.width = kDataLabBrandLogoW,
+    this.onMap = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => onMap
+      ? ValueListenableBuilder<bool>(
+          valueListenable: kakaoMapLight,
+          builder: (_, light, __) => light ? _dark() : _white(),
+        )
+      : _white();
+
+  /// 밝은 지도용 — 검정 로고, 그림자 없음.
+  Widget _dark() => IgnorePointer(
+    child: Image.asset(
+      kDataLabBrandLogoAsset,
+      width: width,
+      color: SDSColor.gray900,
+      colorBlendMode: BlendMode.srcIn,
+    ),
+  );
+
+  Widget _white() => IgnorePointer(
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // 그림자: 같은 로고를 검정 35%로 칠해 1px 아래에 흐리게.
+        Positioned(
+          left: 0,
+          top: 1,
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 1.5, sigmaY: 1.5),
+            child: Image.asset(
+              kDataLabBrandLogoAsset,
+              width: width,
+              color: const Color(0x59000000),
+              colorBlendMode: BlendMode.srcIn,
+            ),
+          ),
+        ),
+        Image.asset(kDataLabBrandLogoAsset, width: width),
+      ],
+    ),
+  );
+}
+
+/// 휴대폰 경로 화면의 로고 폭 — 아래쪽이 버튼들로 차 있어 위쪽 버튼 줄 아래 오른쪽에 조금 작게 둔다.
+const double kDataLabBrandLogoMobileW = 132;

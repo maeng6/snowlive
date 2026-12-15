@@ -129,7 +129,8 @@ class _RoutePopupState extends State<_RoutePopup> {
     _loadToggles();
     // 지도 진하기 패널이 열리고 닫히면(바깥 클릭 포함) '배경' 알약 색을 맞춘다.
     kakaoMapBgListen((open) {
-      if (mounted) setState(() => _bgOpen = open);
+      // 값이 바뀔 때만 다시 그린다(지도를 새로 그릴 때마다 '닫힘' 신호가 온다).
+      if (mounted && open != _bgOpen) setState(() => _bgOpen = open);
     });
   }
 

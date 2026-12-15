@@ -50,6 +50,42 @@ class RideTrackLine {
     this.rideTime,
   });
 
+  /// 여러 경로 보기용 가벼운 사본 — 지도엔 좌표만 쓰므로 시각·속도·자이로 턴 배열을 버리고,
+  /// 좌표는 [minGapM]m보다 가까운 점을 건너뛴다(갭 판정이 깨지지 않게 큰 간격은 그대로 둔다).
+  /// 하루 100개 넘게 고르면 원본을 그대로 들고 있다가 휴대폰에서 메모리 부족으로 튕겼다.
+  RideTrackLine lite({double minGapM = 4}) {
+    final out = <List<double>>[];
+    for (var i = 0; i < coords.length; i++) {
+      final p = coords[i];
+      if (out.isEmpty || i == coords.length - 1) {
+        out.add(p);
+        continue;
+      }
+      final q = out.last;
+      final dy = (p[1] - q[1]) * 111320.0;
+      final dx = (p[0] - q[0]) * 111320.0 * math.cos(q[1] * math.pi / 180);
+      if (dx * dx + dy * dy >= minGapM * minGapM) out.add(p);
+    }
+    return RideTrackLine(
+      ridingTrackId: ridingTrackId,
+      slope: slope,
+      resortName: resortName,
+      coords: out,
+      area: area,
+      axis: axis,
+      avgSpeed: avgSpeed,
+      maxSpeed: maxSpeed,
+      turnCount: turnCount,
+      turnShort: turnShort,
+      turnMedium: turnMedium,
+      turnLong: turnLong,
+      turnRadiusAvg: turnRadiusAvg,
+      turnSymmetry: turnSymmetry,
+      turnSrc: turnSrc,
+      rideTime: rideTime,
+    );
+  }
+
   factory RideTrackLine.fromJson(Map<String, dynamic> j) {
     List<List<double>> coordPairs(dynamic v) {
       if (v is! List) return const [];
