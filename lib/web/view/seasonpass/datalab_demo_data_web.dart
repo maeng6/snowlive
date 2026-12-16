@@ -139,6 +139,8 @@ class DataLabDemo {
         'spd': r['spd'] ?? const [],
       },
       'slope': {
+        // 지형 3D(Storage terrain/<slope_id>)를 체험에서도 띄우려면 번호가 필요하다.
+        'slope_id': r['slope_id'] ?? grid['slope_id'],
         'fullname': r['slope'],
         'nickname': r['slope'],
         'area': (g is Map) ? g['area'] : null,
