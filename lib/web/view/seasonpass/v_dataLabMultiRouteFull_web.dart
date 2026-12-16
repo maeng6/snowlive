@@ -29,6 +29,7 @@ import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
 import 'package:com.snowlive/web/util/web_image_save_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/datalab_demo_data_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_rideSelectList_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
@@ -162,7 +163,9 @@ class _DataLabMultiRouteFullViewWebState
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user.user_id
         : null;
-    return (uid is int) ? uid : int.tryParse('$uid');
+    return DataLabDemo.userIdOr(
+      (uid is int) ? uid : int.tryParse('$uid'),
+    );
   }
 
   Future<void> _load() async {

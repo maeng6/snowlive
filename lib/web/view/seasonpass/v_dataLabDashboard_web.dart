@@ -3804,7 +3804,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;
-    final userId = (uid is int) ? uid : int.tryParse('$uid');
+    final userId = DataLabDemo.userIdOr(
+      (uid is int) ? uid : int.tryParse('$uid'),
+    );
     if (userId == null) return;
     final res = await _rideApi.fetchRideDetail(
       userId: userId,
@@ -3836,7 +3838,9 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user?.user_id
         : null;
-    final userId = (uid is int) ? uid : int.tryParse('$uid');
+    final userId = DataLabDemo.userIdOr(
+      (uid is int) ? uid : int.tryParse('$uid'),
+    );
     if (userId == null) return;
     await showDataLabMultiRoutePopup(
       context,

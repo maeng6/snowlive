@@ -28,6 +28,7 @@ import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
 import 'package:com.snowlive/web/util/web_image_save_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/datalab_demo_data_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routeCanvas_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_saving_overlay_web.dart';
@@ -208,7 +209,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     final uid = Get.isRegistered<UserViewModel>()
         ? Get.find<UserViewModel>().user.user_id
         : null;
-    final userId = (uid is int) ? uid : int.tryParse('$uid');
+    final userId = DataLabDemo.userIdOr(
+      (uid is int) ? uid : int.tryParse('$uid'),
+    );
     if (trackId == null || userId == null) {
       // 로그인 확정 전이면 아직 실패로 보지 않는다 — 위 워커가 다시 부른다.
       if (userId == null && _authVm.status == WebAuthStatus.checking) return;
@@ -376,7 +379,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
               onMap:
                   _tab == DataLabRouteTab.map ||
                   (_tab == DataLabRouteTab.route2d && _bgMap),
-              dark: dataLabIs3DTab(_tab), // 3D 루트·루트추적은 밝은 배경 → 검정
+              // 지형 3D(밝은 눈밭)일 때만 검정, 지형을 끈 3D는 남색 배경이라 흰색.
+              dark:
+                  _detail != null &&
+                  dataLabTerrainShown(_detail!, _tab, _terrain3d),
             ),
           ),
         // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)

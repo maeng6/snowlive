@@ -31,6 +31,10 @@ const String kDataLabDemoGeomJson = r'''
 class DataLabDemo {
   static bool get active => RideDetailAPI.demoResolver != null;
 
+  /// 경로 화면이 쓸 사용자 번호. 체험 중엔 로그인 없이도 열려야 하므로 없으면 0을 준다
+  /// (목업 응답은 번호를 쓰지 않는다). 체험이 아니면 로그인 안 한 상태 그대로 null.
+  static int? userIdOr(int? userId) => userId ?? (active ? 0 : null);
+
   static List<Map<String, dynamic>>? _tracks;
   static Map<String, Map<String, dynamic>>? _routes;
   static Map<String, dynamic>? _geom;

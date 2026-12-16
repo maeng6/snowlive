@@ -775,7 +775,7 @@ class DataLabBrandLogo extends StatelessWidget {
   /// 카카오 지도 위에 놓이는지 — 그렇다면 밝은 일반 지도일 때 검정 로고로 바꾼다([kakaoMapLight]).
   final bool onMap;
 
-  /// 밝은 배경(3D 루트·루트추적) 위 — 항상 검정 로고.
+  /// 밝은 배경(지형 3D 눈밭) 위 — 항상 검정 로고.
   final bool dark;
   const DataLabBrandLogo({
     super.key,

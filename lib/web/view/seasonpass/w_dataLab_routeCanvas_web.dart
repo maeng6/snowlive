@@ -152,10 +152,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
 
   /// 지형 3D 뷰어는 로고를 스스로(속도계 아래, 짙은 색) 그린다 — 밝은 눈밭이라 흰 로고가 안 보인다.
   bool get _terrainShown =>
-      dataLabIs3DTab(widget.tab) &&
-      widget.terrain3d &&
-      _terrainKey != null &&
-      (_hasSamples || _terrainDemo);
+      dataLabTerrainShown(widget.detail, widget.tab, widget.terrain3d);
 
   /// 로고 바닥 높이 — **모든 탭에서 같은 자리**(오른쪽 30). 넓은 화면은 이미지/영상 토글과 세로 가운데,
   /// 좁은 화면(폰)은 가운데 토글(폭 약 150)·지형 3D 재생 바(가운데, 최대 520)와 가로로 겹치므로
@@ -187,7 +184,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
         children: [
           Positioned.fill(child: _body(c.maxHeight, c.maxWidth)),
           // 스노우라이브 로고 — 모든 탭 같은 자리(_logoBottom, 오른쪽 30). 지형 3D는 뷰어가 같은 자리에
-          // 짙은 색으로 그린다(밝은 눈밭).
+          // 짙은 색으로 그린다(밝은 눈밭). 지형을 끈 3D는 남색 배경이라 흰 로고.
           if (widget.brandLogo && !_terrainShown)
             Positioned(
               right: 30,
@@ -197,8 +194,6 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 onMap:
                     widget.tab == DataLabRouteTab.map ||
                     (widget.tab == DataLabRouteTab.route2d && _bgMap),
-                // 3D 루트·루트추적은 밝은 배경 → 검정.
-                dark: dataLabIs3DTab(widget.tab),
               ),
             ),
         ],
@@ -591,3 +586,11 @@ String? dataLabTerrainKey(RideDetail d) {
   }
   return null;
 }
+
+/// 지금 탭에 지형 3D(밝은 눈밭)가 떠 있는지 — 로고 색·자리를 정할 때 쓴다.
+/// 꺼져 있거나 지형 파일이 없으면 기존 3D(남색 배경)다.
+bool dataLabTerrainShown(RideDetail d, DataLabRouteTab tab, bool terrain3d) =>
+    dataLabIs3DTab(tab) &&
+    terrain3d &&
+    dataLabTerrainKey(d) != null &&
+    ((d.samples?.hasData ?? false) || dataLabTerrainDemo());
