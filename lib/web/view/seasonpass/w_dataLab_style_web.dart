@@ -132,7 +132,7 @@ class DataLabStyle {
   static const double pagePadding = 40;
 
   static const String badgeAsset =
-      'assets/imgs/datalab/snowlive_pro_badge.webp';
+      'assets/imgs/datalab/snowlive_livelog_badge.webp';
 
   /// 배지 원본(600 캔버스)은 그림 둘레에 여백이 있다. 피그마도 150.15%로
   /// 확대해 중앙을 잘라 쓰므로 같은 비율로 맞춘다.
@@ -774,14 +774,20 @@ class DataLabBrandLogo extends StatelessWidget {
 
   /// 카카오 지도 위에 놓이는지 — 그렇다면 밝은 일반 지도일 때 검정 로고로 바꾼다([kakaoMapLight]).
   final bool onMap;
+
+  /// 밝은 배경(3D 루트·루트추적) 위 — 항상 검정 로고.
+  final bool dark;
   const DataLabBrandLogo({
     super.key,
     this.width = kDataLabBrandLogoW,
     this.onMap = false,
+    this.dark = false,
   });
 
   @override
-  Widget build(BuildContext context) => onMap
+  Widget build(BuildContext context) => dark
+      ? _dark()
+      : onMap
       ? ValueListenableBuilder<bool>(
           valueListenable: kakaoMapLight,
           builder: (_, light, __) => light ? _dark() : _white(),

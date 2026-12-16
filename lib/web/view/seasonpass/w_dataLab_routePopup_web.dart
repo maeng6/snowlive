@@ -127,6 +127,10 @@ class _RoutePopupState extends State<_RoutePopup> {
   void initState() {
     super.initState();
     _loadToggles();
+    // Storage 지형 목록이 늦게 오면 '지형' 칩을 그때 띄운다.
+    ensureDataLabTerrainIndex().then((_) {
+      if (mounted) setState(() {});
+    });
     // 지도 진하기 패널이 열리고 닫히면(바깥 클릭 포함) '배경' 알약 색을 맞춘다.
     kakaoMapBgListen((open) {
       // 값이 바뀔 때만 다시 그린다(지도를 새로 그릴 때마다 '닫힘' 신호가 온다).
@@ -353,8 +357,7 @@ class _RoutePopupState extends State<_RoutePopup> {
     ),
     const SizedBox(width: 8),
     // 3D 스타일 고르기 — 지형 파일이 있는 슬로프만(켜면 지형 3D 뷰어).
-    if (dataLabIs3DTab(_tab) &&
-        dataLabTerrainKey(widget.detail) != null) ...[
+    if (dataLabIs3DTab(_tab) && dataLabTerrainKey(widget.detail) != null) ...[
       _togglePill(
         '지형',
         _terrain3d,
@@ -578,7 +581,10 @@ class _RoutePopupState extends State<_RoutePopup> {
                 color: SDSColor.snowliveBlack,
                 shape: BoxShape.circle,
               ),
-              child: const DataLabArrowDown(size: 12, color: SDSColor.snowliveWhite),
+              child: const DataLabArrowDown(
+                size: 12,
+                color: SDSColor.snowliveWhite,
+              ),
             ),
           ],
         ),

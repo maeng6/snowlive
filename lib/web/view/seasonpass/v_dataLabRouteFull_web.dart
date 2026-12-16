@@ -149,10 +149,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       dataLabRouteSpeedVisible(_tab) ||
       (_tab == DataLabRouteTab.map && _videoMode);
 
-
   /// 지표 값이 놓이는 영역의 위쪽 끝 — 위쪽 칩 줄 아래로 이만큼 띄운다.
-  static const double _metricValuesTop = _kPillTop + _kPillH + _kMetricValuesGap;
-
+  static const double _metricValuesTop =
+      _kPillTop + _kPillH + _kMetricValuesGap;
 
   /// 지도 진하기 패널이 열려 있는지('배경' 칩 색 반전용).
   bool _bgOpen = false;
@@ -167,6 +166,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     _slopeName = Get.parameters['slope'] ?? '';
     _loadToggles();
     _load();
+    // Storage 지형 목록이 늦게 오면 '지형' 칩을 그때 띄운다.
+    ensureDataLabTerrainIndex().then((_) {
+      if (mounted) setState(() {});
+    });
     // 지도 진하기 패널이 열리고 닫히면(바깥 터치 포함) '배경' 칩 색을 맞춘다.
     kakaoMapBgListen((open) {
       // 값이 바뀔 때만 다시 그린다(지도를 새로 그릴 때마다 '닫힘' 신호가 온다).
@@ -366,12 +369,14 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         // 스노우라이브 로고(휴대폰) — 위쪽 버튼 줄 아래, 지표 값과 같은 줄의 오른쪽(이미지 저장 밑).
         if (context.screenType == WebScreenType.mobile)
           Positioned(
-            right: 16,   // 버튼 줄(12)보다 4 안쪽
+            right: 16, // 버튼 줄(12)보다 4 안쪽
             top: _metricValuesTop,
             child: DataLabBrandLogo(
               width: kDataLabBrandLogoMobileW,
-              onMap: _tab == DataLabRouteTab.map ||
+              onMap:
+                  _tab == DataLabRouteTab.map ||
                   (_tab == DataLabRouteTab.route2d && _bgMap),
+              dark: dataLabIs3DTab(_tab), // 3D 루트·루트추적은 밝은 배경 → 검정
             ),
           ),
         // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)
@@ -382,20 +387,20 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           top: _kPillTop,
           // 3D 지형 뷰어(iframe) 위에서도 칩·버튼이 눌리게.
           child: WebPointerShield(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: DataLabChipScroller(
-                  height: _kPillH,
-                  gap: _kPillGap,
-                  children: _toggleChips(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DataLabChipScroller(
+                    height: _kPillH,
+                    gap: _kPillGap,
+                    children: _toggleChips(),
+                  ),
                 ),
-              ),
-              const SizedBox(width: _kPillGap),
-              _actionColumn(),
-            ],
-          ),
+                const SizedBox(width: _kPillGap),
+                _actionColumn(),
+              ],
+            ),
           ),
         ),
         Positioned(
@@ -432,8 +437,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         _saving ? () {} : _saveImage,
         leading: _saveIcon(),
       ),
-    if (_speedVisibleTab)
-      _speedPill(),
+    if (_speedVisibleTab) _speedPill(),
     // 가이드는 3D·루트추적에서만.
     if (!_turnToggleVisible) _pill('가이드', _openGuide, leading: _infoIcon()),
   ]);
@@ -500,40 +504,42 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Widget _saveIcon() =>
       const DataLabDownloadIcon(size: _kPillIcon, color: SDSColor.gray500);
 
-  Widget _speedPill() => dataLabPillShadow(Material(
-    color: SDSColor.snowliveWhite,
-    shape: const StadiumBorder(side: BorderSide(color: SDSColor.gray200)),
-    child: InkWell(
-      onTap: _openSpeedSheet,
-      borderRadius: BorderRadius.circular(_kPillH / 2),
-      child: Container(
-        height: _kPillH,
-        // 화살표 글리프 양옆에 자체 여백이 있어 오른쪽만 줄인다(필터 칩과 같다).
-        padding: const EdgeInsets.only(left: _kPillPadH, right: 9),
-        // 다른 알약과 같이 세로 가운데(없으면 Row가 위에 붙는다).
-        alignment: Alignment.center,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 글자는 다른 알약과 같은 13 bold, 화살표는 필터 칩과 같은 ⌄(원 없이).
-            Text(
-              _speedLabel(_speed),
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: _kPillFont,
-                height: _kPillLineH / _kPillFont,
-                color: SDSColor.gray900,
+  Widget _speedPill() => dataLabPillShadow(
+    Material(
+      color: SDSColor.snowliveWhite,
+      shape: const StadiumBorder(side: BorderSide(color: SDSColor.gray200)),
+      child: InkWell(
+        onTap: _openSpeedSheet,
+        borderRadius: BorderRadius.circular(_kPillH / 2),
+        child: Container(
+          height: _kPillH,
+          // 화살표 글리프 양옆에 자체 여백이 있어 오른쪽만 줄인다(필터 칩과 같다).
+          padding: const EdgeInsets.only(left: _kPillPadH, right: 9),
+          // 다른 알약과 같이 세로 가운데(없으면 Row가 위에 붙는다).
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 글자는 다른 알약과 같은 13 bold, 화살표는 필터 칩과 같은 ⌄(원 없이).
+              Text(
+                _speedLabel(_speed),
+                style: SDSTextStyle.bold.copyWith(
+                  fontSize: _kPillFont,
+                  height: _kPillLineH / _kPillFont,
+                  color: SDSColor.gray900,
+                ),
               ),
-            ),
-            const SizedBox(width: _kPillChevronGap),
-            const DataLabArrowDown(
-              size: _kPillChevron,
-              color: SDSColor.gray500,
-            ),
-          ],
+              const SizedBox(width: _kPillChevronGap),
+              const DataLabArrowDown(
+                size: _kPillChevron,
+                color: SDSColor.gray500,
+              ),
+            ],
+          ),
         ),
       ),
     ),
-  ));
+  );
 
   /// 배속 고르기 — 모바일 공통 선택 시트(요일별/슬로프별 보기 전환과 같은 규격).
   Future<void> _openSpeedSheet() async {
@@ -639,8 +645,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     });
     // 영상은 오래 걸려 — 진행률 %를 주기적으로 읽어 오버레이에 보여준다.
     if (_videoMode) {
-      _progressTimer =
-          Timer.periodic(const Duration(milliseconds: 200), (_) {
+      _progressTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
         if (!mounted) return;
         setState(() => _saveProgress = captureVideoProgress());
       });

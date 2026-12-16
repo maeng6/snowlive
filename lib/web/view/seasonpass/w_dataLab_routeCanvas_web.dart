@@ -7,6 +7,7 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
@@ -17,6 +18,7 @@ import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 // 그래프 탭은 제거됐다(사용자 요청). 맵 스타일이 **맨 왼쪽·기본**이다(사용자 확정).
 enum DataLabRouteTab { map, route3d, tracking, route2d }
@@ -165,7 +167,8 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     // 지형 3D에서 재생 바(가운데, 최대 520)와 겹칠 때만 위로 올린다.
     final hitsToggle = w / 2 + 75 + 8 > logoL;
     final hitsBar = _terrainShown && barRight + 8 > logoL;
-    if (!hitsToggle && !hitsBar) return widget.toggleBottom + (48 - kDataLabBrandLogoH) / 2;
+    if (!hitsToggle && !hitsBar)
+      return widget.toggleBottom + (48 - kDataLabBrandLogoH) / 2;
     return math.max(widget.toggleBottom + 48 + 12, widget.bottomInset + 128);
   }
 
@@ -191,8 +194,11 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
               bottom: _logoBottom(c.maxWidth),
               // 맵 스타일, 또는 지도배경을 켠 2D 루트면 카카오 지도 위다.
               child: DataLabBrandLogo(
-                onMap: widget.tab == DataLabRouteTab.map ||
+                onMap:
+                    widget.tab == DataLabRouteTab.map ||
                     (widget.tab == DataLabRouteTab.route2d && _bgMap),
+                // 3D 루트·루트추적은 밝은 배경 → 검정.
+                dark: dataLabIs3DTab(widget.tab),
               ),
             ),
         ],
@@ -205,9 +211,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     final s = d.samples;
     return switch (widget.tab) {
       DataLabRouteTab.route3d =>
-        widget.terrain3d &&
-                _terrainKey != null &&
-                (_hasSamples || _terrainDemo)
+        widget.terrain3d && _terrainKey != null && (_hasSamples || _terrainDemo)
             ? DataLabTerrain3DView(
                 key: const ValueKey('terrain-route3d'),
                 detail: d,
@@ -233,9 +237,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
               )
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.tracking =>
-        widget.terrain3d &&
-                _terrainKey != null &&
-                (_hasSamples || _terrainDemo)
+        widget.terrain3d && _terrainKey != null && (_hasSamples || _terrainDemo)
             // 루트추적 + 지형: 같은 지형 뷰어를 카메라가 라이더 뒤를 따라가는 모드로.
             // 탭마다 키를 달리해 iframe을 새로 띄운다(모드는 주소로 넘긴다).
             ? DataLabTerrain3DView(
@@ -310,18 +312,18 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
         Positioned.fill(
           child: _bgMap
               ? (d.track.length >= 2
-                  ? KakaoRideMapView(
-                      track: d.track,
-                      axis: d.slope?.axis ?? const [],
-                      animate: false,
-                      slopeArea: d.slope?.area ?? const [],
-                      times: d.samples?.t ?? const [],
-                      imuEvents: d.imuEvents,
-                      height: h,
-                      showTurns: widget.showTurns,
-                      showRadius: widget.showRadius,
-                    )
-                  : _empty('지도에 그릴 좌표가 없어요.'))
+                    ? KakaoRideMapView(
+                        track: d.track,
+                        axis: d.slope?.axis ?? const [],
+                        animate: false,
+                        slopeArea: d.slope?.area ?? const [],
+                        times: d.samples?.t ?? const [],
+                        imuEvents: d.imuEvents,
+                        height: h,
+                        showTurns: widget.showTurns,
+                        showRadius: widget.showRadius,
+                      )
+                    : _empty('지도에 그릴 좌표가 없어요.'))
               : Padding(
                   padding: widget.routePadding,
                   // 토글은 저장 포맷이자 **미리보기 상태**다 —
@@ -367,31 +369,34 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   }
 
   /// 2D ↔ 지도 배경 전환 토글(켜지면 검정 채움 + 흰 글자).
-  Widget _mapBgToggle() => dataLabPillShadow(Material(
-        color: _bgMap ? SDSColor.gray900 : SDSColor.snowliveWhite,
+  Widget _mapBgToggle() => dataLabPillShadow(
+    Material(
+      color: _bgMap ? SDSColor.gray900 : SDSColor.snowliveWhite,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: () => _setBgMap(!_bgMap),
         borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: () => _setBgMap(!_bgMap),
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                  color: _bgMap ? SDSColor.gray900 : _kToggleBorder),
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _bgMap ? SDSColor.gray900 : _kToggleBorder,
             ),
-            child: Text(
-              '지도배경',
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 12,
-                color: _bgMap ? SDSColor.snowliveWhite : SDSColor.gray900,
-              ),
+          ),
+          child: Text(
+            '지도배경',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 12,
+              color: _bgMap ? SDSColor.snowliveWhite : SDSColor.gray900,
             ),
           ),
         ),
-      ));
+      ),
+    ),
+  );
 
   /// 이미지/영상 토글 — 목업 116 폭 흰 알약, 항목 아이콘 20 + 라벨 12.
   /// 이미지는 앱 공용 사진 아이콘(커뮤니티), 영상은 같은 선·모서리로 맞춘
@@ -484,12 +489,39 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   );
 }
 
-/// 지형 3D 뷰어용 지형 파일이 있는 슬로프 — 슬로프 번호(slope_id) → 폴더
-/// (`web/route3d/assets/<폴더>/terrain.json·band.png`). 이름은 스키장끼리
-/// 겹칠 수 있어 번호로 맞춘다. 슬로프마다 팀원의 make_assets.py로 구워 넣는다.
+/// 웹에 같이 배포된 지형(`web/route3d/assets/<폴더>/`) — 슬로프 번호 → 폴더.
+/// 팀원이 직접 다듬은 지형이라 Storage 지형보다 먼저 쓴다.
 const Map<int, String> kDataLabTerrainSlopes = {
   101: 'sparrow', // 휘닉스 스패로우
 };
+
+/// Firebase Storage `terrain/index.json` — 지형 파일이 올라간 슬로프 번호 목록.
+/// 지형은 `terrain/<slope_id>/terrain.json·band.png`에 있고 뷰어가 번호로 받는다.
+const String kDataLabTerrainIndexUrl =
+    'https://firebasestorage.googleapis.com/v0/b/snowlive-cf446.appspot.com/o/terrain%2Findex.json?alt=media';
+
+/// 불러온 Storage 지형 슬로프 번호. 불러오기 전·실패면 null(=웹 배포 지형만).
+final ValueNotifier<Set<int>?> dataLabTerrainIndex = ValueNotifier<Set<int>?>(
+  null,
+);
+Future<void>? _terrainIndexLoad;
+
+/// 지형 목록을 한 번만 받는다. 실패하면 다음 호출에 다시 시도한다.
+Future<void> ensureDataLabTerrainIndex() => _terrainIndexLoad ??= () async {
+  try {
+    final r = await http
+        .get(Uri.parse(kDataLabTerrainIndexUrl))
+        .timeout(const Duration(seconds: 10));
+    if (r.statusCode != 200) throw Exception('terrain index ${r.statusCode}');
+    final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    dataLabTerrainIndex.value = {
+      for (final e in (j['slopes'] as List? ?? const []))
+        if (e is Map && e['slope_id'] is num) (e['slope_id'] as num).toInt(),
+    };
+  } catch (_) {
+    _terrainIndexLoad = null;
+  }
+}();
 
 /// 번호를 아직 모르는 슬로프 — API 슬로프 이름 → 폴더. 번호를 알면 위로 옮긴다.
 const Map<String, String> kDataLabTerrainSlopesByName = {
@@ -543,13 +575,19 @@ bool dataLabTerrainDemo() {
   return q(Uri.base) == 'demo';
 }
 
-/// 이 라이딩을 지형 3D 뷰어로 그릴 수 있으면 그 슬로프 폴더
-/// (`web/route3d/assets/<key>/`), 지형 파일이 없는 슬로프면 null.
+/// 이 라이딩을 지형 3D 뷰어로 그릴 수 있으면 뷰어의 `slope` 값 — 웹 배포 지형은 폴더 이름,
+/// Storage 지형은 슬로프 번호. 지형이 없는 슬로프면 null.
+/// Storage 목록은 [ensureDataLabTerrainIndex]로 미리 받아 둬야 한다.
 String? dataLabTerrainKey(RideDetail d) {
   if (dataLabTerrainDemo()) return 'penguin';
   final id = d.slope?.slopeId;
   if (id != null && kDataLabTerrainSlopes.containsKey(id)) {
     return kDataLabTerrainSlopes[id];
   }
-  return kDataLabTerrainSlopesByName[d.slope?.fullname ?? ''];
+  final byName = kDataLabTerrainSlopesByName[d.slope?.fullname ?? ''];
+  if (byName != null) return byName;
+  if (id != null && (dataLabTerrainIndex.value?.contains(id) ?? false)) {
+    return '$id';
+  }
+  return null;
 }

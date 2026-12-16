@@ -87,7 +87,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const Q = new URLSearchParams(location.search);
 const SLOPE = Q.get('slope') || 'penguin';
-const base = `assets/${SLOPE}/`;
+// 숫자 슬로프(slope_id)는 Firebase Storage `terrain/<id>/`에서, 이름(sparrow·penguin)은 같이 배포된 assets/에서 받는다.
+const STORAGE_TERRAIN = 'https://firebasestorage.googleapis.com/v0/b/snowlive-cf446.appspot.com/o/terrain%2F';
+const asset = /^\d+$/.test(SLOPE)
+  ? f => `${STORAGE_TERRAIN}${SLOPE}%2F${f}?alt=media`
+  : f => `assets/${SLOPE}/${f}`;
 // ---------- 스노우라이브 데이터랩 임베드 ----------
 // ?embed=1 이면 부모(Flutter 웹)가 같은 출처 postMessage로 라이딩을 넘긴다:
 //   부모 ← {type:'route3d-ready'}  /  부모 → {type:'route3d-ride', ride:{slope:{axis}, samples:{lat,lng,t}}}
@@ -117,9 +121,9 @@ addEventListener('message', (e)=>{
   if (e.data.type === 'route3d-speed' && Number(e.data.value) > 0) playSpeed = Number(e.data.value);
 });
 const [meta, ride, bandImg] = await Promise.all([
-  fetch(base+'terrain.json').then(r=>r.json()),
-  (EMBED ? waitRide() : Promise.resolve(null)).then(r => r || fetch(base+'ride.json').then(x=>x.json())),
-  new Promise(res=>{ const im=new Image(); im.onload=()=>res(im); im.src=base+'band.png'; }),
+  fetch(asset('terrain.json')).then(r=>r.json()),
+  (EMBED ? waitRide() : Promise.resolve(null)).then(r => r || fetch(asset('ride.json')).then(x=>x.json())),
+  new Promise(res=>{ const im=new Image(); im.crossOrigin='anonymous'; im.onload=()=>res(im); im.src=asset('band.png'); }),
 ]);
 // 높이: Uint16 양자화(heights_u16_b64 + hmin + hstep, 용량 절반 · 오차 1cm 미만)가
 // 있으면 그걸 풀고, 예전 Float32(heights_b64)·heights.bin 도 그대로 읽는다.
@@ -129,7 +133,7 @@ const hbufFull = meta.heights_u16_b64
            for(let i=0;i<q.length;i++) f[i] = meta.hmin + q[i]*meta.hstep; return f; })()
   : meta.heights_b64
   ? new Float32Array(b64bytes(meta.heights_b64).buffer)
-  : new Float32Array(await (await fetch(base+'heights.bin')).arrayBuffer());
+  : new Float32Array(await (await fetch(asset('heights.bin'))).arrayBuffer());
 
 // ---------- 좌표: 로컬 m (x 동, y 북) → three (x, up=z, -y) ----------
 const F = meta.fine, P = meta.proj;
@@ -365,18 +369,29 @@ const r3 = route.map(([x,y])=>new THREE.Vector3(x, heightAt(x,y), -y));
 const center = r3.reduce((a,v)=>a.add(v), new THREE.Vector3()).multiplyScalar(1/r3.length);
 let dir = new THREE.Vector2(meta.exit[0]-meta.entry[0], meta.exit[1]-meta.entry[1]).normalize();
 dir = dir.rotateAround(new THREE.Vector2(), THREE.MathUtils.degToRad(30));
+// 코스 크기: 경로가 퍼진 수평 길이(m). 긴 코스는 더 멀리·더 위에서 내려다봐야 한눈에 들어온다.
+const routeSpan = (()=>{ let a=1e9,b=-1e9,c=1e9,e=-1e9; for(const v of r3){ a=Math.min(a,v.x); b=Math.max(b,v.x); c=Math.min(c,v.z); e=Math.max(e,v.z); } return Math.hypot(b-a, e-c); })();
+const spanK = THREE.MathUtils.clamp((routeSpan-1200)/2000, 0, 1);   // 1.2km 이하 0 → 3.2km 이상 1
+const MIN_VIEW_DIST = Number(Q.get('minDist')) || 520;
 function resetView(){
-  const elev = THREE.MathUtils.degToRad(22);
+  let elev = THREE.MathUtils.degToRad(22 + 14*spanK);   // 긴 코스는 36°까지 올려 지형 끝이 덜 보이게
+  const place = d => { camera.position.set(center.x + dir.x*d*Math.cos(elev), center.y + d*Math.sin(elev), center.z - dir.y*d*Math.cos(elev)); camera.lookAt(center); };
   let dist = 900;
   for(let it=0; it<30; it++){
-    camera.position.set(center.x + dir.x*dist*Math.cos(elev), center.y + dist*Math.sin(elev), center.z - dir.y*dist*Math.cos(elev));
-    camera.lookAt(center); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+    place(dist); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
     let minx=1,maxx=-1,miny=1,maxy=-1;
     for(const v of r3){ const p=v.clone().project(camera); minx=Math.min(minx,p.x); maxx=Math.max(maxx,p.x); miny=Math.min(miny,p.y); maxy=Math.max(maxy,p.y); }
     const span = Math.max((maxx-minx)/2, (maxy-miny)/2);   // NDC 기준 프레임 대비 비율
     if(span>0.78 && span<0.86) break;
     dist *= Math.pow(span/0.82, 0.8);
   }
+  // 짧은 코스는 경로만 꽉 채우면 흰 띠만 보인다 → 최소 거리를 둬 주변 산세가 같이 보이게.
+  dist = Math.max(dist, MIN_VIEW_DIST);
+  // 카메라와 코스 사이를 산이 가리면(낮은 초급 코스 뒤 능선 등) 보일 때까지 위로 올린다.
+  const blocked = () => { const c = camera.position; for(let k=1; k<=24; k++){ const t=k/25, x=c.x+(center.x-c.x)*t, z=c.z+(center.z-c.z)*t, y=c.y+(center.y-c.y)*t; if(heightAt(x,-z) > y-8) return true; } return false; };
+  place(dist);
+  while (blocked() && elev < THREE.MathUtils.degToRad(66)){ elev += THREE.MathUtils.degToRad(3); place(dist); }
+  controls.maxDistance = Math.max(2600, dist*1.4);   // 긴 코스도 전체가 들어오게(기본 2600m에 막히지 않게)
   controls.target.copy(center); controls.update();
 }
 resetView();
@@ -384,9 +399,10 @@ resetView();
 {
   const side = new THREE.Vector3(-dir.y, 0, -dir.x).normalize();   // 시선 왼쪽 (three 좌표)
   const se = THREE.MathUtils.degToRad(Number(Q.get('sunElev')||42));
-  sun.position.copy(center).addScaledVector(side, 1500*Math.cos(se)).add(new THREE.Vector3(0, 1500*Math.sin(se), 0));
+  const sd = Math.max(1500, routeSpan), sh = Math.max(700, routeSpan*0.6);   // 그림자 범위도 코스 크기에 맞춘다
+  sun.position.copy(center).addScaledVector(side, sd*Math.cos(se)).add(new THREE.Vector3(0, sd*Math.sin(se), 0));
   sun.target.position.copy(center);
-  const sc = sun.shadow.camera; sc.left=-700; sc.right=700; sc.top=700; sc.bottom=-700; sc.near=200; sc.far=3200; sc.updateProjectionMatrix();
+  const sc = sun.shadow.camera; sc.left=-sh; sc.right=sh; sc.top=sh; sc.bottom=-sh; sc.near=200; sc.far=sd+1700; sc.updateProjectionMatrix();
 }
 function clampTarget(){
   const t = controls.target;
@@ -840,7 +856,7 @@ if (EMBED) { const li = new Image(); li.onload = () => {
   LOGO_H = LOGO_W * li.naturalHeight / li.naturalWidth;
   const c = document.createElement('canvas'), dpr = 3; c.width = Math.round(LOGO_W*dpr); c.height = Math.round(LOGO_H*dpr);
   const x = c.getContext('2d'); x.drawImage(li, 0, 0, c.width, c.height);
-  x.globalCompositeOperation = 'source-in'; x.fillStyle = 'rgba(17,17,17,.8)'; x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = '#111111'; x.fillRect(0, 0, c.width, c.height);   // 화면 로고와 같은 검정
   logoInk = c; hudKey = ''; dirty = true; };
   li.src = '/assets/assets/imgs/logos/snowliveLogo_main_white.png'; }
 function hudSpeedAt(tMs){            // 기록 속도(samples.t 사이 선형 보간) — 기존 3D·지표와 같은 데이터
