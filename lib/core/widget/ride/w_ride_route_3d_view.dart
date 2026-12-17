@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/ride_playback_bar.dart';
 import 'package:com.snowlive/core/widget/ride/ride_tail_trim.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -13,6 +14,48 @@ import 'package:three_js/three_js.dart' as three;
 
 /// 테마색 — 스노우라이브 블루. 리본/글로우/커튼/계기판/배속 선택 톤 통일.
 const Color _kBlue = SDSColor.snowliveBlue;
+
+/// 2.5D 궤적 뷰의 '투명 오버레이 영상 저장'(릴스 편집용)을 위한 프레임 스텝 컨트롤러.
+/// 순수 Flutter(웹/앱 공용 — 웹 의존성 없음). 웹 캡처 코드가 [begin]→[setProgress]*→[end]로
+/// 애니메이션을 멈추고 진행률을 프레임 단위로 직접 돌린다. 뷰는 이 값으로 다시 그린다.
+class RideRouteCaptureController extends ChangeNotifier {
+  bool _active = false;
+  double _progress = 0;
+  bool get active => _active;
+  double get progress => _progress;
+
+  void begin() {
+    _active = true;
+    notifyListeners();
+  }
+
+  void setProgress(double t) {
+    _progress = t.clamp(0.0, 1.0);
+    notifyListeners();
+  }
+
+  void end() {
+    _active = false;
+    notifyListeners();
+  }
+}
+
+/// 2.5D 궤적 뷰의 '재생 바'(진행률 표시·탐색·일시정지·처음 시점)를 바깥(데이터랩 캔버스)에서
+/// 제어하기 위한 훅. 뷰가 [progress]를 매 프레임 써 주고, 바는 타이머로 그 값을 읽어 표시하며
+/// [setPaused]/[seek]/[resetView]로 뷰를 조작한다. 리스너를 쓰지 않아 dispose가 필요 없다.
+class RideRoutePlaybackController {
+  /// 현재 재생 진행률(0~1, 월클록). 뷰가 매 프레임 갱신 · 바가 폴링해서 읽는다.
+  double progress = 0;
+
+  /// 뷰가 등록하는 조작 핸들러(뷰 dispose 때 해제). 바가 호출한다.
+  void Function(bool paused)? onSetPaused;
+  void Function(double frac)? onSeek;
+  VoidCallback? onResetView;
+
+  void setPaused(bool paused) => onSetPaused?.call(paused);
+  void seek(double frac) => onSeek?.call(frac);
+  void resetView() => onResetView?.call();
+}
 
 /// 라이딩 궤적 3D 뷰(앱·웹 공용). PaceFace의 three_js 3D 경로 연출을 그대로 이식했다
 /// — 고도 그라데이션 튜브 + 경사도 커튼(경로 아래 그라데이션 면) + 발광 마커 + 자동 회전.
@@ -55,6 +98,36 @@ class RideRoute3DView extends StatelessWidget {
   /// 속도계 HUD 오른쪽 여백(기본 14). 웹 PC 경로 화면은 30.
   final double hudRightPad;
 
+  /// 슬로프 외곽 경계선(폴리곤 라인) 표시 여부. 기본 표시(앱 동일), 웹 지형 OFF는 끈다.
+  final bool showSlopeBorder;
+
+  /// 배경(그라데이션)을 투명하게 — 투명 오버레이 영상 저장 캡처용.
+  final bool transparentBg;
+
+  /// 투명 오버레이 영상 저장 프레임 스텝 컨트롤러(웹 캡처 코드가 돌린다).
+  final RideRouteCaptureController? captureController;
+
+  /// 총 소요시간(초, 속도계 아래 시간 줄용).
+  final double durationSec;
+
+  /// 시간 줄 표시 모드 — false=소요시간, true=남은시간.
+  final bool timeRemaining;
+
+  /// 시간 줄 탭 → 소요/남은 토글.
+  final VoidCallback? onTimeTap;
+
+  /// 저장(투명 오버레이) 캡처 중 좌상단 '스키장 · 슬로프' 제목.
+  final String saveTitle;
+
+  /// 재생 바(바깥 플로팅 UI)가 진행률을 읽고 재생/탐색/처음시점을 제어하는 훅.
+  final RideRoutePlaybackController? playbackController;
+
+  /// 저장(캡처) 중 좌상단 제목 아래에 그릴 '켜둔 지표' [라벨, 값] 목록(지형 ON 저장과 동일).
+  final List<List<String>> saveMetrics;
+
+  /// 저장(캡처) 중 우상단에 스노우라이브 로고를 그릴지.
+  final bool saveLogo;
+
   const RideRoute3DView({
     super.key,
     required this.samples,
@@ -68,7 +141,21 @@ class RideRoute3DView extends StatelessWidget {
     this.showSlopeChip = true,
     this.bottomInset = 0,
     this.hudRightPad = 14,
+    this.showSlopeBorder = true,
+    this.transparentBg = false,
+    this.captureController,
+    this.durationSec = 0,
+    this.timeRemaining = false,
+    this.onTimeTap,
+    this.saveTitle = '',
+    this.playbackController,
+    this.saveMetrics = const [],
+    this.saveLogo = false,
+    this.showPlaybackBar = false,
   });
+
+  /// 하단 중앙 재생바(진행 탐색) + '처음 시점' 버튼 — 지형 ON(3D 뷰어)과 패리티.
+  final bool showPlaybackBar;
 
   List<RoutePoint> _routePoints() {
     final n = samples.length;
@@ -105,6 +192,14 @@ class RideRoute3DView extends StatelessWidget {
       distance: distance,
       bottomInset: bottomInset,
       hudRightPad: hudRightPad,
+      showSlopeBorder: showSlopeBorder,
+      transparentBg: transparentBg,
+      captureController: captureController,
+      durationSec: durationSec,
+      timeRemaining: timeRemaining,
+      onTimeTap: onTimeTap,
+      saveTitle: saveTitle,
+      showPlaybackBar: showPlaybackBar,
     );
   }
 
@@ -691,6 +786,32 @@ class RideRoute25DView extends StatefulWidget {
   /// 속도계 HUD 오른쪽 여백(기본 14). 웹 PC 경로 화면은 30.
   final double hudRightPad;
 
+  /// 슬로프 외곽 경계선(폴리곤 라인) 표시 여부. 기본 표시(앱 동일), 웹 지형 OFF는 끈다.
+  final bool showSlopeBorder;
+
+  /// 배경(그라데이션)을 투명하게 — 투명 오버레이 영상 저장 캡처용.
+  final bool transparentBg;
+
+  /// 투명 오버레이 영상 저장 프레임 스텝 컨트롤러.
+  final RideRouteCaptureController? captureController;
+
+  /// 총 소요시간(초). >0이면 속도계 아래(점수·거리 밑)에 시간 줄을 그린다.
+  final double durationSec;
+
+  /// 시간 줄 표시 모드 — false=소요시간, true=남은시간.
+  final bool timeRemaining;
+
+  /// 시간 줄(속도계 우하단) 탭 → 소요/남은 토글. null이면 탭 영역 없음.
+  final VoidCallback? onTimeTap;
+
+  /// 저장(투명 오버레이 캡처) 중 좌상단에 찍을 '스키장 · 슬로프' 제목.
+  /// 캡처 중(captureController.active)에만 그린다 — 화면에는 안 보인다.
+  final String saveTitle;
+
+  /// 하단 중앙에 재생바(진행 탐색) + '처음 시점' 버튼을 띄울지 — 지형 ON(3D 뷰어)과 패리티.
+  /// 캡처(저장) 중에는 자동으로 숨긴다.
+  final bool showPlaybackBar;
+
   const RideRoute25DView({
     super.key,
     required this.samples,
@@ -704,6 +825,14 @@ class RideRoute25DView extends StatefulWidget {
     this.showSlopeChip = true,
     this.bottomInset = 0,
     this.hudRightPad = 14,
+    this.showSlopeBorder = true,
+    this.transparentBg = false,
+    this.captureController,
+    this.durationSec = 0,
+    this.timeRemaining = false,
+    this.onTimeTap,
+    this.saveTitle = '',
+    this.showPlaybackBar = false,
   });
 
   @override
@@ -740,6 +869,10 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   // 두 손가락 제스처 모드: 0=미정, 1=회전전용, 2=줌전용(회전·줌 동시 금지).
   int _twoMode = 0;
 
+  // 재생바 상태(showPlaybackBar). _playing=재생 중, _scrubbing=드래그 탐색 중.
+  bool _playing = true;
+  bool _scrubbing = false;
+
   // 재생 속도 배율. 1배속 = 실제 라이딩 경과시간. 컨트롤러 duration = 실제시간 / 배율.
   late double _speed; // 기본 4배(실측 주행은 수 분이라 너무 느리지 않게). 1x=실제시간.
   static const List<double> _speedOptions = [1.0, 2.0, 4.0, 8.0, 16.0];
@@ -762,6 +895,20 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       vsync: this,
       duration: Duration(milliseconds: (_baseMs / _speed).round()),
     )..repeat();
+    widget.captureController?.addListener(_onCapture);
+  }
+
+  // 투명 오버레이 영상 캡처 — 컨트롤러가 애니메이션을 멈추고 진행률을 프레임 단위로 돌린다.
+  void _onCapture() {
+    final cap = widget.captureController;
+    if (cap == null || !mounted) return;
+    if (cap.active) {
+      if (_ctrl.isAnimating) _ctrl.stop();
+      _ctrl.value = cap.progress; // 프레임 진행률 → 궤적·마커·HUD 다시 그림
+    } else {
+      if (!_ctrl.isAnimating) _ctrl.repeat();
+    }
+    setState(() {}); // 배경 투명/복원
   }
 
   @override
@@ -973,6 +1120,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
 
   @override
   void dispose() {
+    widget.captureController?.removeListener(_onCapture);
     _ctrl.dispose();
     super.dispose();
   }
@@ -1231,17 +1379,22 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   @override
   Widget build(BuildContext context) {
     if (_pts.length < 2) return const SizedBox.shrink();
+    // 투명 오버레이 영상 캡처 중엔 배경(그라데이션)을 투명하게 — 궤적·마커·HUD만 알파로 남는다.
+    final bool _transparent =
+        widget.transparentBg || (widget.captureController?.active ?? false);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(_transparent ? 0 : 12),
       child: Container(
         height: widget.height,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF0B1220), Color(0xFF162133)],
-          ),
-        ),
+        decoration: _transparent
+            ? const BoxDecoration(color: Color(0x00000000))
+            : const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF0B1220), Color(0xFF162133)],
+                ),
+              ),
         child: Stack(
           children: [
             Positioned.fill(
@@ -1273,11 +1426,13 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                                   auz: _auz,
                                   progress: _timeProgress(_ctrl.value),
                                   maxY: _maxY,
+                                  showSlopeBorder: widget.showSlopeBorder,
                                 )
                               : _Ride25DPainter(
                                   pts: _pts,
                                   ring: _ring,
                                   gapAt: _gapAt,
+                                  showSlopeBorder: widget.showSlopeBorder,
                                   // 자동 90° 스윕(상호작용 전) 또는 수동 회전(상호작용 후).
                                   rotation:
                                       math.atan2(-_aux, _auz) +
@@ -1313,6 +1468,8 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                       // 끄면 그 자리가 빈 채로 남는다).
                       showScore: true,
                       showDist: true,
+                      durationSec: widget.durationSec,
+                      timeRemaining: widget.timeRemaining,
                       bottomInset: widget.bottomInset,
                       rightPad: widget.hudRightPad,
                     ),
@@ -1320,6 +1477,41 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                 ),
               ),
             ),
+            // 속도계 우하단(점수·거리·시간) 탭 → 소요/남은 시간 토글.
+            // HUD는 IgnorePointer라 탭이 안 먹으므로 그 영역에만 탭존을 따로 둔다.
+            if (widget.onTimeTap != null && widget.durationSec > 0)
+              Positioned(
+                right: 0,
+                bottom: widget.bottomInset,
+                width: 150,
+                height: 180,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: widget.onTimeTap,
+                ),
+              ),
+            // 저장(투명 오버레이 캡처) 중에만 좌상단에 '스키장 · 슬로프' 제목.
+            if (widget.saveTitle.isNotEmpty &&
+                (widget.captureController?.active ?? false))
+              Positioned(
+                left: 14,
+                top: 14,
+                child: Text(
+                  widget.saveTitle,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    shadows: [
+                      Shadow(
+                        color: Color(0x80000000),
+                        blurRadius: 4,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             // 재생 속도 조절 + 도움말(i) (좌상단).
             if (widget.showControls)
               Positioned(
@@ -1333,6 +1525,15 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                     _helpButton(),
                   ],
                 ),
+              ),
+            // 재생바(진행 탐색) + '처음 시점' — 지형 OFF 패리티. 저장(캡처) 중엔 숨긴다.
+            if (widget.showPlaybackBar &&
+                !(widget.captureController?.active ?? false))
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: widget.bottomInset + 14,
+                child: Center(child: _playbackBar()),
               ),
             // 슬로프명(우상단).
             if (widget.showSlopeChip &&
@@ -1363,6 +1564,52 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
           ],
         ),
       ),
+    );
+  }
+
+  void _togglePlay() {
+    setState(() {
+      _playing = !_playing;
+      if (_playing) {
+        _ctrl.repeat();
+      } else {
+        _ctrl.stop();
+      }
+    });
+  }
+
+  /// 하단 중앙 재생바(지형 OFF 패리티) — 3D 루트(지형) 뷰어 재생바와 **디자인·동작 동일**.
+  /// '처음 시점'(카메라, follow 제외) + 재생/정지 + 탐색 + 시간. 공용 [RidePlaybackBar] 사용.
+  Widget _playbackBar() {
+    String fmt(double sec) {
+      final s = sec.round();
+      return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+    }
+
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) {
+        final cur = widget.durationSec * _timeProgress(_ctrl.value);
+        return RidePlaybackBar(
+          progress: _ctrl.value,
+          playing: _playing,
+          onPlayPause: _togglePlay,
+          onReset: widget.follow ? null : _resetView,
+          onSeekStart: (_) {
+            _scrubbing = true;
+            _ctrl.stop();
+          },
+          onSeek: (v) => _ctrl.value = v,
+          onSeekEnd: (v) {
+            _scrubbing = false;
+            _ctrl.value = v;
+            if (_playing) _ctrl.repeat();
+          },
+          timeLabel: widget.durationSec > 0
+              ? '${fmt(cur)} / ${fmt(widget.durationSec)}'
+              : '',
+        );
+      },
     );
   }
 
@@ -1412,6 +1659,7 @@ class _Ride25DPainter extends CustomPainter {
   final List<_P25> ring; // 슬로프 면(외곽 폴리곤)
   final List<bool> gapAt; // pts와 1:1 — 그 점으로 오는 구간이 갭(>70m)이면 true(끊음)
   final double rotation, markerProgress, maxR, maxY;
+  final bool showSlopeBorder; // 슬로프 외곽 경계선(폴리곤 라인) 표시 여부
   _Ride25DPainter({
     required this.pts,
     required this.ring,
@@ -1420,6 +1668,7 @@ class _Ride25DPainter extends CustomPainter {
     required this.markerProgress,
     required this.maxR,
     required this.maxY,
+    this.showSlopeBorder = true,
   });
 
   static const double _depthK = 0.55;
@@ -1461,8 +1710,9 @@ class _Ride25DPainter extends CustomPainter {
       (i) => proj(pts[i].x, pts[i].y, pts[i].z),
     );
 
-    // 1) 슬로프 면 — 외곽 폴리곤(진행축으로 기울임)을 반투명 면 + 경계선으로 그린다.
-    if (ring.length >= 3) {
+    // 1) 슬로프 면 — 외곽 폴리곤(진행축으로 기울임)을 반투명 면 + 커튼 + 경계선으로 그린다.
+    //    showSlopeBorder=false면(웹 지형 OFF) 슬로프 배경 전체를 숨겨 궤적만 남긴다.
+    if (showSlopeBorder && ring.length >= 3) {
       final rp = List<Offset>.generate(
         ring.length,
         (i) => proj(ring[i].x, ring[i].y, ring[i].z),
@@ -1501,15 +1751,17 @@ class _Ride25DPainter extends CustomPainter {
         surf,
         Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10),
       );
-      // 경계: 또렷한 외곽선.
-      canvas.drawPath(
-        surf,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
-      );
+      // 경계: 또렷한 외곽선. (showSlopeBorder=false면 폴리곤 경계선 숨김)
+      if (showSlopeBorder) {
+        canvas.drawPath(
+          surf,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..strokeJoin = StrokeJoin.round
+            ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
+        );
+      }
     }
 
     // 2) 궤적 — 라이딩 진행(markerProgress)에 따라 "현재 지점까지만" 그린다.
@@ -1630,6 +1882,7 @@ class _RideFollowPainter extends CustomPainter {
   final List<_P25> ring;
   final List<bool> gapAt; // pts와 1:1 — 그 점으로 오는 구간이 갭(>70m)이면 true(끊음)
   final double aux, auz, progress, maxY;
+  final bool showSlopeBorder; // 슬로프 외곽 경계선(폴리곤 라인) 표시 여부
   _RideFollowPainter({
     required this.pts,
     required this.ring,
@@ -1638,6 +1891,7 @@ class _RideFollowPainter extends CustomPainter {
     required this.auz,
     required this.progress,
     required this.maxY,
+    this.showSlopeBorder = true,
   });
 
   static const Color _accent = _kBlue;
@@ -1707,8 +1961,8 @@ class _RideFollowPainter extends CustomPainter {
       (i) => proj(_P25(pts[i].x, 0, pts[i].z, 0)),
     );
 
-    // 슬로프 면
-    if (ring.length >= 3) {
+    // 슬로프 면 (showSlopeBorder=false면 면·커튼·경계 전부 숨겨 궤적만 남긴다)
+    if (showSlopeBorder && ring.length >= 3) {
       final rp = List<Offset>.generate(ring.length, (i) => proj(ring[i]));
       // 눈 커튼 — 슬로프 경계(폴리곤 라인) 아래로 바닥까지 떨어지는 흰색 그라데이션.
       final rfloor = List<Offset>.generate(
@@ -1741,14 +1995,16 @@ class _RideFollowPainter extends CustomPainter {
         surf,
         Paint()..color = const Color(0xFF9DB8FF).withValues(alpha: 0.10),
       );
-      canvas.drawPath(
-        surf,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
-      );
+      if (showSlopeBorder) {
+        canvas.drawPath(
+          surf,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..strokeJoin = StrokeJoin.round
+            ..color = const Color(0xFFBFD0FF).withValues(alpha: 0.55),
+        );
+      }
     }
     // 궤적 — 라이딩 진행(progress)에 따라 "현재 지점까지만" 그린다(미리 그려두지 않음).
     final mFloor = proj(_P25(mp.x, 0, mp.z, 0));
@@ -1850,6 +2106,12 @@ class _HudPainter extends CustomPainter {
   final bool showScore;
   final bool showDist;
 
+  /// 총 소요시간(초). >0이면 거리 아래에 시간 줄을 그린다.
+  final double durationSec;
+
+  /// 시간 줄 모드 — false=소요시간, true=남은시간.
+  final bool timeRemaining;
+
   /// 캔버스 바닥에 떠 있는 다른 UI의 높이 — 아래에 붙는 요소를 그만큼 올린다.
   final double bottomInset;
   final double rightPad;
@@ -1861,6 +2123,8 @@ class _HudPainter extends CustomPainter {
     required this.finalDistance,
     required this.showScore,
     required this.showDist,
+    this.durationSec = 0,
+    this.timeRemaining = false,
     this.bottomInset = 0,
     this.rightPad = 14,
   });
@@ -1890,6 +2154,11 @@ class _HudPainter extends CustomPainter {
       showScore,
       showDist,
       rightPad,
+      20,
+      false,
+      durationSec,
+      timeRemaining,
+      progress,
     );
   }
 
@@ -1899,6 +2168,8 @@ class _HudPainter extends CustomPainter {
       old.spd != spd ||
       old.showScore != showScore ||
       old.showDist != showDist ||
+      old.durationSec != durationSec ||
+      old.timeRemaining != timeRemaining ||
       old.bottomInset != bottomInset;
 }
 
@@ -2050,10 +2321,16 @@ void _drawSpeedometer(
   // 밝은 배경(지형 3D 눈밭) 위 — 흰 글자·원이 묻혀서 흰색을 검정으로 바꾼다
   // (진하기는 그대로). 파란 속도 호는 그대로.
   bool lightBg = false,
+  // 속도계 아래 시간 줄: durationSec>0이면 그린다. progress(0~1)로 소요/남은 계산.
+  double durationSec = 0,
+  bool timeRemaining = false,
+  double progress = 0,
 ]) {
   final r = (math.min(size.width, size.height) * 0.17).clamp(34.0, 54.0);
   final linesH =
-      (drawScore && finalScore > 0 ? 22.0 : 0.0) + (drawDist ? 20.0 : 0.0);
+      (drawScore && finalScore > 0 ? 22.0 : 0.0) +
+      (drawDist ? 20.0 : 0.0) +
+      (durationSec > 0 ? 18.0 : 0.0);
   final cx = size.width - r - rightPad;
   // 아래로 점수(22) + 거리(20) + 바닥 여백이 들어갈 자리를 비운다. 밝은 배경은
   // 실제로 그리는 줄만큼만 비워 맨 아래 글자 밑이 정확히 [bottomPad]다.
@@ -2186,5 +2463,26 @@ void _drawSpeedometer(
         ),
       ),
     ], 20);
+  }
+
+  // 소요/남은 시간(거리 아래). 탭 토글은 뷰(GestureDetector)가 처리한다.
+  if (durationSec > 0) {
+    final p = progress.clamp(0.0, 1.0);
+    final elapsed = durationSec * p;
+    final shownSec = timeRemaining ? (durationSec - elapsed) : elapsed;
+    final tt = shownSec.round();
+    final mm = tt ~/ 60, ss = tt % 60;
+    final timeStr = '$mm:${ss.toString().padLeft(2, '0')}';
+    line([
+      title(timeRemaining ? '남은시간' : '소요시간'),
+      TextSpan(
+        text: timeStr,
+        style: TextStyle(
+          color: ink,
+          fontSize: _kHudFont,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ], 18);
   }
 }

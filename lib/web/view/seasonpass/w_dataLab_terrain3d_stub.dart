@@ -10,6 +10,7 @@ class DataLabTerrain3DView extends StatelessWidget {
   static Future<Uint8List?> recordActiveTerrain({void Function(int)? onProgress}) =>
       Future<Uint8List?>.value(null);
   static void cancelActiveRecord() {}
+  static void setActiveSaveMetrics(List<List<String>> lines) {}
 
   final RideDetail detail;
   final String slopeKey;

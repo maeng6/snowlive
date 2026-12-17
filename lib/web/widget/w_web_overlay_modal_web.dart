@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:js_interop';
 
 import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_current_route_web.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:web/web.dart' as web;
 
 /// 웹 팝업(모달/시트/알럿) 공통 호스트.
 ///
@@ -46,12 +48,19 @@ Future<T?> showWebOverlayModal<T>({
   // 포커스에 기대지 않는 ESC 닫기 — 내부에 포커스를 가진 입력/버튼이 있어도
   // (_OverlayEscHandler가 포커스를 못 잡는 경우에도) 전역 키 핸들러로 확실히 닫는다.
   late final bool Function(KeyEvent) escHandler;
+  // 웹 안전망 — 3D 지형 뷰어(iframe)·카카오맵 플랫폼뷰가 포커스를 쥐면 키 이벤트가
+  // Flutter(HardwareKeyboard)로 오지 않아 ESC가 안 먹는다. ① 부모 document window의
+  // 키다운(캡처)으로도 받고, ② iframe이 보내는 'snow-overlay-esc' 메시지로도 닫는다.
+  late final JSFunction winKeyJs;
+  late final JSFunction winMsgJs;
 
   void close([T? result]) {
     // 배경 탭과 내부 버튼 탭이 한 프레임에 겹쳐도 remove가 두 번 불리지 않게 막는다.
     if (isClosed) return;
     isClosed = true;
     HardwareKeyboard.instance.removeHandler(escHandler);
+    try { web.window.removeEventListener('keydown', winKeyJs, true.toJS); } catch (_) {}
+    try { web.window.removeEventListener('message', winMsgJs); } catch (_) {}
     routeWatcher.dispose();
     entry.remove();
     completer.complete(result);
@@ -68,6 +77,20 @@ Future<T?> showWebOverlayModal<T>({
     return false;
   };
   HardwareKeyboard.instance.addHandler(escHandler);
+
+  winKeyJs = ((web.KeyboardEvent e) {
+    if (barrierDismissible && !isClosed && e.key == 'Escape') close();
+  }).toJS;
+  winMsgJs = ((web.MessageEvent e) {
+    if (!barrierDismissible || isClosed) return;
+    try {
+      final m = e.data?.dartify();
+      if (m is Map && m['type'] == 'snow-overlay-esc') close();
+    } catch (_) {}
+  }).toJS;
+  // capture 단계로 받아 내부 위젯이 먼저 소비해도 닫히게 한다.
+  web.window.addEventListener('keydown', winKeyJs, true.toJS);
+  web.window.addEventListener('message', winMsgJs);
 
   routeWatcher = ever<String>(currentRouteWeb, (route) {
     if (openedOnRoute != null && route != openedOnRoute) close();

@@ -246,8 +246,19 @@ class RideTurnsOverlay {
     if (st != null && last != null && isTurn(st, last, su)) {
       runs.add([st, last, cs, su]);
     }
-    final turns = <_Turn>[];
+    // 과검출 병합(서버 _detect_turns와 동일): 카빙 중간 비자격 반대방향 흔들림으로 같은방향
+    // 두 조각으로 쪼개진 유령턴을 하나로 합친다(인접 같은 side 런 → start 유지·last 확장).
+    final merged = <List<num>>[];
     for (final r in runs) {
+      if (merged.isNotEmpty && merged.last[2] == r[2]) {
+        merged.last[1] = r[1];
+        merged.last[3] = merged.last[3] + r[3];
+      } else {
+        merged.add([r[0], r[1], r[2], r[3]]);
+      }
+    }
+    final turns = <_Turn>[];
+    for (final r in merged) {
       final apex = belly(r[0].toInt(), r[1].toInt());
       turns.add(_Turn(orig[r[0].toInt()], orig[r[1].toInt()], orig[apex], r[2].toInt()));
     }

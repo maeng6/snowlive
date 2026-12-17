@@ -31,11 +31,24 @@ class DataLabTerrain3DView extends StatefulWidget {
   /// 루트추적 — 카메라가 라이더 뒤를 따라간다(직접 돌리기·옮기기는 막힌다).
   final bool follow;
 
+  /// 지형 배경 표시(지형 토글). false면 지형 메쉬를 숨기고 어두운 배경 + 궤적만
+  /// (배경 없이 저장용). 뷰어에 bg=0으로 넘어간다.
+  final bool showTerrainBg;
+
   /// 스노우라이브 로고 바닥 높이(px) — 뷰어가 이 자리에 로고를, 그 위에 속도계를 그린다.
   final double logoBottom;
 
   /// 속도계 오른쪽 여백(px).
   final double hudRight;
+
+  /// 총 소요시간(초, 속도계 아래 시간 줄용). 0이면 시간 줄 숨김.
+  final double durationSec;
+
+  /// 시간 줄 모드 — false=소요시간, true=남은시간.
+  final bool timeRemaining;
+
+  /// 뷰어 속도계의 시간 줄 탭 → 소요/남은 토글(부모가 처리·저장).
+  final VoidCallback? onTimeTap;
 
   const DataLabTerrain3DView({
     super.key,
@@ -47,6 +60,10 @@ class DataLabTerrain3DView extends StatefulWidget {
     this.follow = false,
     this.logoBottom = 20,
     this.hudRight = 20,
+    this.showTerrainBg = true,
+    this.durationSec = 0,
+    this.timeRemaining = false,
+    this.onTimeTap,
   });
 
   @override
@@ -66,6 +83,15 @@ class DataLabTerrain3DView extends StatefulWidget {
   /// 진행 중인 녹화 취소 요청. 뷰어에 중단을 알리고, 부모에서도 즉시 대기를 해소해
   /// (뷰어가 어느 단계에 있든) 저장 오버레이가 바로 닫히게 한다.
   static void cancelActiveRecord() => _active?._cancelRecord();
+
+  /// 저장(캡처) 중 HUD 왼쪽 위에 찍을 '켜둔 지표' [[라벨,값],...]를 뷰어에 넘긴다.
+  /// 녹화 시작 직전에 호출. 캡처 동안에만 그려지고 화면(Flutter 오버레이)과 중복되지 않는다.
+  static void setActiveSaveMetrics(List<List<String>> lines) =>
+      _active?._post({'type': 'route3d-metrics', 'metrics': lines});
+
+  /// 저장(캡처) 중 지표 위에 찍을 '스키장 · 슬로프' 제목.
+  static void setActiveSaveTitle(String title) =>
+      _active?._post({'type': 'route3d-save-title', 'title': title});
 }
 
 int _seq = 0;
@@ -178,6 +204,7 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       '&hudRight=${widget.hudRight.round()}'
       '${start > 0 ? '&start=${start.toStringAsFixed(4)}' : ''}'
       '${(gear ?? _userGear) == 'ski' ? '&gear=ski' : ''}'
+      '${widget.showTerrainBg ? '' : '&bg=0'}'
       // 뷰어 파일은 작아서(25KB) 매번 새로 받는다 — 고친 뒤 iframe이 옛 파일을 쓰지 않게.
       '&v=${DateTime.now().millisecondsSinceEpoch}';
 
@@ -203,6 +230,8 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       final data = e.data.dartify();
       if (data is! Map) return;
       if (data['type'] == 'route3d-ready') _sendRide();
+      // 뷰어 속도계의 시간 줄 탭 → 소요/남은 토글(부모가 저장·재전달).
+      if (data['type'] == 'route3d-time-toggle') widget.onTimeTap?.call();
       // 영상 저장 — 진행률·결과(webm data URL)를 받는다.
       if (data['type'] == 'route3d-record-progress') {
         _recOnProgress?.call((data['value'] as num?)?.toInt() ?? 0);
@@ -227,16 +256,30 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
           _recCompleter == null) {
         _resumeProg = (data['prog'] as num?)?.toDouble() ?? 0;
         _suspended = true;
-        _frame?.src = 'about:blank'; // 페이지를 비워 WebGL·텍스처 메모리를 해제
+        _navFrameReplace('about:blank'); // 페이지를 비워 WebGL·텍스처 메모리를 해제(히스토리 X)
       }
     }).toJS;
     web.window.addEventListener('message', _onMessage);
     _onVisibility = ((web.Event _) {
       if (!_suspended || web.document.hidden) return;
       _suspended = false;
-      _frame?.src = _src(start: _resumeProg);
+      _navFrameReplace(_src(start: _resumeProg));
     }).toJS;
     web.document.addEventListener('visibilitychange', _onVisibility);
+  }
+
+  /// iframe을 다른 URL로 보낸다 — **히스토리를 쌓지 않게** location.replace로.
+  /// (src 재지정은 세션 히스토리에 엔트리를 추가해, 백그라운드 복귀 시 라이브로그
+  ///  화면의 뒤로가기(가짜 히스토리 1칸 인터셉트)가 iframe 내비게이션에 먹혀 꼬인다.)
+  void _navFrameReplace(String url) {
+    try {
+      final w = _frame?.contentWindow;
+      if (w != null) {
+        w.location.replace(url);
+        return;
+      }
+    } catch (_) {}
+    _frame?.src = url; // 폴백(최초 로드 등 contentWindow 없을 때)
   }
 
   void _post(Object msg) {
@@ -268,6 +311,9 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
             'spd': s.spd,
             'score': widget.detail.record?.score ?? 0,
             'distance': widget.detail.record?.distance ?? 0,
+            // 속도계 아래 시간 줄(소요/남은).
+            'durationSec': widget.durationSec,
+            'timeRemaining': widget.timeRemaining,
           };
     _post({'type': 'route3d-ride', 'ride': ride, 'hud': hud});
     _post({'type': 'route3d-speed', 'value': widget.speed});
@@ -278,6 +324,12 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
     super.didUpdateWidget(old);
     if (old.speed != widget.speed) {
       _post({'type': 'route3d-speed', 'value': widget.speed});
+    }
+    if (old.showTerrainBg != widget.showTerrainBg) {
+      _post({'type': 'route3d-bg', 'show': widget.showTerrainBg});
+    }
+    if (old.timeRemaining != widget.timeRemaining) {
+      _post({'type': 'route3d-time', 'remaining': widget.timeRemaining});
     }
     if (old.logoBottom != widget.logoBottom || old.hudRight != widget.hudRight) {
       _post({'type': 'route3d-logo', 'bottom': widget.logoBottom, 'hudRight': widget.hudRight});

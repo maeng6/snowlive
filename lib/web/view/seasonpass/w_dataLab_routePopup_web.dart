@@ -2,6 +2,7 @@ import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
@@ -65,22 +66,29 @@ Future<void> showDataLabRoutePopup(
   BuildContext context, {
   required RideDetail detail,
   required String slopeName,
+  String resortName = '',
 }) {
   return showWebOverlayModal<void>(
     context: context,
-    builder: (_, close) =>
-        _RoutePopup(detail: detail, slopeName: slopeName, onClose: close),
+    builder: (_, close) => _RoutePopup(
+      detail: detail,
+      slopeName: slopeName,
+      resortName: resortName,
+      onClose: close,
+    ),
   );
 }
 
 class _RoutePopup extends StatefulWidget {
   final RideDetail detail;
   final String slopeName;
+  final String resortName;
   final void Function([void result]) onClose;
 
   const _RoutePopup({
     required this.detail,
     required this.slopeName,
+    this.resortName = '',
     required this.onClose,
   });
 
@@ -103,6 +111,9 @@ class _RoutePopupState extends State<_RoutePopup> {
   final Set<String> _metrics = {};
   bool _metricMenuOpen = false;
 
+  /// 속도계 아래 시간 줄 — false=소요시간, true=남은시간(탭 토글).
+  bool _timeRemaining = false;
+
   /// 지표 메뉴를 '지표' 알약 위에 붙이는 연결 — 알약이 줄 맨 왼쪽이라 탭마다 자리가 바뀐다.
   final LayerLink _metricLink = LayerLink();
 
@@ -122,6 +133,8 @@ class _RoutePopupState extends State<_RoutePopup> {
 
   /// 지도 진하기 패널이 열려 있는지('배경' 알약 색 반전용).
   bool _bgOpen = false;
+
+  // 맵 스타일 재생바는 공유 캔버스(이미지/영상 토글 위 플로팅)로 이동됨.
 
   @override
   void initState() {
@@ -149,14 +162,27 @@ class _RoutePopupState extends State<_RoutePopup> {
     final turns = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kTurns);
     final radius = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kRadius);
     final metrics = await DataLabTogglePrefs.getMetrics();
+    final timeRem = await DataLabTogglePrefs.getBool(
+      DataLabTogglePrefs.kTimeRemaining,
+    );
     if (!mounted) return;
     setState(() {
       _showTurns = turns;
       _showRadius = radius;
+      _timeRemaining = timeRem;
       _metrics
         ..clear()
         ..addAll(metrics);
     });
+  }
+
+  /// 소요시간 ↔ 남은시간 토글(기억).
+  void _toggleTime() {
+    setState(() => _timeRemaining = !_timeRemaining);
+    DataLabTogglePrefs.setBool(
+      DataLabTogglePrefs.kTimeRemaining,
+      _timeRemaining,
+    );
   }
 
   /// 배속이 의미 있는 탭(재생이 있는 것). 맵 스타일은 영상 모드일 때만 재생이 돈다.
@@ -203,6 +229,7 @@ class _RoutePopupState extends State<_RoutePopup> {
             child: Column(
               children: [
                 Expanded(child: _canvas()),
+                // 맵 재생바는 공유 캔버스(이미지/영상 토글 위 플로팅)로 일원화됨.
                 _bottomBar(),
               ],
             ),
@@ -280,16 +307,20 @@ class _RoutePopupState extends State<_RoutePopup> {
           terrain3d: _terrain3d,
           // 맵 스타일 흰 음영 '배경' 버튼은 모바일처럼 화면(하단바) 알약으로 — 지도엔 패널만.
           mapShadeBtnExternal: true,
+          timeRemaining: _timeRemaining,
+          onTimeTap: _toggleTime,
+          saveMetrics: _metrics,
         ),
       ),
       // 지표 칩 — 어두운 캔버스 위, 우상단(타블렛 제목이 좌상단이라 겹치지 않게).
-      if (_metrics.isNotEmpty)
+      if (_metrics.isNotEmpty || _titleText.isNotEmpty)
         Positioned(
           top: 16,
           right: 16,
           child: DataLabMetricOverlay(
             record: widget.detail.record,
             metrics: _metrics,
+            title: _titleText,
           ),
         ),
     ],
@@ -459,6 +490,15 @@ class _RoutePopupState extends State<_RoutePopup> {
       ? widget.detail.slope!.fullname!
       : widget.slopeName;
 
+  /// 지표 위에 얹을 '스키장 · 슬로프' 제목.
+  String get _titleText {
+    final s = _slopeFullName.trim();
+    final r = widget.resortName.trim();
+    if (r.isEmpty) return s;
+    if (s.isEmpty) return r;
+    return '$r · $s';
+  }
+
   Widget _title() => Row(
     children: [
       Text(
@@ -474,6 +514,18 @@ class _RoutePopupState extends State<_RoutePopup> {
         margin: EdgeInsets.symmetric(horizontal: _tablet ? 10 : 14),
         color: _kTitleDivider,
       ),
+      // 스키장명(흐리게)을 슬로프명 왼쪽에 붙인다.
+      if (widget.resortName.trim().isNotEmpty) ...[
+        Text(
+          widget.resortName.trim(),
+          style: SDSTextStyle.bold.copyWith(
+            fontSize: _tablet ? _kBarFont : 16,
+            color: (_tablet ? SDSColor.snowliveWhite : SDSColor.gray900)
+                .withOpacity(0.5),
+          ),
+        ),
+        const SizedBox(width: 6),
+      ],
       Text(
         _slopeFullName,
         style: SDSTextStyle.bold.copyWith(

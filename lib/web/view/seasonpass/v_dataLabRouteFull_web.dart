@@ -14,10 +14,14 @@ library;
 
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/util/web_pointer_shield.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
+import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart'
+    show RideRouteCaptureController;
+import 'package:com.snowlive/web/util/datalab_overlay_capture_web.dart';
 import 'package:com.snowlive/core/api/api_rideDetail.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
@@ -26,6 +30,7 @@ import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/datalab_route_capture_web.dart';
 import 'package:com.snowlive/web/util/datalab_map_capture_web.dart';
 import 'package:com.snowlive/web/util/web_image_save_web.dart';
+import 'package:com.snowlive/web/util/web_in_app.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/datalab_demo_data_web.dart';
@@ -40,6 +45,7 @@ import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_page_header_web.dart';
 import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:get/get.dart';
 
 /// 캔버스 위에 뜬 알약 줄(목업 200:88053은 상단 20·높이 28).
@@ -114,6 +120,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   bool _loading = true;
   RideDetail? _detail;
   String _slopeName = '';
+  String _resortName = '';
 
   DataLabRouteTab _tab = DataLabRouteTab.map;
   double _speed = kDataLabRouteDefaultSpeed;
@@ -140,21 +147,32 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   bool _showRadius = false;
   final Set<String> _metrics = {};
 
+  /// 속도계 아래 시간 줄 — false=소요시간, true=남은시간(탭 토글).
+  bool _timeRemaining = false;
+
   /// 2D 루트 배경을 지도로 볼지(알약 '배경' 토글). 캔버스 대신 여기서 제어한다.
   bool _bgMap = false;
 
   bool get _turnToggleVisible =>
       _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
 
+  /// 저장(이미지/영상)은 **앱 인앱 웹뷰로 들어왔을 때만** 노출한다. 일반 브라우저에선
+  /// 저장 버튼을 숨긴다(스토어/배포 정책 — 앱 진입점 전용 기능).
+  bool get _saveAllowed => webIsInApp();
+
   /// 저장 알약(이미지/영상) 노출 탭.
   bool get _showSaveTab =>
-      _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
+      _saveAllowed &&
+      (_tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map);
 
-  /// 3D·루트추적에서 지형 뷰어(three.js)가 떠 있어 '영상 저장'(녹화)이 가능한 상태.
+  /// 3D·루트추적에서 '영상 저장'(녹화)이 가능한 상태.
+  /// 지형 ON = 지형 3D 뷰어 녹화(mp4). 지형 OFF = 2.5D 궤적을 **투명 배경 webm**(릴스 오버레이용)으로.
   bool get _video3dTab =>
+      _saveAllowed &&
       dataLabIs3DTab(_tab) &&
       _detail != null &&
-      dataLabTerrainShown(_detail!, _tab, _terrain3d);
+      dataLabTerrainKey(_detail!) != null &&
+      (_detail!.samples != null);
 
   /// 배속 알약 노출: 3D·루트추적은 항상, 맵 스타일은 영상 모드일 때.
   bool get _speedVisibleTab =>
@@ -173,10 +191,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   /// 기본 3D로 폴백(칩도 안 뜸).
   bool _terrain3d = true;
 
+  /// 투명 오버레이 영상 저장(지형 OFF 2.5D) — 프레임 스텝 컨트롤러 + 캡처 RepaintBoundary 키.
+  final RideRouteCaptureController _capController = RideRouteCaptureController();
+  final GlobalKey _capKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     _slopeName = Get.parameters['slope'] ?? '';
+    _resortName = Get.parameters['resort'] ?? '';
     _loadToggles();
     _load();
     // Storage 지형 목록이 늦게 오면 '지형' 칩을 그때 띄운다.
@@ -198,6 +221,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   void dispose() {
     kakaoMapBgListen(null);
     _authWorker?.dispose();
+    _capController.dispose();
     super.dispose();
   }
 
@@ -206,14 +230,27 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     final turns = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kTurns);
     final radius = await DataLabTogglePrefs.getBool(DataLabTogglePrefs.kRadius);
     final metrics = await DataLabTogglePrefs.getMetrics();
+    final timeRem = await DataLabTogglePrefs.getBool(
+      DataLabTogglePrefs.kTimeRemaining,
+    );
     if (!mounted) return;
     setState(() {
       _showTurns = turns;
       _showRadius = radius;
+      _timeRemaining = timeRem;
       _metrics
         ..clear()
         ..addAll(metrics);
     });
+  }
+
+  /// 소요시간 ↔ 남은시간 토글(기억).
+  void _toggleTime() {
+    setState(() => _timeRemaining = !_timeRemaining);
+    DataLabTogglePrefs.setBool(
+      DataLabTogglePrefs.kTimeRemaining,
+      _timeRemaining,
+    );
   }
 
   Future<void> _load() async {
@@ -289,15 +326,38 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
-                    child: Text(
-                      _slopeFullName,
-                      maxLines: 1,
-                      style: SDSTextStyle.regular.copyWith(
-                        fontSize: context.screenType == WebScreenType.tablet
+                    child: Builder(
+                      builder: (context) {
+                        final fs =
+                            context.screenType == WebScreenType.tablet
                             ? dataLabSubHeaderTitleSize(context)
-                            : 16,
-                        color: SDSColor.gray900,
-                      ),
+                            : 16.0;
+                        // 스키장명(흐리게)을 슬로프명 왼쪽에 둔다.
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_resortName.isNotEmpty) ...[
+                              Text(
+                                _resortName,
+                                maxLines: 1,
+                                style: SDSTextStyle.regular.copyWith(
+                                  fontSize: fs,
+                                  color: SDSColor.gray900.withOpacity(0.5),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Text(
+                              _slopeFullName,
+                              maxLines: 1,
+                              style: SDSTextStyle.regular.copyWith(
+                                fontSize: fs,
+                                color: SDSColor.gray900,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -313,6 +373,15 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   String get _slopeFullName {
     final full = _detail?.slope?.fullname?.trim() ?? '';
     return full.isNotEmpty ? full : _slopeName;
+  }
+
+  /// 저장본(이미지/영상) 지표 위에 찍을 '스키장 · 슬로프' 제목.
+  String get _saveTitleText {
+    final s = _slopeFullName.trim();
+    final r = _resortName.trim();
+    if (r.isEmpty) return s;
+    if (s.isEmpty) return r;
+    return '$r · $s';
   }
 
   Widget _canvasArea() {
@@ -350,6 +419,14 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             // 진하기 패널만 둔다.
             mapShadeBtnExternal: true,
             terrain3d: _terrain3d,
+            // 투명 오버레이 영상 저장(지형 OFF 2.5D) 캡처 핸들.
+            captureController: _capController,
+            captureBoundaryKey: _capKey,
+            timeRemaining: _timeRemaining,
+            onTimeTap: _toggleTime,
+            saveTitle: _saveTitleText,
+            // 지형 OFF 2.5D 저장에 지표 칩도 캡처 범위 안에 담기게(지형 ON 저장과 패리티).
+            saveMetrics: _metrics,
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
             toggleBottom: _kToggleBottom + sb,
@@ -366,7 +443,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
         // 지표 값 — 왼쪽, 위쪽 칩 줄 아래 30부터. 지표를 많이 켜 길어져도
         // 바닥 탭 줄 위까지만 쓴다.
-        if (_metrics.isNotEmpty)
+        if (_metrics.isNotEmpty || _saveTitleText.isNotEmpty)
           Positioned(
             left: 12,
             right: 12,
@@ -378,6 +455,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                 record: _detail!.record,
                 metrics: _metrics,
                 alignEnd: false,
+                title: _saveTitleText,
               ),
             ),
           ),
@@ -658,6 +736,20 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     filledPrimary: false,
   );
 
+  /// 저장 결과물에 찍을 '켜둔 지표'의 [라벨, 값] 목록 — def 순서, 값 없는 건 제외.
+  /// (로고와 이 지표만 저장본에 함께 나오고, 버튼류는 캡처에 포함되지 않는다.)
+  List<List<String>> _metricPairsForSave() {
+    final r = _detail?.record;
+    final out = <List<String>>[];
+    for (final (key, label) in kDataLabMetricDefs) {
+      if (!_metrics.contains(key)) continue;
+      final v = dataLabMetricValue(r, key);
+      if (v == null) continue;
+      out.add([label, v]);
+    }
+    return out;
+  }
+
   /// 2D 궤적을 오프스크린 렌더해 이미지(PNG)·영상(GIF)으로 저장한다.
   Future<void> _saveImage() async {
     final d = _detail;
@@ -675,9 +767,17 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         setState(() => _saveProgress = captureVideoProgress());
       });
     }
+    // '저장 중…' 다이얼로그가 반드시 한 번 그려지도록 다음 프레임까지 양보한다
+    // (이미지 캡처가 아주 빨라도 저장 중 표시가 잠깐이라도 보이게).
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
     try {
       // 파일명 날짜·시간 = 그 라이딩 기록 시각(KST). 없으면 현재시각.
       final stamp = rideFileStamp(d.record?.rideTime);
+      // 저장본에 함께 찍을 '켜둔 지표' — 2D는 인자, 맵은 JS 전역으로 넘긴다.
+      final metricLines = _metricPairsForSave();
+      setCaptureSaveMetrics(metricLines);
+      setCaptureSaveTitle(_saveTitleText); // 지표 위 '스키장 · 슬로프'
       // 맵 스타일 탭: 화면의 실제 지도 위에 궤적을 얹어 저장(지도까지 캡쳐).
       // 영상이면 지도 배경 위 재생 GIF, 이미지면 PNG. 지도 캡쳐 실패 시 2D 페인터로 폴백.
       if (_tab == DataLabRouteTab.map) {
@@ -702,6 +802,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                 d,
                 showTurns: _showTurns,
                 showRadius: _showRadius,
+                metricLines: metricLines,
               );
             }
           }
@@ -713,6 +814,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
               d,
               showTurns: _showTurns,
               showRadius: _showRadius,
+              metricLines: metricLines,
             );
           }
         }
@@ -741,6 +843,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           d,
           showTurns: _showTurns,
           showRadius: _showRadius,
+          metricLines: metricLines,
         );
         await saveWebBytesToDevice(
           bytes: bytes,
@@ -752,6 +855,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           d,
           showTurns: _showTurns,
           showRadius: _showRadius,
+          metricLines: metricLines,
         );
         await saveWebBytesToDevice(
           bytes: bytes,
@@ -789,6 +893,11 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Future<void> _save3dVideo() async {
     final d = _detail;
     if (_saving || d == null) return;
+    // 지형 OFF = 지형없는 2.5D 궤적을 투명 배경 webm(릴스 오버레이용)으로 저장.
+    if (!_terrain3d) {
+      await _saveTransparentOverlay();
+      return;
+    }
     if (!DataLabTerrain3DView.hasActiveTerrain) {
       showWebBoxPopup(
         context: context,
@@ -799,6 +908,17 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       );
       return;
     }
+    // 지형 토글 OFF면 배경 없이(궤적만) 저장됨을 먼저 확인받는다.
+    if (!_terrain3d) {
+      final ok = await showWebConfirmDialog(
+        context: context,
+        title: '배경 없이 저장',
+        message: '지형 배경 없이 궤적만 영상으로 저장할까요?\n'
+            '지형 배경을 함께 저장하려면 \'지형\'을 켜 주세요.',
+        confirmLabel: '배경 없이 저장',
+      );
+      if (ok != true || !mounted) return;
+    }
     _saveCancelled = false;
     setState(() {
       _saving = true;
@@ -807,6 +927,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
     });
     try {
       final stamp = rideFileStamp(d.record?.rideTime);
+      // 저장본 HUD에 찍을 '켜둔 지표'를 뷰어에 먼저 넘긴다(캡처 중에만 그려짐).
+      DataLabTerrain3DView.setActiveSaveMetrics(_metricPairsForSave());
+      DataLabTerrain3DView.setActiveSaveTitle(_saveTitleText);
       final res = await DataLabTerrain3DView.recordActiveTerrain(
         onProgress: (p) {
           if (mounted) setState(() => _saveProgress = p);
@@ -834,6 +957,115 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         );
       }
     } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _recording3d = false;
+          _saveProgress = null;
+        });
+      }
+    }
+  }
+
+  /// 지형 OFF(2.5D 궤적)를 **투명 배경 webm**(릴스 오버레이용)으로 저장.
+  /// RepaintBoundary를 프레임마다 toImage(알파) → 알파 캔버스 + MediaRecorder(VP9/VP8)로 녹화.
+  /// 배경은 투명, 궤적·발광 마커·속도계/점수/거리 HUD만 담긴다.
+  Future<void> _saveTransparentOverlay() async {
+    final d = _detail;
+    if (d == null) return;
+    final boundary =
+        _capKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) {
+      showWebBoxPopup(
+        context: context,
+        title: '영상 저장',
+        message: '궤적 화면을 찾지 못했어요.',
+        primaryLabel: '확인',
+        filledPrimary: false,
+      );
+      return;
+    }
+    _saveCancelled = false;
+    setState(() {
+      _saving = true;
+      _recording3d = true;
+      _saveProgress = 0;
+    });
+    var recording = false;
+    try {
+      // 부드럽게 — 30fps. WebCodecs가 프레임마다 정확한 타임스탬프를 찍어 '출력 길이'는 실제시간
+      // 그대로, 생성은 실시간 대기 없이 CPU 속도로(빠름). 해상도(dpr)는 화면 그대로 유지.
+      const fps = 30;
+      // 지표·속도계·로고가 선명하게 나오도록 캡처 해상도 상한을 3.0으로 올린다.
+      final double dpr =
+          MediaQuery.of(context).devicePixelRatio.clamp(1.0, 3.0).toDouble();
+      _capController.begin();
+      _capController.setProgress(0.0);
+      await WidgetsBinding.instance.endOfFrame;
+      final first = await boundary.toImage(pixelRatio: dpr);
+      final W = first.width, H = first.height;
+      first.dispose();
+      if (!await overlayBeginRecording(width: W, height: H, fps: fps)) {
+        throw Exception('영상 저장 미지원 [${overlayDiag()}]');
+      }
+      recording = true;
+      // 라이딩 실제 길이(초) 기준 프레임 수 — 최소 2초, 최대 30초.
+      final tArr = d.samples?.t;
+      double durSec = 6;
+      if (tArr != null && tArr.length >= 2) {
+        durSec = ((tArr.last - tArr.first) / 1000.0).clamp(2.0, 30.0).toDouble();
+      }
+      final int n = (durSec * fps).round().clamp(fps, 30 * fps).toInt();
+      for (int i = 0; i <= n; i++) {
+        if (_saveCancelled) break;
+        final p = i / n;
+        _capController.setProgress(p);
+        await WidgetsBinding.instance.endOfFrame;
+        final img = await boundary.toImage(pixelRatio: dpr);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final iw = img.width, ih = img.height;
+        img.dispose();
+        if (bd != null && iw == W && ih == H) {
+          // 프레임정확 인코딩 — 실시간 대기 없음(encode 큐만 양보).
+          await overlayPushFrame(bd.buffer.asUint8List(), W, H);
+        }
+        if (mounted) setState(() => _saveProgress = (p * 100).round());
+      }
+      final bytes = await overlayEndRecording();
+      recording = false;
+      if (_saveCancelled || !mounted) return;
+      final stamp = rideFileStamp(d.record?.rideTime);
+      if (bytes.isEmpty) throw Exception('빈 영상');
+      // 검은 배경 영상 — 편집기 '스크린' 블렌드로 올리면 검정이 빠지고 궤적/HUD만 남는다.
+      // mp4는 갤러리 저장, webm(안드 폴백)은 공유/다운로드로 파일을 넘긴다.
+      final ext = overlayExt();
+      final isMp4 = ext == 'mp4';
+      final r = await saveWebBytesToDevice(
+        bytes: bytes,
+        filename: 'snowlive_overlay_$stamp.$ext',
+        mime: isMp4 ? 'video/mp4' : 'video/webm',
+        viaGallery: isMp4,
+      );
+      if (r == WebImageSaveResult.failed) {
+        throw Exception('파일을 내보내지 못했어요');
+      }
+    } catch (e) {
+      if (recording) {
+        try {
+          await overlayEndRecording();
+        } catch (_) {}
+      }
+      if (mounted && !_saveCancelled) {
+        showWebBoxPopup(
+          context: context,
+          title: '저장 실패',
+          message: '영상을 저장하지 못했어요.\n$e',
+          primaryLabel: '확인',
+          filledPrimary: false,
+        );
+      }
+    } finally {
+      _capController.end();
       if (mounted) {
         setState(() {
           _saving = false;

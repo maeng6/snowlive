@@ -145,15 +145,18 @@ Future<WebImageSaveResult> saveWebBytesToDevice({
   required Uint8List bytes,
   required String filename,
   required String mime,
+  // 기본은 네이티브 갤러리 저장(이미지·mp4). 갤러리가 못 받는 포맷(예: 투명 webm 오버레이)은
+  // false로 — 갤러리 브리지를 건너뛰고 공유시트/다운로드로 '파일'을 내려준다(편집 앱에 넘기는 용도).
+  bool viaGallery = true,
 }) async {
   // 앱 인앱 웹뷰면 네이티브 갤러리 저장으로(이미지·영상 공통).
-  if (postSaveToAppBridge(bytes: bytes, filename: filename, mime: mime)) {
+  if (viaGallery &&
+      postSaveToAppBridge(bytes: bytes, filename: filename, mime: mime)) {
     return WebImageSaveResult.savedViaApp;
   }
-  if (isAppleMobileWeb) {
-    final result = await _shareBytes(bytes: bytes, filename: filename, mime: mime);
-    if (result != WebImageSaveResult.failed) return result;
-  }
+  // 파일로 넘기는 경로: 공유시트 우선(모든 플랫폼) → 안 되면 다운로드.
+  final shared = await _shareBytes(bytes: bytes, filename: filename, mime: mime);
+  if (shared != WebImageSaveResult.failed) return shared;
   return saveWebBytes(bytes: bytes, filename: filename, mime: mime)
       ? WebImageSaveResult.downloaded
       : WebImageSaveResult.failed;

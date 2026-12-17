@@ -3174,6 +3174,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
               onTap: () => _openRideDialog(
                 (t['riding_track_id'] as num).toInt(),
                 '${t['slope'] ?? ''}',
+                '${t['resort_name'] ?? ''}',
               ),
               child: Container(
                 height: 40,
@@ -3626,6 +3627,7 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
                   () => _openRideDialog(
                     (t['riding_track_id'] as num).toInt(),
                     '${t['slope'] ?? ''}',
+                    '${t['resort_name'] ?? ''}',
                   ),
                   fontSize: _mobile ? 12 : 14,
                   vertical: _mobile ? 6 : 9,
@@ -3790,14 +3792,19 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
   }
 
   /// 궤적 팝업 — 목업의 탭 구성(3D·추적·맵·2D·그래프).
-  Future<void> _openRideDialog(int trackId, String slopeName) async {
+  Future<void> _openRideDialog(
+    int trackId,
+    String slopeName, [
+    String resortName = '',
+  ]) async {
     // 모바일·타블렛은 팝업에 담기엔 좁아 **화면으로 넘어간다**(목업 198:81026,
     // 타블렛도 모바일과 같게 — 사용자 확정). 궤적은 그 화면이 다시 불러오므로
     // 여기서는 주소만 넘긴다.
     if (_tablet) {
       await Get.toNamed(
         '${WebRoutes.rideRoute}?id=$trackId'
-        '&slope=${Uri.encodeComponent(slopeName)}',
+        '&slope=${Uri.encodeComponent(slopeName)}'
+        '&resort=${Uri.encodeComponent(resortName)}',
       );
       return;
     }
@@ -3819,7 +3826,12 @@ class _DataLabDashboardViewState extends State<DataLabDashboardView> {
     }
     final detail = RideDetail.fromJson(Map<String, dynamic>.from(res.data));
     if (!mounted) return;
-    await showDataLabRoutePopup(context, detail: detail, slopeName: slopeName);
+    await showDataLabRoutePopup(
+      context,
+      detail: detail,
+      slopeName: slopeName,
+      resortName: resortName,
+    );
   }
 
   /// 여러 경로 한 번에 보기 — 지금 화면의 **필터가 걸린 목록**을 그대로 넘긴다.

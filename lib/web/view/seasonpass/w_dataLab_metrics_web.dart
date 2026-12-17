@@ -60,11 +60,15 @@ class DataLabMetricOverlay extends StatelessWidget {
   /// 둘 때는 왼쪽에 맞춘다.
   final bool alignEnd;
 
+  /// 지표 칩 위에 얹을 '스키장 · 슬로프' 제목. 비면 숨김. 지표가 없어도 제목은 보인다.
+  final String title;
+
   const DataLabMetricOverlay({
     super.key,
     required this.record,
     required this.metrics,
     this.alignEnd = true,
+    this.title = '',
   });
 
   @override
@@ -76,7 +80,8 @@ class DataLabMetricOverlay extends StatelessWidget {
       final v = dataLabMetricValue(record, def.$1);
       rows.add(_chip(def.$2, v ?? '-'));
     }
-    if (rows.isEmpty) return const SizedBox.shrink();
+    final hasTitle = title.trim().isNotEmpty;
+    if (rows.isEmpty && !hasTitle) return const SizedBox.shrink();
     // 내용 높이만큼만 — 부모가 세로로 늘려 주면(경로 보기의 세로 가운데 정렬)
     // 칩이 위에 붙지 않고 그 안에서 가운데에 놓인다.
     return Column(
@@ -85,6 +90,24 @@ class DataLabMetricOverlay extends StatelessWidget {
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
+        // 스키장 · 슬로프명 — 지표 위(지표 없으면 첫 지표 자리).
+        if (hasTitle) ...[
+          Text(
+            title.trim(),
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 14,
+              color: SDSColor.snowliveWhite,
+              shadows: const [
+                Shadow(
+                  color: Color(0x80000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+          if (rows.isNotEmpty) const SizedBox(height: 6),
+        ],
         for (var i = 0; i < rows.length; i++) ...[
           if (i > 0) const SizedBox(height: 4),
           rows[i],

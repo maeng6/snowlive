@@ -177,6 +177,9 @@ Future<bool> showWebConfirmDialog({
               child: _HoverFade(
                 child: Text(
                   cancelLabel,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 17,
                     color: SDSColor.gray500,
@@ -193,6 +196,9 @@ Future<bool> showWebConfirmDialog({
               child: _HoverFade(
                 child: Text(
                   confirmLabel,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible,
                   style: SDSTextStyle.bold.copyWith(
                     fontSize: 17,
                     color: isDestructive ? SDSColor.red : SDSColor.snowliveBlue,

@@ -414,6 +414,19 @@ class _DataLabMultiRouteFullViewWebState
     bool check = true,
   }) => DataLabMapToggle(label: label, on: on, onTap: onTap, check: check);
 
+  /// 저장본에 찍을 '켜둔 지표(평균)' [라벨,값] 목록 — 맨 위 '선택 N개 평균' 머리말 포함.
+  List<List<String>> _metricPairsForSave() {
+    if (_metrics.isEmpty || _lines.isEmpty) return const [];
+    final out = <List<String>>[['선택 ${_lines.length}개 평균', '']];
+    for (final (key, label) in kDataLabMetricDefs) {
+      if (!_metrics.contains(key)) continue;
+      final v = _avgMetric(key);
+      if (v.isEmpty || v == '-') continue;
+      out.add([label, v]);
+    }
+    return out.length > 1 ? out : const [];
+  }
+
   /// 선택된 궤적들 지표의 **평균치** 패널.
   /// 선택 기록들의 지표 평균 — 경로 보기의 지표 칩과 같은 칩으로, 맨 위에
   /// '선택 N개 평균' 머리말 칩.
@@ -600,9 +613,11 @@ class _DataLabMultiRouteFullViewWebState
         }
       }
       final stamp = rideFileStamp(earliest);
+      final metricLines = _metricPairsForSave();
+      setCaptureSaveMetrics(metricLines);
       if (video) {
         final bytes = await captureMultiRouteGif(_lines,
-            showTurns: false, showRadius: false);
+            showTurns: false, showRadius: false, metricLines: metricLines);
         await saveWebBytesToDevice(
             bytes: bytes,
             filename: 'snowlive_routes_$stamp.gif',
@@ -615,7 +630,7 @@ class _DataLabMultiRouteFullViewWebState
           bytes = await captureRouteMapPng();
         } catch (_) {
           bytes = await captureMultiRoutePng(_lines,
-              showTurns: false, showRadius: false);
+              showTurns: false, showRadius: false, metricLines: metricLines);
         }
         if (!mounted) return;
         final fn = 'snowlive_routes_$stamp.png';

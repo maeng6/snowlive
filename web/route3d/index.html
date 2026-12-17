@@ -121,6 +121,17 @@ function waitRide(){
 addEventListener('message', (e)=>{
   if (e.origin !== location.origin || !e.data) return;
   if (e.data.type === 'route3d-speed' && Number(e.data.value) > 0) playSpeed = Number(e.data.value);
+  // 속도계 아래 시간 줄 모드(소요/남은) 토글 — 부모가 저장하고 다시 넘긴다.
+  if (e.data.type === 'route3d-time' && hudData){ hudData.timeRemaining = !!e.data.remaining; hudKey=''; }
+});
+// 속도계 시간 줄 탭 → 부모에 토글 알림(부모가 저장·재전달). 드래그 없는 '클릭'만.
+addEventListener('click', (e)=>{
+  try{
+    const r = window._snTimeRect;
+    if (r && e.clientX>=r.x && e.clientX<=r.x+r.w && e.clientY>=r.y && e.clientY<=r.y+r.h){
+      parent.postMessage({ type:'route3d-time-toggle' }, location.origin);
+    }
+  }catch(_){}
 });
 const [meta, ride, bandImg] = await Promise.all([
   fetch(asset('terrain.json')).then(r=>r.json()),
@@ -346,7 +357,32 @@ function patchShader(sh){
 }
 
 // ---------- 씬 ----------
-const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('gl'), antialias:true, alpha:true});
+// preserveDrawingBuffer: 저장(캡처) 시 렌더 직후가 아니어도 WebGL 버퍼를 읽을 수 있게(검정 방지).
+const renderer = new THREE.WebGLRenderer({canvas:document.getElementById('gl'), antialias:true, alpha:true, preserveDrawingBuffer:true});
+// 지형 배경 표시(지형 토글). bg=0이면 지형 메쉬 숨기고 어두운 배경 + 궤적만(배경없이 저장용).
+let SHOW_TERRAIN = Q.get('bg') !== '0';
+// 이 뷰어는 iframe이라 ESC 키가 부모(Flutter 팝업)로 안 간다 → 부모에 전달해 팝업이 닫히게.
+try{ addEventListener('keydown', function(e){ if(e.key==='Escape'||e.keyCode===27){ try{ parent.postMessage({type:'snow-overlay-esc'}, '*'); }catch(_){} } }, true); }catch(_){}
+// 캡처 배경색 — 지형 ON은 화면 CSS 하늘 그라데이션, OFF는 남색(배경없는 궤적-only).
+function _fillCapBg(c, W, H){
+  if(SHOW_TERRAIN){
+    var g=c.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'#C9D2DF'); g.addColorStop(0.45,'#DDE3EC'); g.addColorStop(1,'#E8ECF2');
+    c.fillStyle=g;
+  } else { c.fillStyle='#0A1A3A'; }
+  c.fillRect(0,0,W,H);
+}
+function _applyBgMode(){
+  try{ terrain.visible = SHOW_TERRAIN; }catch(_){}
+  try{ document.body.style.background = SHOW_TERRAIN ? '' : '#0A1A3A'; }catch(_){}
+  var vg=document.getElementById('vignette'); if(vg) vg.style.display = SHOW_TERRAIN ? '' : 'none';
+  // 기본(지형 OFF) 모드 — 지형에 구워진 궤적(groove)이 지형과 함께 사라지므로, 또렷한 궤적 라인만 대신 보여준다.
+  // (var로 선언돼 호이스팅되므로 초기화 때 undefined라 안전)
+  try{ if(_basicStrip) _basicStrip.visible = !SHOW_TERRAIN; }catch(_){}
+  // ⚠️ hudKey·dirty는 아래(let)에 선언돼 있어, 초기화 때(line 378) 여기서 건드리면
+  // TDZ ReferenceError로 스크립트가 통째로 죽어 '지형 불러오는 중…'에서 멈춘다.
+  // → 재그리기가 필요한 호출측(route3d-bg 메시지 핸들러)에서만 따로 세팅한다.
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, Number(Q.get('dpr')||1.5)));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = Number(Q.get('exp')||1.1);
@@ -357,6 +393,7 @@ const FOG = new THREE.Color(0xDDE3EC);
 const mat = new THREE.MeshStandardMaterial({ color:0xffffff, map:colorTex, bumpMap:grooveTex, bumpScale:Number(Q.get('bump')||4), roughness:1.0, metalness:0 });
 mat.onBeforeCompile = patchShader;
 const terrain = new THREE.Mesh(geo, mat); terrain.receiveShadow = true; terrain.castShadow = true; scene.add(terrain);
+_applyBgMode();  // bg=0으로 열렸으면 지형 숨기고 어두운 배경
 
 // 조명: 반구광(하늘/눈 반사) + 낮게 옆에서 드는 해(부드러운 그림자)
 scene.add(new THREE.HemisphereLight(0xDCE6F5, 0xC4C9D4, Number(Q.get('hemi')||1.5)));
@@ -513,6 +550,17 @@ const pin = new THREE.Group();
   dot.position.y = 2.35; pin.userData.dot = dot;
   pin.add(head, tip, dot);
 }
+// 기본(지형 OFF) 모드 마커 — 예전 지형없는 3D(RideRoute3DView)와 똑같이 '흰 공 + 흰 발광 halo'.
+const basicDot = new THREE.Group();
+{
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.4, depthWrite: false }));
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14),
+    new THREE.MeshBasicMaterial({ color: 0xFFFFFF }));
+  core.renderOrder = 4; glow.renderOrder = 3;
+  basicDot.add(glow, core); basicDot.position.y = 0.4;   // 궤적과 같은 높이로 띄움
+}
+marker.add(basicDot);
 // ---------- 인형: 둥근 도형으로 조립한 미니어처(로컬 +z = 진행 방향, 발바닥 = y 0) ----------
 const RM = {
   jacket: new THREE.MeshStandardMaterial({ color: 0x3D83ED, roughness: .7 }),
@@ -689,7 +737,7 @@ const shCast = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMatOf(0.34*SH
 shadowRoot.add(shContact, shCast);
 const _sunDir = new THREE.Vector3(), _n = new THREE.Vector3(), _s = new THREE.Vector3(), _w = new THREE.Vector3();
 function updateShadow(){
-  const on = MARKER_MODE === 'rider'; shadowRoot.visible = on; if (!on) return;
+  const on = MARKER_MODE === 'rider' && SHOW_TERRAIN; shadowRoot.visible = on; if (!on) return;
   const m = marker.position, x = m.x, y = -m.z, e = 1.5;
   const dhdx = (heightAt(x+e, y) - heightAt(x-e, y)) / (2*e), dhdy = (heightAt(x, y+e) - heightAt(x, y-e)) / (2*e);
   _n.set(-dhdx, 1, dhdy).normalize();                                  // 발밑 지면 법선(z = −y)
@@ -707,10 +755,12 @@ function updateShadow(){
   shContact.scale.set(2.0, 1.6, 1);
 }
 function showMarker(){
-  pin.visible = MARKER_MODE === 'pin';
-  ground.visible = MARKER_MODE === 'pin';                              // 둥근 그림자는 핀에만(인형은 실루엣 그림자)
-  riderSki.visible = MARKER_MODE === 'rider' && gear === 'ski';
-  riderBoard.visible = MARKER_MODE === 'rider' && gear === 'board';
+  const dotMode = !SHOW_TERRAIN;                                       // 지형 OFF = 점 마커(라이더 숨김)
+  basicDot.visible = dotMode;
+  pin.visible = !dotMode && MARKER_MODE === 'pin';
+  ground.visible = !dotMode && MARKER_MODE === 'pin';                  // 둥근 그림자는 핀에만(인형은 실루엣 그림자)
+  riderSki.visible = !dotMode && MARKER_MODE === 'rider' && gear === 'ski';
+  riderBoard.visible = !dotMode && MARKER_MODE === 'rider' && gear === 'board';
 }
 showMarker();
 scene.add(marker);
@@ -723,8 +773,8 @@ function updatePin(){
   // 핀은 화면에서 늘 같은 크기. 인형은 거리의 0.65제곱으로 키워 확대하면 조금씩 커진다
   // (거리에 정비례면 화면 크기가 고정이라, 확대해도 자국만 커지고 인형은 그대로 작아 보였다).
   // 기준: 1000m에서 예전 크기와 같고, 가까울수록 상대적으로 커진다(300m 약 1.5배, 90m 약 1.5배↑).
-  marker.scale.setScalar(MARKER_MODE === 'pin'
-    ? Math.max(1.5, d*PIN_SCALE)
+  marker.scale.setScalar((!SHOW_TERRAIN || MARKER_MODE === 'pin')
+    ? Math.max(1.5, d*PIN_SCALE)                                       // 점·핀은 화면에서 늘 같은 크기
     : Math.max(1.5, RIDER_SCALE*1000*Math.pow(d/1000, RIDER_GROW)));
   if (MARKER_MODE === 'pin'){
     const dot = pin.userData.dot, toCam = camera.position.clone().sub(marker.position).normalize();
@@ -741,9 +791,19 @@ function updatePin(){
   for (const g of [riderSki, riderBoard]) g.scale.set(1 + 0.06*crouch, 1 - 0.3*crouch, 1 + 0.06*crouch);
   updateShadow();
 }
+// r3를 **분수 인덱스**로 선형보간해 샘플링(정수 인덱스로만 뽑으면 방향이 점마다 뚝뚝 끊긴다).
+function r3at(fi){
+  const n = r3.length;
+  if (n === 0) return { x:0, y:0, z:0 };
+  if (fi <= 0) { const p=r3[0]; return { x:p.x, y:p.y, z:p.z }; }
+  if (fi >= n-1){ const p=r3[n-1]; return { x:p.x, y:p.y, z:p.z }; }
+  const i = Math.floor(fi), t = fi - i, a = r3[i], b = r3[i+1];
+  return { x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:a.z+(b.z-a.z)*t };
+}
 // 진행 방향(±8m)·경사·턴 곡률로 인형을 돌린다. 핀은 회전 없이 서 있다.
-function orientMarker(upto){
-  const a = r3[Math.max(0, upto-8)], b = r3[Math.min(r3.length-1, upto+8)];
+// f는 **분수 진행 인덱스**(정수 아님) — 방향도 위치처럼 매끄럽게 이어져 턴이 부드럽게 돈다.
+function orientMarker(f){
+  const a = r3at(f-8), b = r3at(f+8);
   const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y, hz = Math.hypot(dx, dz) || 1;
   if (MARKER_MODE === 'pin'){ heading.rotation.set(0, 0, 0); rollTarget = 0; return; }
   const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, hz) * 0.6;    // 경사의 60%만 따른다(상체가 너무 눕지 않게)
@@ -752,11 +812,11 @@ function orientMarker(upto){
     // 맵 스타일 턴 점마다 **좌우 번갈아** 턴(엣지 체인지). 현재 진행률에서 지나온 턴 개수(k)의
     // 홀짝으로 기울기 부호를 뒤집는다. 시작 부호는 첫 턴 side로 맞춤. (rollNow가 0.15로 부드럽게
     // 따라가 각 턴 점에서 잠깐 중립을 지나 반대로 넘어간다.)
-    const pr = upto / (r3.length - 1);
+    const pr = f / (r3.length - 1);
     let k = 0; while (k < TURN_FR.length && TURN_FR[k] <= pr) k++;
     rollTarget = 0.38 * ((k % 2 === 0) ? TURN_SIDE0 : -TURN_SIDE0);
   } else {
-    const p0 = r3[Math.max(0, upto-16)], p2 = r3[Math.min(r3.length-1, upto+16)];
+    const p0 = r3at(f-16), p2 = r3at(f+16);
     const h1 = Math.atan2(a.x - p0.x, a.z - p0.z), h2 = Math.atan2(p2.x - b.x, p2.z - b.z);
     let dh = h2 - h1; while (dh > Math.PI) dh -= 2*Math.PI; while (dh < -Math.PI) dh += 2*Math.PI;
     rollTarget = Math.max(-0.45, Math.min(0.45, -dh * 1.4));                // 도는 쪽으로 기운다
@@ -809,11 +869,78 @@ function buildRibbons(){
 function updateRibbons(f){ for (const m of ribbons) m.geometry.setDrawRange(0, Math.floor(f)*12); }
 buildRibbons();
 
+// ─ 기본(지형 OFF) 모드 궤적 — 지형을 숨기면 groove가 안 보이므로, 지형 위 궤적과 똑같은 경로를
+//   또렷한 연속 라인(궤적)으로 대신 보여준다. (예전 지형 OFF 뷰의 궤적. 폴리곤 경계선·점은 그리지 않는다.)
+//   지형 ON이면 숨긴다(groove가 대신 보임). '배경 없이 저장'은 이 궤적-only 화면을 그대로 담는다.
+var _basicStrip = null;
+// 지형 OFF 궤적 — 예전 지형없는 3D(RideRoute3DView)와 똑같이: 고도 그라데이션 튜브.
+//   낮은 고도 = 흰색(1,1,1) → 높은 고도 = 라임 0xECFF90. (elevationColor: [1-0.0746t, 1, 1-0.4353t])
+function buildBasicPath(){
+  if (_basicStrip){ scene.remove(_basicStrip); if(_basicStrip.geometry) _basicStrip.geometry.dispose(); _basicStrip = null; }
+  const n = r3.length; if (n < 2) return;
+  let minY = Infinity, maxY = -Infinity;
+  for (const v of r3){ if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y; }
+  const yRange = Math.max(1e-3, maxY - minY);
+  const curve = new THREE.CatmullRomCurve3(r3, false, 'centripetal', 0.5);
+  const tubular = Math.max(n*2, 64), radial = 8, radius = 0.8;   // 미터 단위(화면에서 또렷한 라인 두께)
+  const geo = new THREE.TubeGeometry(curve, tubular, radius, radial, false);
+  // 고도 그라데이션 vertex color
+  const cols = new Float32Array((tubular+1)*(radial+1)*3); let ci = 0;
+  for (let i = 0; i <= tubular; i++){
+    const p = curve.getPointAt(Math.min(1, i/tubular));
+    const t = Math.max(0, Math.min(1, (p.y - minY)/yRange));
+    const cr = 1.0 - 0.0746*t, cg = 1.0, cb = 1.0 - 0.4353*t;
+    for (let j = 0; j <= radial; j++){ cols[ci++]=cr; cols[ci++]=cg; cols[ci++]=cb; }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.setDrawRange(0, 0);
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  _basicStrip = new THREE.Mesh(geo, mat);
+  _basicStrip.renderOrder = 2; _basicStrip.frustumCulled = false;
+  _basicStrip.userData.perSeg = radial * 6; _basicStrip.userData.tubular = tubular;
+  _basicStrip.visible = !SHOW_TERRAIN; scene.add(_basicStrip);
+}
+function updateBasic(f){
+  if (!_basicStrip) return;
+  const frac = Math.max(0, Math.min(1, f / (r3.length - 1)));
+  const segs = Math.floor(frac * _basicStrip.userData.tubular);
+  _basicStrip.geometry.setDrawRange(0, segs * _basicStrip.userData.perSeg);
+}
+buildBasicPath();
+
 // ---------- 인터랙션 ----------
 const scrub = document.getElementById('scrub'), playBtn = document.getElementById('play'), timeEl = document.getElementById('time'), statEl = document.getElementById('stat');
 let playing = false, prog = 1, dirty = true;   // dirty: 다음 프레임을 그려야 하는지
 // 데이터랩 '영상 저장' — WebGL(#gl)+속도계/로고(#hud2d)를 합성 캔버스에 겹쳐 MediaRecorder로 녹화.
 let _recOn = false, _recComp = null, _recCtx = null, _recCancel = false;
+// 영상 저장(녹화) 순간에만 렌더 해상도(픽셀비)를 올려 또렷하게 담고, 끝나면 되돌린다.
+// 라이브 재생은 가볍게(dpr 1.5), 저장본만 고해상도 — 저장이 흐린 주원인 해결.
+let _savedPR = null;
+function _recHiRes(on){
+  try{
+    if(on){
+      if(_savedPR!=null) return;
+      _savedPR = renderer.getPixelRatio();
+      // 짧은 변이 ~1300px가 되도록(인코더 1080박스로 다운스케일돼도 선명) + 상한 3, 큰 화면 과부하 방지.
+      var minSide = Math.max(1, Math.min(innerWidth, innerHeight));
+      var target = Math.min(devicePixelRatio||1, 3, 1080/minSide);
+      if(target > _savedPR + 0.01){
+        renderer.setPixelRatio(target);
+        renderer.setSize(innerWidth, innerHeight, false);
+        try{ if(composer) composer.setSize(innerWidth, innerHeight); }catch(_){}
+      }
+    } else {
+      if(_savedPR==null) return;
+      renderer.setPixelRatio(_savedPR);
+      renderer.setSize(innerWidth, innerHeight, false);
+      try{ if(composer) composer.setSize(innerWidth, innerHeight); }catch(_){}
+      _savedPR = null;
+    }
+    dirty = true;
+  }catch(_){}
+}
+// 저장(캡처) 중에만 HUD에 '켜둔 지표' 칩을 그린다(화면엔 Flutter 오버레이가 이미 보여줘 중복 방지).
+let _recCap = false, _saveMetrics = null, _saveTitle = '';
 let lastTimeStr = '', lastStatStr = '', lastScrub = -1, curTms = 0, curSp = 0;
 const fmt = ms => { const s=Math.round(ms/1000); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
 function setProg(p){
@@ -821,8 +948,9 @@ function setProg(p){
   const f = prog*(route.length-1), upto = Math.floor(f), t = f-upto, u1 = Math.min(upto+1, route.length-1);
   uProgress.value = (cum[upto]+(cum[u1]-cum[upto])*t)/total;
   updateRibbons(f);
+  updateBasic(f);
   marker.position.lerpVectors(r3[upto], r3[u1], t);   // 마커 발밑 = 지면
-  orientMarker(upto);
+  orientMarker(f);   // 분수 진행도로 방향 보간 → 턴이 부드럽게(뚝뚝 끊김 방지)
   const timeStr = `${fmt(tR[upto]+(tR[u1]-tR[upto])*t)} / ${fmt(T)}`;
   if (timeStr !== lastTimeStr){ timeEl.textContent = timeStr; lastTimeStr = timeStr; }   // 글자는 바뀔 때만(초 단위)
   const dist = cum[upto]+(cum[u1]-cum[upto])*t;
@@ -906,11 +1034,18 @@ function hudSpeedAt(tMs){            // 기록 속도(samples.t 사이 선형 �
 }
 function drawHud(){
   if (!EMBED) return;
-  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2);
+  const W = innerWidth, H = innerHeight;
+  // 저장(녹화) 중엔 HUD도 렌더러 고해상도 픽셀비로 그린다 — comp(최대 1920×1080) 합성 시
+  // HUD가 업스케일되며 지표·속도계·로고가 흐려지던 문제 해결(평상시 재생은 가볍게 dpr≤2).
+  let dpr = Math.min(devicePixelRatio, 2);
+  if (_recCap){ try{ dpr = Math.min(4, Math.max(dpr, renderer.getPixelRatio() || dpr)); }catch(_){} }
   const useRec = !!(hudData && hudData.spd && hudData.spd.length);
   const spd = useRec ? hudSpeedAt(curTms) : curSp;
   const score = hudData ? (hudData.score || 0) : 0, distTot = hudData ? (hudData.distance || 0) : 0, showDist = !!hudData;
-  const key = [W, H, Math.round(spd), (score*prog).toFixed(1), Math.round(distTot*prog)].join('|');
+  // 속도계 아래 시간 줄: durationSec>0이면 소요/남은(timeRemaining) 표시.
+  const dur = hudData ? (hudData.durationSec || 0) : 0, trem = hudData ? !!hudData.timeRemaining : false;
+  const tShown = trem ? (dur - dur*prog) : (dur*prog);
+  const key = [W, H, Math.round(spd), (score*prog).toFixed(1), Math.round(distTot*prog), dur>0?(trem?'R':'E')+Math.round(tShown):0, _recCap?1:0].join('|');
   if (key === hudKey) return; hudKey = key;
   if (hudCv.width !== Math.round(W*dpr) || hudCv.height !== Math.round(H*dpr)){ hudCv.width = Math.round(W*dpr); hudCv.height = Math.round(H*dpr); }
   const c = hudCx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
@@ -922,11 +1057,13 @@ function drawHud(){
   const availH = logoY != null ? logoY - LOGO_GAP + 20 + (LOGO_H + LOGO_GAP)   // 아래 cy 식의 20·logoSpace 상쇄
                                : H - HUD_BOTTOM - (overlaps ? 116 : 0);
   const r = Math.max(34, Math.min(54, Math.min(W, availH) * 0.17));
-  const linesH = (score > 0 ? 22 : 0) + (showDist ? 20 : 0);
+  const linesH = (score > 0 ? 22 : 0) + (showDist ? 20 : 0) + (dur > 0 ? 18 : 0);
   const logoSpace = noLogo ? 0 : LOGO_H + LOGO_GAP;   // 속도계를 로고 자리만큼 위로
   const cx = W - HUD_RIGHT - r, cy = availH - 20 - logoSpace - linesH - 6 - r;
   if (logoInk && !noLogo) c.drawImage(logoInk, W - LOGO_RIGHT - LOGO_W, logoY != null ? logoY : availH - 20 - LOGO_H, LOGO_W, LOGO_H);
-  const ink = a => `rgba(17,17,17,${a})`, start = 0.75*Math.PI, sweep = 1.5*Math.PI, ratio = Math.max(0, Math.min(1, spd/120));
+  // 지형 ON(밝은 눈밭)=짙은 글자, 지형 OFF(남색 배경)=흰 글자로 또렷하게.
+  const ink = a => SHOW_TERRAIN ? `rgba(17,17,17,${a})` : `rgba(255,255,255,${a})`;
+  const start = 0.75*Math.PI, sweep = 1.5*Math.PI, ratio = Math.max(0, Math.min(1, spd/120));
   c.lineWidth = 6; c.lineCap = 'round';
   c.strokeStyle = ink(0.16); c.beginPath(); c.arc(cx, cy, r, start, start + sweep); c.stroke();
   if (ratio > 0){
@@ -955,6 +1092,54 @@ function drawHud(){
     const dm = distTot*prog, ds = dm < 1000 ? `${Math.round(dm)}m` : `${(dm/1000).toFixed(2)}km`;
     line([{t:'거리   ', w:400, a:0.5}, {t:ds, w:700, a:1}], 20);
   }
+  // 소요/남은 시간(탭으로 토글). 탭 영역(_snTimeRect)을 화면좌표로 기록해 클릭 핸들러가 쓴다.
+  if (dur > 0){
+    const tt = Math.max(0, Math.round(tShown)), mm = Math.floor(tt/60), ssv = tt%60;
+    const ts = `${mm}:${ssv<10?'0':''}${ssv}`;
+    const tTop = ly;
+    line([{t:(trem?'남은시간   ':'소요시간   '), w:400, a:0.5}, {t:ts, w:700, a:1}], 18);
+    window._snTimeRect = { x: cx - 75, y: tTop, w: 150, h: 20 };
+  } else {
+    window._snTimeRect = null;
+  }
+  // 저장(캡처) 중에만 화면과 같은 자리로 — 지표 칩(왼쪽 위) + 로고(오른쪽 위).
+  // 앱(모바일 인앱)에선 뷰어가 로고를 안 그리므로(noLogo) 캡처엔 여기서 로고를 넣어야 한다.
+  if (_recCap){
+    if ((_saveMetrics && _saveMetrics.length) || _saveTitle) drawSaveMetrics(c, W);
+    if (noLogo && logoInk) c.drawImage(logoInk, W - LOGO_RIGHT - LOGO_W, 12, LOGO_W, LOGO_H);
+  }
+}
+function drawSaveMetrics(c, W){
+  const fs=14, padH=12, padV=7, gap=8, m=12, ig=8;
+  c.textBaseline='middle'; let y=m;
+  // 스키장 · 슬로프명 — 지표 위(지표 없으면 첫 지표 자리)에 흰 글자로.
+  if (_saveTitle){
+    c.textBaseline='top'; c.textAlign='left';
+    c.shadowColor='rgba(0,0,0,0.5)'; c.shadowBlur=4; c.shadowOffsetY=1;
+    c.font=`700 15px ${HUD_FONT}`; c.fillStyle='#fff';
+    c.fillText(_saveTitle, m, y);
+    c.shadowColor='transparent'; c.shadowBlur=0; c.shadowOffsetY=0;
+    c.textBaseline='middle';
+    y += 15 + 8;
+  }
+  const metrics = _saveMetrics || [];
+  for (let i=0;i<metrics.length;i++){
+    const label=(metrics[i][0]||''), value=(metrics[i][1]||'');
+    c.font=`400 ${fs}px ${HUD_FONT}`; const lw0=c.measureText(label).width;
+    c.font=`700 ${fs}px ${HUD_FONT}`; const vw=c.measureText(value).width;
+    const chipW=padH*2+lw0+ig+vw, chipH=padV*2+fs, r=8, x=m;
+    c.fillStyle='rgba(0,0,0,0.72)';
+    c.beginPath();
+    c.moveTo(x+r,y); c.arcTo(x+chipW,y,x+chipW,y+chipH,r); c.arcTo(x+chipW,y+chipH,x,y+chipH,r);
+    c.arcTo(x,y+chipH,x,y,r); c.arcTo(x,y,x+chipW,y,r); c.closePath(); c.fill();
+    const ty=y+chipH/2;
+    c.font=`400 ${fs}px ${HUD_FONT}`; c.fillStyle='rgba(255,255,255,0.7)'; c.textAlign='left';
+    c.fillText(label, x+padH, ty);
+    c.font=`700 ${fs}px ${HUD_FONT}`; c.fillStyle='#fff';
+    c.fillText(value, x+padH+lw0+ig, ty);
+    y+=chipH+gap;
+  }
+  c.textBaseline='alphabetic';
 }
 addEventListener('resize', () => { hudKey = ''; });
 if (EMBED && document.fonts) document.fonts.load(`800 24px ${HUD_FONT}`).then(() => { hudKey = ''; });
@@ -1052,6 +1237,7 @@ renderer.setAnimationLoop(now=>{
   if (_recOn && _recCtx){
     const W = _recComp.width, H = _recComp.height;
     _recCtx.clearRect(0, 0, W, H);
+    _fillCapBg(_recCtx, W, H);   // 투명 하늘을 화면과 같은 배경으로 채운다(검정 방지)
     try{ _recCtx.drawImage(renderer.domElement, 0, 0, W, H); }catch(_){}
     const hud = document.getElementById('hud2d');
     if (hud && hud.width) { try{ _recCtx.drawImage(hud, 0, 0, W, H); }catch(_){} }
@@ -1071,11 +1257,15 @@ async function _encode3dMp4(durMs, fps){
   const W0 = gl.width, H0 = gl.height;
   const scale = Math.min(1, 1920/Math.max(W0,H0), 1080/Math.min(W0,H0));
   const W = Math.max(2, Math.round(W0*scale/2)*2), H = Math.max(2, Math.round(H0*scale/2)*2);
-  // avc 레벨 낮음→높음: 3.1(720p)·4.0(1080p)·4.1·4.2·5.0·5.1. 실제 WxH를 지원하는 첫 코덱 사용.
-  const CANDS = ['avc1.42001f','avc1.420028','avc1.420029','avc1.42002a','avc1.420032','avc1.420033'];
+  // 프레임 크기(매크로블록)에 맞는 **최소 H.264 레벨**부터 후보로. 레벨이 낮으면(42001f=3.1)
+  // 세로 큰 해상도에서 하드웨어 인코더가 터져 MediaRecorder(webm) 폴백→갤러리 저장 실패가 된다.
+  const _mbs = Math.ceil(W/16)*Math.ceil(H/16), _mbps = _mbs*fps;
+  const _LV = [['1f',3600,108000],['20',5120,216000],['28',8192,245760],['2a',8704,522240],['32',22080,589824],['33',36864,983040],['34',36864,2073600]];
+  let _lv='34'; for(const L of _LV){ if(_mbs<=L[1] && _mbps<=L[2]){ _lv=L[0]; break; } }
+  const CANDS = ['avc1.4200'+_lv,'avc1.6400'+_lv,'avc1.4d00'+_lv,'avc1.420033','avc1.640033','avc1.420034','avc1.640034'];
   let codec = null;
   for(const c of CANDS){
-    try { const s = await VideoEncoder.isConfigSupported({ codec:c, width:W, height:H, bitrate:10000000, framerate:fps });
+    try { const s = await VideoEncoder.isConfigSupported({ codec:c, width:W, height:H, bitrate:16000000, framerate:fps });
       if(s && s.supported){ codec = c; break; } } catch(_){}
   }
   if(!codec) return null;
@@ -1083,7 +1273,7 @@ async function _encode3dMp4(durMs, fps){
   try {
     muxer = new Mp4Muxer.Muxer({ target:new Mp4Muxer.ArrayBufferTarget(), video:{ codec:'avc', width:W, height:H }, fastStart:'in-memory' });
     enc = new VideoEncoder({ output:(c,m)=>{ try{ muxer.addVideoChunk(c,m); }catch(e){ encErr = e; } }, error:(err)=>{ encErr = err; console.log('enc err', err); } });
-    enc.configure({ codec, width:W, height:H, bitrate:10000000, framerate:fps });
+    enc.configure({ codec, width:W, height:H, bitrate:16000000, framerate:fps });
   } catch(_){ return null; }
   const comp = document.createElement('canvas'); comp.width = W; comp.height = H;
   const cctx = comp.getContext('2d');
@@ -1099,6 +1289,7 @@ async function _encode3dMp4(durMs, fps){
     if (composer) composer.render(); else renderer.render(scene, camera);
     drawHud();
     cctx.clearRect(0,0,W,H);
+    _fillCapBg(cctx, W, H);   // 투명 하늘을 화면과 같은 배경으로(검정 방지)
     try{ cctx.drawImage(gl,0,0,W,H); }catch(_){}
     const hud = document.getElementById('hud2d'); if(hud && hud.width){ try{ cctx.drawImage(hud,0,0,W,H); }catch(_){} }
     let vf; try{ vf = new VideoFrame(comp, { timestamp:Math.round(i*us), duration:Math.round(us) }); }
@@ -1130,16 +1321,22 @@ async function _encode3dMp4(durMs, fps){
 
 addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === 'route3d-bg'){ SHOW_TERRAIN = e.data.show !== false; _applyBgMode(); showMarker(); hudKey=''; dirty=true; return; }
+  if (e.data.type === 'route3d-metrics'){ _saveMetrics = e.data.metrics || null; hudKey=''; return; }
+  if (e.data.type === 'route3d-save-title'){ _saveTitle = e.data.title || ''; hudKey=''; return; }
   if (e.data.type === 'route3d-record-cancel'){ _recCancel = true; return; }
   if (e.data.type !== 'route3d-record') return;
   if (_recOn) return;
   _recCancel = false;
+  _recCap = true; hudKey = '';   // 캡처 동안 HUD에 지표 칩 표시
+  _recHiRes(true);   // 저장본만 고해상도로 렌더(흐릿함 해결) — 완료/취소/실패 시 되돌린다
   // 재생 길이(ms) = 라이딩 총시간 ÷ 배속(화면 재생과 동일).
   const _durMs = Math.max(1500, (T || 8000) / (playSpeed || 1));
   // ① WebCodecs 오프스크린 인코딩 우선(빠름). 미지원/실패 시 ② MediaRecorder 실시간.
   _encode3dMp4(_durMs, 30).then((res) => {
-    if (res === null) { startRealtimeRecord(); return; }
+    if (res === null) { startRealtimeRecord(); return; }  // 폴백도 캡처라 _recCap 유지
     parent.postMessage({ type:'route3d-record-progress', value:100 }, location.origin);
+    _recCap = false; hudKey = ''; _recHiRes(false);
     // 거대 base64 dataURL을 postMessage+dartify 하면 수MB 문자열 변환으로 Flutter 메인 스레드가
     // 멈춘다(100%에서 먹통·취소 불가). blob URL만 넘기고 부모가 fetch로 바이트를 바로 받게 한다.
     try {
@@ -1147,13 +1344,14 @@ addEventListener('message', (e) => {
       parent.postMessage({ type:'route3d-video', ok:true, url, mime: res.mime }, location.origin);
     } catch(e){ parent.postMessage({ type:'route3d-video', ok:false, error:String(e) }, location.origin); }
   }).catch((err) => {
-    if (_recCancel || String(err).indexOf('cancelled') >= 0){ parent.postMessage({ type:'route3d-video', ok:false, cancelled:true }, location.origin); return; }
+    if (_recCancel || String(err).indexOf('cancelled') >= 0){ _recCap=false; hudKey=''; _recHiRes(false); parent.postMessage({ type:'route3d-video', ok:false, cancelled:true }, location.origin); return; }
     startRealtimeRecord();
   });
 
   function startRealtimeRecord(){
   try {
     if (!window.MediaRecorder || !renderer.domElement.captureStream){
+      _recCap=false; hudKey=''; _recHiRes(false);
       parent.postMessage({ type:'route3d-video', ok:false, error:'unsupported' }, location.origin); return;
     }
     const gl = renderer.domElement;
@@ -1164,11 +1362,11 @@ addEventListener('message', (e) => {
     const stream = _recComp.captureStream(fps);
     const pick = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(t => MediaRecorder.isTypeSupported(t)) || 'video/webm';
-    const rec = new MediaRecorder(stream, { mimeType: pick, videoBitsPerSecond: 8000000 });
+    const rec = new MediaRecorder(stream, { mimeType: pick, videoBitsPerSecond: 12000000 });
     const chunks = [];
     rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
     rec.onstop = () => {
-      _recOn = false; _recCtx = null; _recComp = null;
+      _recOn = false; _recCtx = null; _recComp = null; _recCap = false; hudKey = ''; _recHiRes(false);
       if (_recCancel){ parent.postMessage({ type:'route3d-video', ok:false, cancelled:true }, location.origin); return; }
       try {
         const blob = new Blob(chunks, { type:'video/webm' });
@@ -1196,7 +1394,7 @@ addEventListener('message', (e) => {
       }, 120);
     }));
   } catch(err){
-    _recOn = false; _recCtx = null; _recComp = null;
+    _recOn = false; _recCtx = null; _recComp = null; _recCap = false; hudKey = ''; _recHiRes(false);
     parent.postMessage({ type:'route3d-video', ok:false, error:String(err) }, location.origin);
   }
   }

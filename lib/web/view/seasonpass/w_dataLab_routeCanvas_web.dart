@@ -7,14 +7,19 @@
 /// 탭 내용은 모두 기존 코어 공용 위젯이다 — 여기서 하는 일은 배치뿐이다.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:com.snowlive/web/util/datalab_mapplayback_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
+import 'package:com.snowlive/core/widget/ride/ride_playback_bar.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
 import 'package:flutter/material.dart';
@@ -93,6 +98,21 @@ class DataLabRouteCanvas extends StatefulWidget {
   /// 뜻이 있다([dataLabTerrainKey]). 꺼져 있으면 기존 3D.
   final bool terrain3d;
 
+  /// 투명 오버레이 영상 저장(지형 OFF 2.5D) — 프레임 스텝 컨트롤러 + 캡처 RepaintBoundary 키.
+  final RideRouteCaptureController? captureController;
+  final GlobalKey? captureBoundaryKey;
+
+  /// 속도계 아래 시간 줄 모드 — false=소요시간, true=남은시간. 탭 토글은 [onTimeTap].
+  final bool timeRemaining;
+  final VoidCallback? onTimeTap;
+
+  /// 저장(캡처)본 지표 위에 찍을 '스키장 · 슬로프' 제목.
+  final String saveTitle;
+
+  /// 저장(캡처) 중에만 캡처 범위 안에 함께 그릴 '켜둔 지표' 키 집합(지형 OFF 2.5D 저장 패리티).
+  /// 지형 ON 저장은 뷰어가 HUD에 지표를 그리지만, 지형 OFF 2.5D는 캔버스 안에서 그려야 담긴다.
+  final Set<String> saveMetrics;
+
   const DataLabRouteCanvas({
     super.key,
     required this.detail,
@@ -114,6 +134,12 @@ class DataLabRouteCanvas extends StatefulWidget {
     this.mapShadeBtnPill = false,
     this.mapShadeBtnExternal = false,
     this.terrain3d = false,
+    this.captureController,
+    this.captureBoundaryKey,
+    this.timeRemaining = false,
+    this.onTimeTap,
+    this.saveTitle = '',
+    this.saveMetrics = const {},
   });
 
   @override
@@ -137,6 +163,22 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   bool get _hasSamples => widget.detail.samples?.hasData ?? false;
   bool get _terrainDemo => dataLabTerrainDemo();
   String? get _terrainKey => dataLabTerrainKey(widget.detail);
+
+  /// 총 소요시간(초) — 기록(종료-시작) 우선, 없으면 샘플 t 스팬(ms→s).
+  double get _durationSec {
+    final r = widget.detail.record;
+    final st = r?.startedAt, pt = r?.passTime;
+    if (st != null && pt != null) {
+      final s = pt.difference(st).inSeconds.toDouble();
+      if (s > 0) return s;
+    }
+    final t = widget.detail.samples?.t;
+    if (t != null && t.length >= 2) {
+      final span = (t.last - t.first) / 1000.0;
+      if (span > 0) return span;
+    }
+    return 0;
+  }
 
   /// 2D 루트 배경을 카카오 지도로 볼지(배경만 맵 스타일). 기본은 어두운 2D 배경.
   /// 바깥에서 제어([widget.onBgMapChanged] 있음)면 [widget.bgMap]을 쓴다.
@@ -201,12 +243,83 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
     ),
   );
 
+  /// 지형 OFF 2.5D 뷰를 RepaintBoundary로 감싸 투명 오버레이 영상 저장에 캡처한다.
+  /// 저장(캡처) 중에만 캡처 범위 **안**에 지표 칩 + 로고를 함께 그려 지형 ON 저장과 패리티를 맞춘다
+  /// (속도계·점수·거리·제목은 RideRoute25DView가 이미 그린다).
+  Widget _route25dCapture(double h, double w, dynamic s, {required bool follow}) {
+    final cc = widget.captureController;
+    final view = RideRoute3DView(
+      samples: s,
+      slope: widget.detail.slope,
+      height: h,
+      follow: follow,
+      score: widget.detail.record?.score,
+      distance: widget.detail.record?.distance,
+      showControls: false,
+      speed: widget.speed,
+      showSlopeChip: widget.showSlopeChip,
+      bottomInset: _hudInset(w),
+      hudRightPad: _desktop ? 30 : 14,
+      showSlopeBorder: false,
+      captureController: widget.captureController,
+      durationSec: _durationSec,
+      timeRemaining: widget.timeRemaining,
+      onTimeTap: widget.onTimeTap,
+      saveTitle: widget.saveTitle,
+      // 지형 ON(3D 뷰어)과 패리티 — 하단 재생바 + '처음 시점' 버튼.
+      showPlaybackBar: true,
+    );
+    return RepaintBoundary(
+      key: widget.captureBoundaryKey,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          view,
+          if (cc != null)
+            ListenableBuilder(
+              listenable: cc,
+              builder: (_, __) {
+                if (!cc.active) return const SizedBox.shrink();
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 지표 칩 — 좌상단(저장 제목은 뷰가 좌상단 14,14에 이미 그려 그 아래부터).
+                    if (widget.saveMetrics.isNotEmpty)
+                      Positioned(
+                        left: 14,
+                        top: 44,
+                        bottom: 24,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: DataLabMetricOverlay(
+                            record: widget.detail.record,
+                            metrics: widget.saveMetrics,
+                            alignEnd: false,
+                          ),
+                        ),
+                      ),
+                    // 스노우라이브 로고 — 우하단(남색 배경이라 흰 로고).
+                    const Positioned(
+                      right: 20,
+                      bottom: 24,
+                      child: DataLabBrandLogo(onMap: false),
+                    ),
+                  ],
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _body(double h, [double w = 0]) {
     final d = widget.detail;
     final s = d.samples;
     return switch (widget.tab) {
       DataLabRouteTab.route3d =>
-        widget.terrain3d && _terrainKey != null && (_hasSamples || _terrainDemo)
+        _terrainKey != null && widget.terrain3d && (_hasSamples || _terrainDemo)
+            // 지형 ON: 지형 3D 뷰어(iframe).
             ? DataLabTerrain3DView(
                 key: const ValueKey('terrain-route3d'),
                 detail: d,
@@ -216,25 +329,19 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 hudRight: _desktop ? 30 : 20,
                 speed: widget.speed,
                 demoRide: _terrainDemo,
+                showTerrainBg: true,
+                durationSec: _durationSec,
+                timeRemaining: widget.timeRemaining,
+                onTimeTap: widget.onTimeTap,
               )
+            // 지형 OFF: 지형없는 2.5D 뷰(궤적 리본+발광 마커) — 폴리곤 경계선은 숨긴다.
+            //   투명 오버레이 영상 저장을 위해 RepaintBoundary로 감싸 캡처한다.
             : _hasSamples
-            ? RideRoute3DView(
-                samples: s!,
-                slope: d.slope,
-                height: h,
-                score: d.record?.score,
-                distance: d.record?.distance,
-                showControls: false,
-                speed: widget.speed,
-                showSlopeChip: widget.showSlopeChip,
-                bottomInset: _hudInset(w),
-                hudRightPad: _desktop ? 30 : 14,
-              )
+            ? _route25dCapture(h, w, s!, follow: false)
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.tracking =>
-        widget.terrain3d && _terrainKey != null && (_hasSamples || _terrainDemo)
-            // 루트추적 + 지형: 같은 지형 뷰어를 카메라가 라이더 뒤를 따라가는 모드로.
-            // 탭마다 키를 달리해 iframe을 새로 띄운다(모드는 주소로 넘긴다).
+        _terrainKey != null && widget.terrain3d && (_hasSamples || _terrainDemo)
+            // 루트추적 + 지형 ON: 지형 뷰어를 카메라가 라이더 뒤를 따라가는 모드로.
             ? DataLabTerrain3DView(
                 key: const ValueKey('terrain-tracking'),
                 detail: d,
@@ -245,21 +352,14 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                 speed: widget.speed,
                 demoRide: _terrainDemo,
                 follow: true,
+                showTerrainBg: true,
+                durationSec: _durationSec,
+                timeRemaining: widget.timeRemaining,
+                onTimeTap: widget.onTimeTap,
               )
+            // 지형 OFF: 지형없는 2.5D 추적 뷰 — 폴리곤 경계선은 숨긴다. 투명 오버레이 캡처용 RepaintBoundary.
             : _hasSamples
-            ? RideRoute3DView(
-                samples: s!,
-                slope: d.slope,
-                height: h,
-                follow: true,
-                score: d.record?.score,
-                distance: d.record?.distance,
-                showControls: false,
-                speed: widget.speed,
-                showSlopeChip: widget.showSlopeChip,
-                bottomInset: _hudInset(w),
-                hudRightPad: _desktop ? 30 : 14,
-              )
+            ? _route25dCapture(h, w, s!, follow: true)
             : _empty('궤적 샘플이 없는 라이딩이에요.'),
       DataLabRouteTab.map =>
         d.track.length >= 2
@@ -284,12 +384,33 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
                       shadePanelBottom: widget.toggleBottom + 48 + 10,
                     ),
                   ),
+                  // 영상 모드일 때 재생바 — 3D 루트 재생바와 동일 룩, 이미지/영상 토글 바로 위에 띄운다.
+                  if (widget.videoMode)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: widget.toggleBottom + 48 + 10,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            // 카카오맵(플랫폼뷰) 위라 드래그가 지도로 새지 않게 포인터 가로채기.
+                            child: PointerInterceptor(
+                              child: _MapSeekBar(durationSec: _durationSec),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   // 이미지/영상 토글 — 2D 루트와 동일하게 하단 중앙.
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: widget.toggleBottom,
-                    child: Center(child: _saveModeToggle()),
+                    child: Center(
+                      child: PointerInterceptor(child: _saveModeToggle()),
+                    ),
                   ),
                 ],
               )
@@ -396,7 +517,11 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
   /// 이미지/영상 토글 — 목업 116 폭 흰 알약, 항목 아이콘 20 + 라벨 12.
   /// 이미지는 앱 공용 사진 아이콘(커뮤니티), 영상은 같은 선·모서리로 맞춘
   /// 데이터랩 전용 SVG(테두리 + 재생 삼각형)다.
-  Widget _saveModeToggle() => Container(
+  Widget _saveModeToggle() {
+    // 이 토글은 '저장 포맷'이자 **미리보기/재생 전환**이다. 저장 자체는 앱 인앱 웹뷰에서만
+    // (저장 알약은 껍데기에서 따로 게이팅) — 토글은 PC 브라우저에서도 띄워 영상(재생) 미리보기가
+    // 되게 한다. 모바일(앱)과 동일하게 하단 중앙 플로팅.
+    return Container(
     height: 48,
     // 세로 6을 주면 안쪽이 36이라 항목(아이콘 20 + 2 + 라벨 14)이 딱 맞아
     // 2px 오버플로우가 난다 — 4로 줄여 여유를 둔다.
@@ -439,6 +564,7 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
       ],
     ),
   );
+  }
 
   Widget _saveModeItem(
     String label,
@@ -594,3 +720,72 @@ bool dataLabTerrainShown(RideDetail d, DataLabRouteTab tab, bool terrain3d) =>
     terrain3d &&
     dataLabTerrainKey(d) != null &&
     ((d.samples?.hasData ?? false) || dataLabTerrainDemo());
+
+/// 맵 스타일(카카오) 영상 재생바 — 3D 루트 재생바와 동일 룩(둥근 pill: 재생/일시정지 버튼
+/// + 진행 트랙(진행=파랑/잔여=회색) + 소요/총 시간). JS 재생(window._snRide)을 폴링해
+/// 진행을 표시하고, 드래그/버튼으로 제어한다. 이미지/영상 토글 바로 위에 뜬다(PC·모바일 공통).
+class _MapSeekBar extends StatefulWidget {
+  final double durationSec;
+  const _MapSeekBar({required this.durationSec});
+
+  @override
+  State<_MapSeekBar> createState() => _MapSeekBarState();
+}
+
+class _MapSeekBarState extends State<_MapSeekBar> {
+  Timer? _timer;
+  double _frac = 0;
+  bool _paused = false;
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      if (!mounted || _dragging) return;
+      final f = mapPlaybackFrac();
+      if ((f - _frac).abs() > 0.001) setState(() => _frac = f.clamp(0.0, 1.0));
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _fmt(double sec) {
+    final s = sec.round();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dur = widget.durationSec;
+    return RidePlaybackBar(
+      progress: _frac,
+      playing: !_paused,
+      onPlayPause: () {
+        setState(() => _paused = !_paused);
+        mapPlaybackSetPaused(_paused);
+      },
+      onSeekStart: (_) {
+        _dragging = true;
+        _paused = true;
+        mapPlaybackSetPaused(true);
+        // 스크럽 중 지도가 같이 끌려가지 않게 지도 드래그를 끈다.
+        mapPlaybackSetDraggable(false);
+      },
+      onSeek: (v) => setState(() => _frac = v),
+      onSeekEnd: (v) {
+        _dragging = false;
+        mapPlaybackSeek(v);
+        mapPlaybackSetDraggable(true);
+      },
+      // 맵 스타일은 '처음 시점' 없음(돌아갈 시점 없음) + 카카오맵(플랫폼뷰) 위라 블러 끔.
+      onReset: null,
+      blur: false,
+      timeLabel: dur > 0 ? '${_fmt(dur * _frac)} / ${_fmt(dur)}' : '',
+    );
+  }
+}

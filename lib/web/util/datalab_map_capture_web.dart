@@ -11,6 +11,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:web/web.dart' as web;
 
 /// 백엔드 오리진(정적지도 프록시 호출용). RideDetailAPI.baseUrl 과 동일 호스트.
 const String _kApiOrigin = 'https://snowlive-api-c617725e2b78.herokuapp.com';
@@ -43,9 +44,29 @@ int captureVideoProgress() {
 /// 영상 저장 취소 요청(진행 중인 녹화를 중단시킨다).
 void setCaptureVideoCancel(bool v) => _snowCapCancelJs = v.toJS;
 
-/// JS가 돌려주는 {dataUrl, mime}.
+/// 저장본에 함께 찍을 '켜둔 지표' [[라벨,값],...] — index.html paintOverlays가 왼쪽 위에 그린다.
+@JS('_snSaveMetrics')
+external set _snSaveMetricsJs(JSAny? v);
+
+void setCaptureSaveMetrics(List<List<String>> lines) {
+  try {
+    _snSaveMetricsJs = lines.jsify();
+  } catch (_) {}
+}
+
+/// 저장본 지표 위에 찍을 '스키장 · 슬로프' 제목. 빈 문자열이면 숨김.
+@JS('_snSaveTitle')
+external set _snSaveTitleJs(JSAny? v);
+
+void setCaptureSaveTitle(String title) {
+  try {
+    _snSaveTitleJs = title.isEmpty ? null : title.toJS;
+  } catch (_) {}
+}
+
+/// JS가 돌려주는 {url(blob URL), mime}. (base64 dataURL 변환을 피해 메인스레드 멈춤 방지)
 extension type _VideoResult._(JSObject _) implements JSObject {
-  external String get dataUrl;
+  external String get url;
   external String get mime;
 }
 
@@ -98,5 +119,15 @@ Future<Uint8List> captureRouteMapGif() async {
 /// → 호출측에서 GIF로 폴백한다. [speed]는 재생 배속(기본 8).
 Future<RouteMapVideo> captureRouteMapVideo({double speed = 8}) async {
   final r = await _captureRouteMapVideo(_kApiOrigin, speed).toDart;
-  return RouteMapVideo(_dataUrlBytes(r.dataUrl), r.mime);
+  // blob URL을 fetch로 바이트만 받아 온다(거대 base64 문자열 디코드 없이 — 저장이 즉시 끝난다).
+  final url = r.url;
+  try {
+    final resp = await web.window.fetch(url.toJS).toDart;
+    final buf = (await resp.arrayBuffer().toDart) as JSArrayBuffer;
+    return RouteMapVideo(buf.toDart.asUint8List(), r.mime);
+  } finally {
+    try {
+      web.URL.revokeObjectURL(url);
+    } catch (_) {}
+  }
 }

@@ -11,6 +11,9 @@ class DataLabTogglePrefs {
   static const String kRadius = 'dataLab_showRadius';
   static const String kMetrics = 'dataLab_metrics';
 
+  /// 속도계 아래 시간 표시 모드 — false=소요시간, true=남은시간.
+  static const String kTimeRemaining = 'dataLab_timeRemaining';
+
   static Future<bool> getBool(String key) async {
     try {
       return (await SharedPreferences.getInstance()).getBool(key) ?? false;

@@ -39,10 +39,10 @@ Future<ui.Image?> _loadLogo() async {
   return _logo;
 }
 
-/// 오른쪽 아래 로고 — 폭은 한 변의 17%, 여백 3.5%. 옅은 그림자(검정 35%, 살짝 흐림)를 먼저 깐다.
+/// 오른쪽 '위' 로고(화면 앱과 같은 자리) — 폭은 한 변의 17%, 여백 3.5%. 옅은 그림자 먼저.
 void _paintLogo(Canvas canvas, double sz, ui.Image logo) {
   final w = sz * 0.17, h = w * logo.height / logo.width, m = sz * 0.035;
-  final dst = Rect.fromLTWH(sz - m - w, sz - m - h, w, h);
+  final dst = Rect.fromLTWH(sz - m - w, m, w, h);
   final src = Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble());
   canvas.drawImageRect(
     logo,
@@ -55,13 +55,66 @@ void _paintLogo(Canvas canvas, double sz, ui.Image logo) {
   canvas.drawImageRect(logo, src, dst, Paint()..filterQuality = FilterQuality.high);
 }
 
-/// 페인터를 [size]×[size]로 오프스크린 래스터화(+ 스노우라이브 로고).
-Future<ui.Image> _rasterize(CustomPainter painter, int size) async {
+/// 켜둔 지표 칩(라벨+값)을 왼쪽 위에 그린다 — 화면 오버레이와 같은 스타일(검정 0.72 알약).
+/// [lines]는 [[라벨,값], ...] 순서. 저장 결과물에만 찍힌다(버튼류는 캡처에 없음).
+void _paintMetrics(Canvas canvas, double sz, List<List<String>> lines) {
+  if (lines.isEmpty) return;
+  final fs = sz * 0.024; // 칩 글자 크기(1080→~26)
+  final padH = fs * 0.85, padV = fs * 0.5, gap = fs * 0.7, m = sz * 0.03;
+  double y = m;
+  for (final ln in lines) {
+    final label = ln.isNotEmpty ? ln[0] : '';
+    final value = ln.length > 1 ? ln[1] : '';
+    final lp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          fontSize: fs,
+          color: const Color(0xFFFFFFFF).withOpacity(0.7),
+          fontFamily: 'Pretendard',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final vp = TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          fontSize: fs,
+          color: const Color(0xFFFFFFFF),
+          fontWeight: FontWeight.w700,
+          fontFamily: 'Pretendard',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final innerGap = fs * 0.6;
+    final chipW = padH * 2 + lp.width + innerGap + vp.width;
+    final chipH = padV * 2 + fs * 1.2;
+    final r = RRect.fromRectAndRadius(
+      Rect.fromLTWH(m, y, chipW, chipH),
+      Radius.circular(fs * 0.5),
+    );
+    canvas.drawRRect(r, Paint()..color = const Color(0xFF000000).withOpacity(0.72));
+    final ty = y + (chipH - fs * 1.2) / 2;
+    lp.paint(canvas, Offset(m + padH, ty));
+    vp.paint(canvas, Offset(m + padH + lp.width + innerGap, ty));
+    y += chipH + gap;
+  }
+}
+
+/// 페인터를 [size]×[size]로 오프스크린 래스터화(+ 스노우라이브 로고 + 켜둔 지표 칩).
+Future<ui.Image> _rasterize(
+  CustomPainter painter,
+  int size, {
+  List<List<String>> metricLines = const [],
+}) async {
   final logo = await _loadLogo();
   final recorder = ui.PictureRecorder();
   final sz = size.toDouble();
   final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, sz, sz));
   painter.paint(canvas, Size(sz, sz));
+  _paintMetrics(canvas, sz, metricLines);
   if (logo != null) _paintLogo(canvas, sz, logo);
   return recorder.endRecording().toImage(size, size);
 }
@@ -124,11 +177,13 @@ Future<Uint8List> captureSingleRoutePng(
   RideDetail detail, {
   bool showTurns = false,
   bool showRadius = false,
+  List<List<String>> metricLines = const [],
 }) async {
   final im = await _rasterize(
     _singlePainter(detail,
         progress: 1.0, moving: false, showTurns: showTurns, showRadius: showRadius),
     _kImgSize,
+    metricLines: metricLines,
   );
   return _png(im);
 }
@@ -137,6 +192,7 @@ Future<Uint8List> captureSingleRouteGif(
   RideDetail detail, {
   bool showTurns = false,
   bool showRadius = false,
+  List<List<String>> metricLines = const [],
 }) async {
   final frames = <ui.Image>[];
   for (final p in _progressSteps()) {
@@ -147,6 +203,7 @@ Future<Uint8List> captureSingleRouteGif(
           showTurns: showTurns,
           showRadius: showRadius),
       _kGifSize,
+      metricLines: metricLines,
     ));
   }
   return _gif(frames);
@@ -172,10 +229,12 @@ Future<Uint8List> captureMultiRoutePng(
   List<RideTrackLine> lines, {
   bool showTurns = false,
   bool showRadius = false,
+  List<List<String>> metricLines = const [],
 }) async {
   final im = await _rasterize(
     _multiPainter(lines, progress: 1.0, showTurns: showTurns, showRadius: showRadius),
     _kImgSize,
+    metricLines: metricLines,
   );
   return _png(im);
 }
@@ -184,6 +243,7 @@ Future<Uint8List> captureMultiRouteGif(
   List<RideTrackLine> lines, {
   bool showTurns = false,
   bool showRadius = false,
+  List<List<String>> metricLines = const [],
 }) async {
   final frames = <ui.Image>[];
   for (final p in _progressSteps()) {
@@ -191,6 +251,7 @@ Future<Uint8List> captureMultiRouteGif(
       _multiPainter(lines,
           progress: p, showTurns: showTurns, showRadius: showRadius),
       _kGifSize,
+      metricLines: metricLines,
     ));
   }
   return _gif(frames);
