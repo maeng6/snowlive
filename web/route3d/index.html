@@ -63,7 +63,7 @@
 </div>
 <div class="hud bottom">
   <div class="ctrls">
-    <div class="seg"><button id="gBoard" class="on">보드</button><button id="gSki">스키</button></div>
+    <!-- 보드/스키 선택 토글 제거 — 장비는 유저 프로필(skiorboard)에 따라 gear 파라미터로 자동 반영. -->
     <div class="seg"><button id="vReset">처음 시점</button></div>
   </div>
   <div class="bar">
@@ -73,6 +73,8 @@
   </div>
 </div>
 
+<!-- 영상 저장용 mp4 muxer(WebCodecs 오프스크린 인코딩). 미지원 시 MediaRecorder로 폴백. -->
+<script src="/vendor/mp4-muxer.min.js"></script>
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
                "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
@@ -216,9 +218,23 @@ colorTex.wrapS=colorTex.wrapT=THREE.ClampToEdgeWrapping; colorTex.anisotropy=8;
 
 // ---------- 라이딩 자국 ----------
 const S = ride.samples;
-let route = S.lat.map((la,i)=>toXY(S.lng[i], la));
+// 궤적 좌표는 **맵 스타일과 동일한 track**([[lng,lat],...])을 우선 쓴다(눈길 자국 = 맵 궤적 동일).
+// 시간(재생·속도)은 samples.t를 track 길이에 맞춰 앞에서부터 정렬해 쓴다(둘 다 같은 GPS에서 나옴).
+// track이 없으면(구데이터·데모) 기존대로 samples 좌표로 폴백.
+const _TRK = (ride.track && ride.track.length > 1) ? ride.track : null;
+const srcLng = _TRK ? _TRK.map(p=>p[0]) : S.lng;
+const srcLat = _TRK ? _TRK.map(p=>p[1]) : S.lat;
+let srcT;
+if (_TRK){
+  srcT = (S && S.t && S.t.length) ? S.t.slice(0, _TRK.length) : _TRK.map((_,i)=>i*1000);
+  while (srcT.length < _TRK.length) srcT.push((srcT[srcT.length-1]||0) + 1000);
+} else { srcT = S.t; }
+let route = srcLat.map((la,i)=>toXY(srcLng[i], la));
 const smooth = (pts,k)=>pts.map((_,i)=>{ let sx=0,sy=0,n=0; for(let d=-k;d<=k;d++){ const j=Math.min(pts.length-1,Math.max(0,i+d)); sx+=pts[j][0]; sy+=pts[j][1]; n++; } return [sx/n, sy/n]; });
-route = smooth(smooth(route, 4), 2);
+// track(맵 스타일과 동일, 서버에서 이미 정제됨)은 **스무딩하지 않는다** — 9점 이동평균이
+// 카빙 숏턴(작은 지그재그)을 납작하게 지워 맵과 궤적이 크게 달라졌었다. catmull 재표본만으로
+// 3D 리본은 충분히 매끈하다. 원시 samples 폴백일 때만 GPS 노이즈 제거용 경량 스무딩.
+if (!_TRK) route = smooth(smooth(route, 4), 2);
 // 스플라인 재표본: 원본 샘플 사이를 Catmull-Rom 곡선으로 잇고 1m 간격 점으로 바꾼다(각진 꺾임·속도 편차에 따른 점 간격 차이가 사라짐)
 function catmull(P, spacing){
   const out=[], tOut=[];
@@ -229,16 +245,27 @@ function catmull(P, spacing){
       const t=k/n, t2=t*t, t3=t2*t;
       out.push([0.5*((2*p1[0])+(-p0[0]+p2[0])*t+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3),
                 0.5*((2*p1[1])+(-p0[1]+p2[1])*t+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3)]);
-      tOut.push(S.t[i]+(S.t[i+1]-S.t[i])*t);
+      tOut.push(srcT[i]+(srcT[i+1]-srcT[i])*t);
     }
   }
-  out.push(P[P.length-1]); tOut.push(S.t[S.t.length-1]);
+  out.push(P[P.length-1]); tOut.push(srcT[srcT.length-1]);
   return [out, tOut];
 }
 const [routeR, tR] = catmull(route, 1.0);
 route = routeR;
 const cum=[0]; for(let i=1;i<route.length;i++) cum.push(cum[i-1]+Math.hypot(route[i][0]-route[i-1][0], route[i][1]-route[i-1][1]));
 const total = cum[cum.length-1], T = tR[tR.length-1];
+// ---------- 턴 점(맵 스타일 턴 마커와 동일) ----------
+// imu 이벤트의 상대 t(ms)를 전체 주행시간으로 나눠 진행률(0..1)로. 재생이 이 지점을 지날 때마다
+// 아바타가 **좌우 번갈아** 턴(엣지 체인지)한다. side(좌+1/우-1)로 시작 방향을 맞춘다.
+const _durMs = (tR[tR.length-1] - tR[0]) || 1;
+const TURN_FR = ((ride.imu||[])
+  .map(e => Math.max(0, Math.min(1, (e.t||0)/_durMs)))
+  .filter(f => f>0.001 && f<0.999)
+  .sort((a,b)=>a-b));
+// 첫 턴의 side로 시작 기울기 부호를 정한다(없으면 +). 이후 턴마다 부호 반전 → 좌우 교대.
+const TURN_SIDE0 = ((ride.imu && ride.imu.length && ride.imu[0] && ride.imu[0].side<0) ? -1 : 1);
+const HAS_TURNS = TURN_FR.length > 0;
 const unit = meta.unit;
 let gear = Q.get('gear') === 'ski' ? 'ski' : 'board';   // 앱이 백그라운드에서 돌아와 다시 띄울 때 이전 선택을 넘긴다
 const toPx = ([x,y]) => [ (x-F.xmin)/mpp, (F.ymax-y)/mpp ];
@@ -721,10 +748,19 @@ function orientMarker(upto){
   if (MARKER_MODE === 'pin'){ heading.rotation.set(0, 0, 0); rollTarget = 0; return; }
   const yaw = Math.atan2(dx, dz), pitch = -Math.atan2(dy, hz) * 0.6;    // 경사의 60%만 따른다(상체가 너무 눕지 않게)
   heading.rotation.order = 'YXZ'; heading.rotation.y = yaw; heading.rotation.x = pitch;
-  const p0 = r3[Math.max(0, upto-16)], p2 = r3[Math.min(r3.length-1, upto+16)];
-  const h1 = Math.atan2(a.x - p0.x, a.z - p0.z), h2 = Math.atan2(p2.x - b.x, p2.z - b.z);
-  let dh = h2 - h1; while (dh > Math.PI) dh -= 2*Math.PI; while (dh < -Math.PI) dh += 2*Math.PI;
-  rollTarget = Math.max(-0.45, Math.min(0.45, -dh * 1.4));                // 도는 쪽으로 기운다
+  if (HAS_TURNS){
+    // 맵 스타일 턴 점마다 **좌우 번갈아** 턴(엣지 체인지). 현재 진행률에서 지나온 턴 개수(k)의
+    // 홀짝으로 기울기 부호를 뒤집는다. 시작 부호는 첫 턴 side로 맞춤. (rollNow가 0.15로 부드럽게
+    // 따라가 각 턴 점에서 잠깐 중립을 지나 반대로 넘어간다.)
+    const pr = upto / (r3.length - 1);
+    let k = 0; while (k < TURN_FR.length && TURN_FR[k] <= pr) k++;
+    rollTarget = 0.38 * ((k % 2 === 0) ? TURN_SIDE0 : -TURN_SIDE0);
+  } else {
+    const p0 = r3[Math.max(0, upto-16)], p2 = r3[Math.min(r3.length-1, upto+16)];
+    const h1 = Math.atan2(a.x - p0.x, a.z - p0.z), h2 = Math.atan2(p2.x - b.x, p2.z - b.z);
+    let dh = h2 - h1; while (dh > Math.PI) dh -= 2*Math.PI; while (dh < -Math.PI) dh += 2*Math.PI;
+    rollTarget = Math.max(-0.45, Math.min(0.45, -dh * 1.4));                // 도는 쪽으로 기운다
+  }
 }
 
 // ---------- 추적 모드 자국 띠 ----------
@@ -776,6 +812,8 @@ buildRibbons();
 // ---------- 인터랙션 ----------
 const scrub = document.getElementById('scrub'), playBtn = document.getElementById('play'), timeEl = document.getElementById('time'), statEl = document.getElementById('stat');
 let playing = false, prog = 1, dirty = true;   // dirty: 다음 프레임을 그려야 하는지
+// 데이터랩 '영상 저장' — WebGL(#gl)+속도계/로고(#hud2d)를 합성 캔버스에 겹쳐 MediaRecorder로 녹화.
+let _recOn = false, _recComp = null, _recCtx = null, _recCancel = false;
 let lastTimeStr = '', lastStatStr = '', lastScrub = -1, curTms = 0, curSp = 0;
 const fmt = ms => { const s=Math.round(ms/1000); return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; };
 function setProg(p){
@@ -808,9 +846,10 @@ setPlayIcon(false);
 scrub.addEventListener('input', ()=>{ playing=false; setPlayIcon(false); setProg(scrub.value/1000); });
 playBtn.addEventListener('click', ()=>{ if(prog>=1) setProg(0); playing=!playing; setPlayIcon(playing); });
 document.getElementById('vReset').addEventListener('click', resetView);
-for(const [id,g] of [['gBoard','board'],['gSki','ski']]) document.getElementById(id).addEventListener('click', e=>{
-  gear=g; ['gBoard','gSki'].forEach(id=>document.getElementById(id).classList.remove('on')); e.target.classList.add('on'); buildGrooveTexture(); buildRibbons(); showMarker(); setProg(prog);
-});
+// 보드/스키 토글 제거됨 — 버튼이 있으면(구 데모 호환)만 배선한다. 장비는 gear 파라미터(유저 프로필)로 결정.
+for(const [id,g] of [['gBoard','board'],['gSki','ski']]){ const _b=document.getElementById(id); if(_b) _b.addEventListener('click', e=>{
+  gear=g; ['gBoard','gSki'].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.remove('on'); }); e.target.classList.add('on'); buildGrooveTexture(); buildRibbons(); showMarker(); setProg(prog);
+}); }
 // 포스트프로세싱: MSAA + 접촉 음영(GTAO) + 출력. 홈과 둔덕 아래가 살짝 어두워져 소프트 클레이 느낌. ?ao=0 으로 끌 수 있음
 const USE_AO = Q.get('ao')==='1';   // GTAO는 화면 전체 비용이 커서(25fps) 기본 꺼짐. 눈으로는 차이가 거의 없음
 let composer=null, gtao=null;
@@ -980,11 +1019,12 @@ if (FOLLOW){
 }
 // 들어올 때마다 처음부터(▶로 재생). 앱이 백그라운드 해제 뒤 다시 띄울 때만 이전 위치(?start=)에서.
 setProg(Math.max(0, Math.min(1, Number(Q.get('start')) || 0)));
-if (gear === 'ski'){ ['gBoard','gSki'].forEach(id=>document.getElementById(id).classList.toggle('on', id === 'gSki')); }
+if (gear === 'ski'){ ['gBoard','gSki'].forEach(id=>{ const n=document.getElementById(id); if(n) n.classList.toggle('on', id === 'gSki'); }); }
 // 앱(인앱 웹뷰)이 백그라운드로 가면 앱이 이 iframe을 비워 메모리를 통째로 돌려준다 — 그 전에 지금
 // 위치·장비를 넘겨 둔다(돌아오면 앱이 그 상태로 다시 띄운다).
 if (EMBED) document.addEventListener('visibilitychange', () => {
-  if (document.hidden) parent.postMessage({ type: 'route3d-hidden', prog, gear }, location.origin);
+  // 녹화 중에는 메모리 회수(iframe 비우기)를 하지 않는다 — 백그라운드 갔다 와도 녹화가 끊기지 않게.
+  if (document.hidden && !_recOn) parent.postMessage({ type: 'route3d-hidden', prog, gear }, location.origin);
 });
 if (FOLLOW) followStep(0, true);
 document.getElementById('loading').remove();
@@ -1003,12 +1043,164 @@ renderer.setAnimationLoop(now=>{
   if (camera.position.distanceToSquared(_camPrev) > 1e-6) dirty = true;   // 1mm 이상 움직였을 때만(부드러운 따라가기의 끝자락은 무시)
   if (Math.abs(rollTarget - rollNow) > 1e-3) dirty = true;
   if (EMBED && hudKey === '') dirty = true;                                   // 글꼴 로드·크기 변경 뒤 속도계 다시 그리기
+  if (_recOn) dirty = true;   // 녹화 중엔 매 프레임 그려 합성에 담는다
   if (!dirty) return;
   dirty = false;
   updateFog(); updatePin(); if (composer) composer.render(); else renderer.render(scene, camera);
   drawHud();
+  // 같은 프레임 안에서 WebGL+HUD를 합성 캔버스에 겹친다(렌더 직후라 preserveDrawingBuffer 없이도 유효).
+  if (_recOn && _recCtx){
+    const W = _recComp.width, H = _recComp.height;
+    _recCtx.clearRect(0, 0, W, H);
+    try{ _recCtx.drawImage(renderer.domElement, 0, 0, W, H); }catch(_){}
+    const hud = document.getElementById('hud2d');
+    if (hud && hud.width) { try{ _recCtx.drawImage(hud, 0, 0, W, H); }catch(_){} }
+  }
 });
 window.__demo = { scene, camera, mat, sun, setProg, resetView, controls, marker, renderer };
+
+// ─── 데이터랩 '영상 저장' ─── 부모(Flutter 웹)가 route3d-record 를 보내면 처음부터 한 번
+// 재생하면서 캔버스를 녹화해 webm(data URL)로 돌려준다. 진행률은 route3d-record-progress 로 알린다.
+// WebCodecs 오프스크린 인코딩 — prog를 프레임마다 결정적으로 돌려 CPU 속도로 인코딩(실시간보다 빠름).
+// 영상 길이(durMs=라이딩시간/배속)·배속은 그대로. 미지원이면 null → MediaRecorder 폴백.
+async function _encode3dMp4(durMs, fps){
+  if(!(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer)) return null;
+  const gl = renderer.domElement;
+  // 인코더 캔버스 해상도 — 전체화면×DPR이면 H.264 레벨 상한을 넘겨 인코더가 flush에서 막힌다.
+  // 긴 변 1920·짧은 변 1080 박스에 맞춰 축소하고(짝수), 그 해상도를 지원하는 코덱 레벨을 고른다.
+  const W0 = gl.width, H0 = gl.height;
+  const scale = Math.min(1, 1920/Math.max(W0,H0), 1080/Math.min(W0,H0));
+  const W = Math.max(2, Math.round(W0*scale/2)*2), H = Math.max(2, Math.round(H0*scale/2)*2);
+  // avc 레벨 낮음→높음: 3.1(720p)·4.0(1080p)·4.1·4.2·5.0·5.1. 실제 WxH를 지원하는 첫 코덱 사용.
+  const CANDS = ['avc1.42001f','avc1.420028','avc1.420029','avc1.42002a','avc1.420032','avc1.420033'];
+  let codec = null;
+  for(const c of CANDS){
+    try { const s = await VideoEncoder.isConfigSupported({ codec:c, width:W, height:H, bitrate:10000000, framerate:fps });
+      if(s && s.supported){ codec = c; break; } } catch(_){}
+  }
+  if(!codec) return null;
+  let muxer, enc, encErr = null;
+  try {
+    muxer = new Mp4Muxer.Muxer({ target:new Mp4Muxer.ArrayBufferTarget(), video:{ codec:'avc', width:W, height:H }, fastStart:'in-memory' });
+    enc = new VideoEncoder({ output:(c,m)=>{ try{ muxer.addVideoChunk(c,m); }catch(e){ encErr = e; } }, error:(err)=>{ encErr = err; console.log('enc err', err); } });
+    enc.configure({ codec, width:W, height:H, bitrate:10000000, framerate:fps });
+  } catch(_){ return null; }
+  const comp = document.createElement('canvas'); comp.width = W; comp.height = H;
+  const cctx = comp.getContext('2d');
+  const total = Math.max(1, Math.round(durMs/1000*fps)), us = 1e6/fps;
+  playing = false;
+  for(let i=0;i<total;i++){
+    if(_recCancel){ try{enc.close();}catch(_){} throw new Error('cancelled'); }
+    if(encErr){ try{enc.close();}catch(_){} return null; } // 인코더 오류 → MediaRecorder 폴백
+    const frac = total>1 ? i/(total-1) : 1;
+    setProg(frac);
+    if (FOLLOW) followStep(1/fps, true); else controls.update();
+    updateFog(); updatePin();
+    if (composer) composer.render(); else renderer.render(scene, camera);
+    drawHud();
+    cctx.clearRect(0,0,W,H);
+    try{ cctx.drawImage(gl,0,0,W,H); }catch(_){}
+    const hud = document.getElementById('hud2d'); if(hud && hud.width){ try{ cctx.drawImage(hud,0,0,W,H); }catch(_){} }
+    let vf; try{ vf = new VideoFrame(comp, { timestamp:Math.round(i*us), duration:Math.round(us) }); }
+    catch(e){ try{enc.close();}catch(_){} return null; }
+    try{ enc.encode(vf, { keyFrame:(i % Math.round(fps) === 0) }); }catch(e){ vf.close(); try{enc.close();}catch(_){} return null; }
+    vf.close();
+    // 99%까지만 루프에서 알리고, 100%는 blob이 실제로 나온 뒤(핸들러)에만 — 먹통 오해 방지.
+    parent.postMessage({ type:'route3d-record-progress', value:Math.min(99, Math.round(i/total*100)) }, location.origin);
+    if(enc.encodeQueueSize>6) await new Promise(r=>setTimeout(r,0));
+  }
+  // flush가 끝나지 않으면(인코더 교착) 영원히 대기하지 않도록 워치독 — 타임아웃 시 폴백.
+  try {
+    await Promise.race([
+      enc.flush(),
+      new Promise((_,rej)=>setTimeout(()=>rej(new Error('flush-timeout')), 20000)),
+    ]);
+  } catch(e){
+    if(_recCancel) throw new Error('cancelled');
+    try{enc.close();}catch(_){}
+    return null; // flush 교착/실패 → MediaRecorder 폴백
+  }
+  if(encErr){ try{enc.close();}catch(_){} return null; }
+  muxer.finalize();
+  try{ enc.close(); }catch(_){}
+  const buf = muxer.target && muxer.target.buffer;
+  if(!buf || !buf.byteLength) return null; // 빈 결과 → 폴백
+  return { blob:new Blob([buf],{type:'video/mp4'}), mime:'video/mp4' };
+}
+
+addEventListener('message', (e) => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === 'route3d-record-cancel'){ _recCancel = true; return; }
+  if (e.data.type !== 'route3d-record') return;
+  if (_recOn) return;
+  _recCancel = false;
+  // 재생 길이(ms) = 라이딩 총시간 ÷ 배속(화면 재생과 동일).
+  const _durMs = Math.max(1500, (T || 8000) / (playSpeed || 1));
+  // ① WebCodecs 오프스크린 인코딩 우선(빠름). 미지원/실패 시 ② MediaRecorder 실시간.
+  _encode3dMp4(_durMs, 30).then((res) => {
+    if (res === null) { startRealtimeRecord(); return; }
+    parent.postMessage({ type:'route3d-record-progress', value:100 }, location.origin);
+    // 거대 base64 dataURL을 postMessage+dartify 하면 수MB 문자열 변환으로 Flutter 메인 스레드가
+    // 멈춘다(100%에서 먹통·취소 불가). blob URL만 넘기고 부모가 fetch로 바이트를 바로 받게 한다.
+    try {
+      const url = URL.createObjectURL(res.blob);
+      parent.postMessage({ type:'route3d-video', ok:true, url, mime: res.mime }, location.origin);
+    } catch(e){ parent.postMessage({ type:'route3d-video', ok:false, error:String(e) }, location.origin); }
+  }).catch((err) => {
+    if (_recCancel || String(err).indexOf('cancelled') >= 0){ parent.postMessage({ type:'route3d-video', ok:false, cancelled:true }, location.origin); return; }
+    startRealtimeRecord();
+  });
+
+  function startRealtimeRecord(){
+  try {
+    if (!window.MediaRecorder || !renderer.domElement.captureStream){
+      parent.postMessage({ type:'route3d-video', ok:false, error:'unsupported' }, location.origin); return;
+    }
+    const gl = renderer.domElement;
+    _recComp = document.createElement('canvas');
+    _recComp.width = gl.width; _recComp.height = gl.height;
+    _recCtx = _recComp.getContext('2d');
+    const fps = 30;
+    const stream = _recComp.captureStream(fps);
+    const pick = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
+      .find(t => MediaRecorder.isTypeSupported(t)) || 'video/webm';
+    const rec = new MediaRecorder(stream, { mimeType: pick, videoBitsPerSecond: 8000000 });
+    const chunks = [];
+    rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    rec.onstop = () => {
+      _recOn = false; _recCtx = null; _recComp = null;
+      if (_recCancel){ parent.postMessage({ type:'route3d-video', ok:false, cancelled:true }, location.origin); return; }
+      try {
+        const blob = new Blob(chunks, { type:'video/webm' });
+        const url = URL.createObjectURL(blob);
+        parent.postMessage({ type:'route3d-video', ok:true, url, mime:'video/webm' }, location.origin);
+      } catch(err){ parent.postMessage({ type:'route3d-video', ok:false, error:String(err) }, location.origin); }
+    };
+    // 처음부터 재생
+    playing = false; setProg(0); dirty = true;
+    _recOn = true;
+    // 합성 캔버스에 첫 프레임이 한 번 담긴 뒤 녹화를 시작한다(검은 첫 프레임 방지).
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      rec.start();
+      playing = true; try{ setPlayIcon(true); }catch(_){}
+      const t0 = performance.now(), maxMs = 180000;
+      const watch = setInterval(() => {
+        const p = Math.max(0, Math.min(1, prog));
+        parent.postMessage({ type:'route3d-record-progress', value: Math.round(p*100) }, location.origin);
+        const done = prog >= 1, timeout = performance.now()-t0 > maxMs;
+        if (_recCancel || done || timeout){
+          clearInterval(watch);
+          // 끝(완성) 프레임을 잠깐 더 담고 멈춘다(취소면 즉시).
+          setTimeout(() => { try{ if (rec.state !== 'inactive') rec.stop(); }catch(_){} }, _recCancel ? 0 : 700);
+        }
+      }, 120);
+    }));
+  } catch(err){
+    _recOn = false; _recCtx = null; _recComp = null;
+    parent.postMessage({ type:'route3d-video', ok:false, error:String(err) }, location.origin);
+  }
+  }
+});
 </script>
 </body>
 </html>

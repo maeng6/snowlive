@@ -1,8 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:flutter/widgets.dart';
 
 /// 웹이 아닌 곳에서는 지형 3D 뷰어가 없다 — 빈 칸.
 class DataLabTerrain3DView extends StatelessWidget {
+  /// 웹 전용(영상 저장) — 비웹에서는 항상 없음/null.
+  static bool get hasActiveTerrain => false;
+  static Future<Uint8List?> recordActiveTerrain({void Function(int)? onProgress}) =>
+      Future<Uint8List?>.value(null);
+  static void cancelActiveRecord() {}
+
   final RideDetail detail;
   final String slopeKey;
   final double bottomInset;

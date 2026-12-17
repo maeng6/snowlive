@@ -725,6 +725,9 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
   double _maxR = 1, _maxY = 0;
   double _aux = 1, _auz = 0; // 진행축 단위벡터(플라이다운 카메라가 쓴다)
   List<double> _spd = const []; // _pts와 1:1 정렬된 지점별 속도(km/h)
+  // _pts와 1:1 — 지점별 **정규화 누적 실제시간**(0..1). 재생 진행률(0~1 월클록)을
+  // '거리'가 아닌 '실제 경과시간'에 매핑하는 데 쓴다. 비어 있으면 기존 거리-선형 폴백.
+  List<double> _cumT = const [];
   double _maxSpd = 1; // 계기판 최대 눈금
   // 뷰 조작 상태: 줌(2D 스케일)·팬(px)·3D 회전(라디안).
   double _vScale = 1.0;
@@ -774,6 +777,33 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     // 현재 진행 위치를 유지한 채 속도만 바꾼다.
     _ctrl.duration = Duration(milliseconds: (_baseMs / sp).round());
     _ctrl.repeat(min: 0.0, max: 1.0);
+  }
+
+  /// 재생 진행률(0~1, **월클록 균일** = 컨트롤러 value)을 '실제 경과시간' 기준 진행률로
+  /// 변환한다. _pts는 거리 균일 리샘플이라 그대로 쓰면 '거리당 등속'으로 재생돼 느린·빠른
+  /// 구간이 실제와 어긋난다. _cumT(지점별 정규화 실제시간)를 역매핑해 **시간이 많이 걸린
+  /// 구간에 오래 머물게** 한다 → 1배속 = 현실 속도, 다른 배속은 그 배수. (_cumT 없으면 폴백.)
+  double _timeProgress(double f) {
+    final c = _cumT;
+    final n = c.length;
+    if (n < 2) return f; // 타임스탬프 없음 → 기존 거리-선형
+    f = f.clamp(0.0, 1.0);
+    // c는 0..1 단조증가. c[i] <= f <= c[i+1]인 i 이진탐색.
+    int lo = 0, hi = n - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (c[mid] < f) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    final i1 = lo;
+    final i0 = i1 == 0 ? 0 : i1 - 1;
+    final c0 = c[i0], c1 = c[i1];
+    final seg = c1 - c0;
+    final frac = seg > 1e-9 ? (f - c0) / seg : 0.0;
+    return (i0 + frac) / (n - 1); // 시간기준 지점 → 진행률(0..1)
   }
 
   Size _vpSize() {
@@ -1025,6 +1055,19 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       for (int i = 0; i < n; i++)
         (i < s.spd.length && s.spd[i].isFinite) ? s.spd[i] : 0.0,
     ];
+    // 지점별 원본 타임스탬프(ms) — 리샘플 때 속도와 똑같이 보간해서 각 출력점의 '실제
+    // 경과시간'을 복원한다. 시간이 없거나(길이부족) 단조증가가 아니면 시간재생 폴백.
+    final bool hasTs = s.t.length >= n;
+    bool tMono = hasTs;
+    if (hasTs) {
+      for (int i = 1; i < n && tMono; i++) {
+        if (!(s.t[i].isFinite) || s.t[i] < s.t[i - 1]) tMono = false;
+      }
+    }
+    final useT = hasTs && tMono;
+    final rawT = <double>[
+      for (int i = 0; i < n; i++) (useT ? s.t[i] : 0.0),
+    ];
     final total = cum.last;
     // 희소한(1초) 샘플을 직선보간하면 S자가 각진다 → Catmull-Rom 스플라인으로
     // 부드럽게, 출력도 촘촘히(500점).
@@ -1062,6 +1105,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
     const outN = 500;
     final out = <_P25>[];
     final outSpd = <double>[];
+    final outT = <double>[]; // 출력점별 실제 경과시간(ms) — 속도와 같은 보간.
     final gapAt = <bool>[];
     int seg = 0;
     for (int k = 0; k < outN; k++) {
@@ -1075,10 +1119,21 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
       final t = yMult <= 0 ? 0.5 : (y / yMult).clamp(0.0, 1.0);
       out.add(_P25(x, y, z, t));
       outSpd.add(rawSpd[seg] + (rawSpd[seg + 1] - rawSpd[seg]) * f);
+      if (useT) outT.add(rawT[seg] + (rawT[seg + 1] - rawT[seg]) * f);
       gapAt.add(k > 0 && (seg < rawN ? gapRawAfter[seg] : false));
     }
     _spd = outSpd;
     _gapAt = gapAt;
+    // 출력점별 정규화 누적 실제시간(0..1). 이게 있으면 재생 진행률을 '거리'가 아닌
+    // '실제 경과시간'에 매핑해 1배속 = 현실 속도가 된다. (없으면 거리-선형 폴백.)
+    if (useT && outT.length == outN) {
+      final t0 = outT.first, tSpan = outT.last - outT.first;
+      _cumT = tSpan > 0
+          ? [for (final tt in outT) ((tt - t0) / tSpan).clamp(0.0, 1.0)]
+          : const [];
+    } else {
+      _cumT = const [];
+    }
     // 계기판 눈금 범위는 0~120 고정.
     _maxSpd = 120.0;
 
@@ -1216,7 +1271,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                                   gapAt: _gapAt,
                                   aux: _aux,
                                   auz: _auz,
-                                  progress: _ctrl.value,
+                                  progress: _timeProgress(_ctrl.value),
                                   maxY: _maxY,
                                 )
                               : _Ride25DPainter(
@@ -1230,7 +1285,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                                           ? _manualRot
                                           : (_ctrl.value - 0.5) *
                                                 (math.pi / 2)),
-                                  markerProgress: _ctrl.value,
+                                  markerProgress: _timeProgress(_ctrl.value),
                                   maxR: _maxR,
                                   maxY: _maxY,
                                 ),
@@ -1251,7 +1306,7 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                     painter: _HudPainter(
                       spd: _spd,
                       maxSpd: _maxSpd,
-                      progress: _ctrl.value,
+                      progress: _timeProgress(_ctrl.value),
                       finalScore: widget.score ?? 0,
                       finalDistance: widget.distance ?? 0,
                       // 점수·거리는 지표처럼 **항상** 보인다(끌 이유가 없고,

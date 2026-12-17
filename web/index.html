@@ -46,6 +46,8 @@
 
   <!-- 카카오맵 SDK (데이터랩 궤적 지도용) -->
   <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey=6f54ae227955d0a1c9e634a8fe00063b&autoload=false"></script>
+  <!-- 데이터랩 영상 저장용 mp4 muxer(WebCodecs 오프스크린 인코딩). 미지원 브라우저는 MediaRecorder로 폴백. -->
+  <script src="vendor/mp4-muxer.min.js"></script>
   <script>
   // ── 턴 분석 오버레이(어드민 riding_browser.html drawTurnsMap 포팅) ──
   // 지도 위에 GPS 턴(빨간 정점·번호 / 파란 현·빨간 깊이수선) + 자이로 턴(파란 점·반경선)을 그린다.
@@ -647,10 +649,14 @@
         window._snowCapCtx = { el:el, map:map, kind:'single', coords:coords, slope:_slope,
           turns:opts.turns, rideMs:(opts.rideMs||0),
           showTurns:!!opts.showTurns, showRadius:!!opts.showRadius };
+        // 이미지 모드(비재생)로 돌아오면 이 라이딩의 재생 위치 캐시를 비운다 → 영상 버튼을
+        // **다시 누르면 처음부터** 재생. (영상 모드 안에서 턴·반경·배속 토글은 animate가 계속
+        // true라 여기 안 걸리고 이어서 재생된다.)
+        if(!animate){ try{ if(window.__snAnimCache) delete window.__snAnimCache[_vk]; if(el) el.__snAnim=null; }catch(_){} }
         if(animate){
-          // 현재 위치 점 — 20px 흰색 + gray150(#E7E7E7, gray100·200 중간) 2px 테두리 + 옅은 그림자, 반경 숫자(z 22~24)보다 위.
+          // 현재 위치 점 — 빨간색, 크기 9px(기존 6px의 1.5배). 흰 테두리 + 옅은 그림자, 반경 숫자(z 22~24)보다 위.
           var mk = new kakao.maps.CustomOverlay({ map:map, position:drawn[0], yAnchor:0.5, xAnchor:0.5, zIndex:30,
-            content:'<div style="width:20px;height:20px;box-sizing:border-box;border-radius:50%;background:#fff;border:2px solid #E7E7E7;'+
+            content:'<div style="width:9px;height:9px;box-sizing:border-box;border-radius:50%;background:#FF2E2E;border:1px solid #fff;'+
               'box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>' });
           // 그린 선의 점(drawn) 사이를 선형보간해 60fps로 이동 — 화면의 곡선 위에 정확히 얹힌다.
           // (평활은 원본 점 사이를 같은 개수로 나누므로 점 순번 비율이 원래 시간 흐름과 같다.)
@@ -672,6 +678,31 @@
             _baseMs = Math.max(4000, Math.min(16000, n * 70));
           }
           var dur = _baseMs / _spd; // ms
+          // ── 시간기반 재생 매핑 ──────────────────────────────────────────────
+          // frac(0..1, 월클록 균일)을 '실제 경과시간'에 맞춰 경로 인덱스로 바꾼다. 그냥
+          // frac*(n-1)로 쓰면 '인덱스(≈거리)당 등속'이라 느린·빠른 구간이 실제와 어긋난다.
+          // mpath와 1:1인 per-point 타임스탬프(_tms)가 있으면 정규화 누적시간으로 역매핑해
+          // 느린 구간에 오래 머물게 한다 → 1배속 = 현실 속도, 다른 배속은 그 배수.
+          var _cumN = null;
+          if(_tms && _tms.length === n){
+            var _spanT = _tms[n-1] - _tms[0];
+            if(_spanT > 0){
+              _cumN = new Array(n); var _mono = true;
+              for(var _ci=0; _ci<n; _ci++){
+                _cumN[_ci] = (_tms[_ci]-_tms[0])/_spanT;
+                if(_ci>0 && _tms[_ci] < _tms[_ci-1]) _mono = false;
+              }
+              if(!_mono) _cumN = null; // 비단조 → 거리-선형 폴백
+            }
+          }
+          function _fpOf(frac){
+            if(!_cumN) return frac * (n - 1);     // 폴백: 거리-선형
+            var lo=0, hi=n-1;                       // _cumN[i] <= frac <= _cumN[i+1]
+            while(lo<hi){ var m=(lo+hi)>>1; if(_cumN[m]<frac) lo=m+1; else hi=m; }
+            var i1=lo, i0=(i1>0?i1-1:0), c0=_cumN[i0], c1=_cumN[i1], sg=c1-c0;
+            var fr = sg>1e-9 ? (frac-c0)/sg : 0;
+            return i0 + fr;
+          }
           // 같은 라이딩을 다시 그릴 때(턴·반경·지표 토글, 배속 변경 등)는 재생을 처음부터 다시 하지 않고
           // 지금 위치(진행 비율)에서 이어간다. 진행 비율은 지도 요소와 전역(라이딩별)에 같이 둔다.
           var _ak = _vk, _prev = el.__snAnim || (window.__snAnimCache||{})[_ak];
@@ -685,7 +716,7 @@
               (window.__snAnimCache = window.__snAnimCache||{})[_ak] = el.__snAnim;
             }
             var frac = ((ts - t0) % dur) / dur;          // 0..1 반복
-            var fp = frac * (n - 1);
+            var fp = _fpOf(frac);                          // 실제시간 기준 경로 인덱스
             var i = Math.floor(fp); if(i >= n-1) i = n-2;
             var f = fp - i;
             var a = mpath[i], b = mpath[i+1], pos;
@@ -840,14 +871,28 @@
   try{ if(!window._snLogoImg){ var _li0=new Image(); _li0.src='/assets/assets/imgs/logos/snowliveLogo_main_white.png'; window._snLogoImg=_li0; } }catch(_){}
   window._snowRouteOverlay = function(ctx){
     var lineSpecs=[], axes=[];
+    // 화면과 **똑같은** 선 굵기/테두리로 저장한다. 캡쳐는 라이브 지도와 같은 projection·확대단계로
+    // 그리고 Q(=lw)로만 해상도를 키우므로, 화면이 쓰는 확대단계별 폭(W 테이블, [바깥,안쪽])을
+    // 그대로 쓰면 비율이 일치한다. 테두리도 화면과 같은 **안쪽 테두리**(검정 아님):
+    //   단일 = 바깥 #3776D5 / 안쪽 #3D83ED, 멀티 = 바깥 color의 10% 어둡게 / 안쪽 color.
+    var _capW = function(multi){
+      var W = multi ? {1:[4,3],2:[3,2],3:[2.5,1.5],4:[2,1.5],5:[1.75,1.25]}
+                    : {1:[8,6],2:[3,2],3:[2.5,1.5],4:[2,1.5],5:[1.75,1.25]};
+      var lv=5; try{ lv=ctx.map.getLevel(); }catch(_){}
+      return lv<=1 ? W[1] : (W[lv] || [1.5,1]);
+    };
     if(ctx.kind==='single'){
-      lineSpecs.push({ color:'#2E90FA', core:2, coords:ctx.coords.slice(),
+      var w1=_capW(false);
+      lineSpecs.push({ color:'#3D83ED', colorOuter:'#3776D5', colorInner:'#3D83ED',
+        wOuter:w1[0], wInner:w1[1], casing:true, coords:ctx.coords.slice(),
         turns: (ctx.showTurns||ctx.showRadius) ? ctx.turns : null,
         showTurns:ctx.showTurns, showRadius:ctx.showRadius });
       if(ctx.slope && ctx.slope.axis && ctx.slope.axis.length>=2) axes.push(ctx.slope.axis);
     }else{
-      (ctx.lines||[]).forEach(function(l){ lineSpecs.push({ color:(l.color||'#2E90FA'), core:1.5,
-        coords:l.coords.slice(), turns:null }); });
+      var _nL=(ctx.lines||[]).length, _casing=(_nL<=30), wM=_capW(true);
+      (ctx.lines||[]).forEach(function(l){ var col=(l.color||'#3D83ED');
+        lineSpecs.push({ color:col, colorOuter:_snDarken(col,0.1), colorInner:col,
+          wOuter:wM[0], wInner:wM[1], casing:_casing, coords:l.coords.slice(), turns:null }); });
       (ctx.slopes||[]).forEach(function(s){ if(s.axis && s.axis.length>=2) axes.push(s.axis); });
     }
     // 스노우라이브 로고(흰색 가로형) — 저장 이미지·영상 오른쪽 아래. 같은 출처라 캔버스가 오염되지 않는다.
@@ -883,16 +928,22 @@
         g.strokeText(txt,x,y); g.fillStyle=color; g.fillText(txt,x,y); g.restore(); }
       axes.forEach(function(ax){ stroke(ax.map(function(c){return toPx(c[0],c[1]);}),2,'#475569',0.95,true); });
       lineSpecs.forEach(function(ls, li){
-        var co=_snTrimTail(ls.coords), runs=_snRunsOf(co), prevEnd=null, core=ls.core;
+        var co=_snTrimTail(ls.coords), runs=_snRunsOf(co), prevEnd=null;
         runs.forEach(function(run){
           var firstC=co[run[0]];
-          if(prevEnd){ stroke([toPx(prevEnd[0],prevEnd[1]),toPx(firstC[0],firstC[1])],core,ls.color,0.35,true); }
+          // 갭 연결선 — 화면과 동일(바깥 폭·경로색·35% 점선).
+          if(prevEnd){ stroke([toPx(prevEnd[0],prevEnd[1]),toPx(firstC[0],firstC[1])],ls.wOuter,ls.color,0.35,true); }
           if(run.length>=2){
             var raw=run.map(function(i){ return co[i]; });
             var sm=_snCrSmooth(raw,12).map(function(p){ return toPx(p[0],p[1]); });
             if(li===0) headPts=headPts.concat(sm); // 재생 마커용 첫 궤적 경로
-            stroke(sm, core+3, '#0b1220', 0.9, false);
-            stroke(sm, core, ls.color, 1, false);
+            // 화면과 똑같이: 안쪽 테두리(바깥 짙은색) 위에 본선. 검정 외곽선 없음.
+            if(ls.casing){
+              stroke(sm, ls.wOuter, ls.colorOuter, 1, false);
+              stroke(sm, ls.wInner, ls.colorInner, 1, false);
+            }else{
+              stroke(sm, ls.wOuter, ls.colorInner, 1, false);
+            }
           }
           prevEnd=co[run[run.length-1]];
         });
@@ -918,14 +969,15 @@
             if(ls.showTurns){ dot(gg.lat,gg.lng,3.5,'#ff2d2d'); } });
         }
       });
-      // 영상(재생) 마커 — 첫 궤적 위 진행위치에 노란 점. 점 사이 선형보간으로 부드럽게.
+      // 영상(재생) 마커 — 화면 재생과 **똑같이** 빨간 점(#FF2E2E, 지름 9px = 반지름 4.5, 흰 1px 테두리).
+      // 점 사이 선형보간으로 부드럽게. (화면 마커는 CSS 9px 고정이라 출력 배율 lw만 곱한다.)
       if(markerFrac!=null && headPts.length>1){
         var fi=Math.max(0, Math.min(headPts.length-1, markerFrac*(headPts.length-1)));
         var i0=Math.floor(fi), i1=Math.min(headPts.length-1, i0+1), ff=fi-i0;
         var a=headPts[i0], b=headPts[i1];
         var mx=a.x+(b.x-a.x)*ff, my=a.y+(b.y-a.y)*ff;
-        g.save(); g.beginPath(); g.arc(mx,my,5*lw,0,Math.PI*2);
-        g.fillStyle='#FACC15'; g.fill(); g.lineWidth=1.5*lw; g.strokeStyle='#fff'; g.stroke(); g.restore();
+        g.save(); g.beginPath(); g.arc(mx,my,4.5*lw,0,Math.PI*2);
+        g.fillStyle='#FF2E2E'; g.fill(); g.lineWidth=1*lw; g.strokeStyle='#fff'; g.stroke(); g.restore();
       }
       paintLogo(g, W, H);
     }
@@ -1051,6 +1103,48 @@
     });
   };
 
+  // ─────────── WebCodecs 오프스크린 인코더 (실시간보다 빠른 영상 저장) ───────────
+  // MediaRecorder는 벽시계로 녹화해 "생성시간=영상길이"지만, WebCodecs는 프레임마다 정확한
+  // 타임스탬프(길이=durMs 그대로)를 찍어 CPU가 처리하는 속도로 인코딩 → 배속/길이는 그대로 두고
+  // 생성만 실시간의 몇 배 빠르게. 미지원(구형 사파리 등)이면 null → 호출측이 MediaRecorder로 폴백.
+  // opts: {source(캔버스), width, height, fps, durMs, drawFrame(frac), onProgress(0~100), isCancelled()}
+  // 반환: {blob, mime} 또는 null.
+  window.snowEncodeFramesMp4 = async function(opts){
+    if(!(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer)) return null;
+    var W=opts.width, H=opts.height, fps=opts.fps||30;
+    var total=Math.max(1, Math.round(opts.durMs/1000*fps));
+    var codec='avc1.42001f'; // H.264 baseline — 하드웨어 인코더 지원 폭넓음
+    try{
+      var sup=await VideoEncoder.isConfigSupported({codec:codec, width:W, height:H, bitrate:12000000, framerate:fps});
+      if(!sup || !sup.supported) return null;
+    }catch(_){ return null; }
+    var muxer, enc;
+    try{
+      muxer=new Mp4Muxer.Muxer({ target:new Mp4Muxer.ArrayBufferTarget(),
+        video:{codec:'avc', width:W, height:H}, fastStart:'in-memory' });
+      enc=new VideoEncoder({ output:function(ch,meta){ muxer.addVideoChunk(ch,meta); }, error:function(e){ console.log('enc err', e); } });
+      enc.configure({ codec:codec, width:W, height:H, bitrate:12000000, framerate:fps });
+    }catch(_){ return null; }
+    var usPerFrame=1e6/fps;
+    for(var i=0;i<total;i++){
+      if(opts.isCancelled && opts.isCancelled()){ try{enc.close();}catch(_){} throw new Error('cancelled'); }
+      var frac = total>1 ? i/(total-1) : 1;
+      opts.drawFrame(frac);
+      var vf;
+      try{ vf=new VideoFrame(opts.source, { timestamp:Math.round(i*usPerFrame), duration:Math.round(usPerFrame) }); }
+      catch(e){ try{enc.close();}catch(_){} return null; }
+      enc.encode(vf, { keyFrame: (i % Math.round(fps) === 0) });
+      vf.close();
+      if(opts.onProgress) opts.onProgress(Math.round(i/total*100));
+      // 인코드 큐가 밀리면 잠깐 양보(그래도 실시간보다 훨씬 빠르다).
+      if(enc.encodeQueueSize>6) await new Promise(function(r){ setTimeout(r,0); });
+    }
+    await enc.flush();
+    muxer.finalize();
+    if(opts.onProgress) opts.onProgress(100);
+    return { blob:new Blob([muxer.target.buffer],{type:'video/mp4'}), mime:'video/mp4' };
+  };
+
   // ─────────── 데이터랩 '경로 영상 저장(지도 배경)' — 실제 동영상(WebM/MP4) ───────────
   // 위성 타일을 합성한 캔버스 위에서 재생 마커를 requestAnimationFrame으로 실시간 애니메이션
   // 시키고, canvas.captureStream + MediaRecorder로 녹화해 **화면 재생처럼 부드럽고 풀컬러**인
@@ -1107,6 +1201,8 @@
             }
             var dur=_baseMs / speed;
             dur=Math.max(1500, dur);
+            // ② 실시간 MediaRecorder 폴백(WebCodecs 미지원 브라우저). 아래 WebCodecs가 우선.
+            function runRealtime(){
             var stream=cv.captureStream(30);
             var cand=['video/mp4;codecs=h264','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
             var mime=''; for(var i=0;i<cand.length;i++){
@@ -1151,6 +1247,25 @@
             var _origOnStop = rec.onstop;
             rec.onstop = function(){ if(cancelled){ return; } _origOnStop(); };
             requestAnimationFrame(frame);
+            }
+            // ① WebCodecs 오프스크린 인코딩(실시간보다 빠름, 길이=배속 그대로). 미지원/실패 시 ② runRealtime().
+            if(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer){
+              window.snowEncodeFramesMp4({
+                source:cv, width:outW, height:outH, fps:30, durMs:dur,
+                drawFrame:function(frac){ drawBg(); paintOverlays(g, outW, outH, toPx, Q, frac); },
+                onProgress:function(p){ window._snowCapProgress=p; },
+                isCancelled:function(){ return !!window._snowCapCancel; }
+              }).then(function(res){
+                if(!res){ runRealtime(); return; }
+                var fr=new FileReader();
+                fr.onload=function(){ resolve({dataUrl:fr.result, mime:res.mime}); };
+                fr.onerror=function(){ reject(new Error('read fail')); };
+                fr.readAsDataURL(res.blob);
+              }).catch(function(e){
+                if(window._snowCapCancel || (''+e).indexOf('cancelled')>=0){ reject(new Error('cancelled')); return; }
+                runRealtime();
+              });
+            } else { runRealtime(); }
           }catch(err){ reject(err); }
         }
         tiles.forEach(function(t,idx){

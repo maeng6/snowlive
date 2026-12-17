@@ -31,6 +31,7 @@ import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/datalab_demo_data_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routeCanvas_web.dart';
+import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_saving_overlay_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_icons_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
@@ -124,10 +125,14 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   Timer? _progressTimer;
   bool _saveCancelled = false;
 
-  /// 영상 저장 취소 — JS 녹화를 중단시킨다(진행 중 버튼).
+  /// 3D·루트추적 지형 뷰어 영상 녹화 중(저장 오버레이 라벨·취소 표시용).
+  bool _recording3d = false;
+
+  /// 영상 저장 취소 — JS 녹화(맵)·iframe 녹화(3D)를 중단시킨다(진행 중 버튼).
   void _cancelSave() {
     _saveCancelled = true;
     setCaptureVideoCancel(true);
+    if (_recording3d) DataLabTerrain3DView.cancelActiveRecord();
   }
 
   /// 턴 점 / 턴 반경 토글(2D 루트·맵 스타일), 지표 표시(모든 탭).
@@ -145,6 +150,12 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   bool get _showSaveTab =>
       _tab == DataLabRouteTab.route2d || _tab == DataLabRouteTab.map;
 
+  /// 3D·루트추적에서 지형 뷰어(three.js)가 떠 있어 '영상 저장'(녹화)이 가능한 상태.
+  bool get _video3dTab =>
+      dataLabIs3DTab(_tab) &&
+      _detail != null &&
+      dataLabTerrainShown(_detail!, _tab, _terrain3d);
+
   /// 배속 알약 노출: 3D·루트추적은 항상, 맵 스타일은 영상 모드일 때.
   bool get _speedVisibleTab =>
       dataLabRouteSpeedVisible(_tab) ||
@@ -157,9 +168,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
   /// 지도 진하기 패널이 열려 있는지('배경' 칩 색 반전용).
   bool _bgOpen = false;
 
-  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이
-  /// 뜬다(시범: 기존 3D와 번갈아 비교). 처음엔 기존 3D.
-  bool _terrain3d = false;
+  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이 뜬다.
+  /// 기본 ON(지형). 칩을 다시 눌러 끄면 기본(비지형) 3D. 지형 파일이 없으면 자동으로
+  /// 기본 3D로 폴백(칩도 안 뜸).
+  bool _terrain3d = true;
 
   @override
   void initState() {
@@ -423,9 +435,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         if (_saving)
           Positioned.fill(
             child: DataLabSavingOverlay(
-              label: _videoMode ? '영상 저장 중' : '이미지 저장 중',
-              progress: _videoMode ? _saveProgress : null,
-              onCancel: _videoMode ? _cancelSave : null,
+              label: (_videoMode || _recording3d) ? '영상 저장 중' : '이미지 저장 중',
+              progress: (_videoMode || _recording3d) ? _saveProgress : null,
+              onCancel: (_videoMode || _recording3d) ? _cancelSave : null,
             ),
           ),
       ],
@@ -441,6 +453,13 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       _pill(
         _saving ? '저장 중…' : (_videoMode ? '영상 저장' : '이미지 저장'),
         _saving ? () {} : _saveImage,
+        leading: _saveIcon(),
+      ),
+    // 3D·루트추적(지형 뷰어) — 캔버스를 녹화해 영상으로 저장.
+    if (_video3dTab)
+      _pill(
+        _saving ? '저장 중…' : '영상 저장',
+        _saving ? () {} : _save3dVideo,
         leading: _saveIcon(),
       ),
     if (_speedVisibleTab) _speedPill(),
@@ -759,6 +778,66 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
       if (mounted) {
         setState(() {
           _saving = false;
+          _saveProgress = null;
+        });
+      }
+    }
+  }
+
+  /// 3D·루트추적(지형 뷰어)을 처음부터 한 번 재생하며 캔버스를 녹화해 webm 영상으로 저장한다.
+  /// 지형 뷰어(three.js)가 떠 있어야 한다 — 녹화는 뷰어(iframe) 안에서 MediaRecorder로 돈다.
+  Future<void> _save3dVideo() async {
+    final d = _detail;
+    if (_saving || d == null) return;
+    if (!DataLabTerrain3DView.hasActiveTerrain) {
+      showWebBoxPopup(
+        context: context,
+        title: '영상 저장',
+        message: '3D 지형 보기에서만 영상으로 저장할 수 있어요.',
+        primaryLabel: '확인',
+        filledPrimary: false,
+      );
+      return;
+    }
+    _saveCancelled = false;
+    setState(() {
+      _saving = true;
+      _recording3d = true;
+      _saveProgress = 0;
+    });
+    try {
+      final stamp = rideFileStamp(d.record?.rideTime);
+      final res = await DataLabTerrain3DView.recordActiveTerrain(
+        onProgress: (p) {
+          if (mounted) setState(() => _saveProgress = p);
+        },
+      );
+      if (res == null) {
+        if (_saveCancelled) return; // 취소면 조용히
+        throw Exception('녹화를 완료하지 못했어요.');
+      }
+      if (!mounted) return;
+      final ext = res.mime.contains('mp4') ? 'mp4' : 'webm';
+      await saveWebBytesToDevice(
+        bytes: res.bytes,
+        filename: 'snowlive_route_$stamp.$ext',
+        mime: res.mime,
+      );
+    } catch (e) {
+      if (mounted && !_saveCancelled) {
+        showWebBoxPopup(
+          context: context,
+          title: '저장 실패',
+          message: '영상을 저장하지 못했어요.\n$e',
+          primaryLabel: '확인',
+          filledPrimary: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _recording3d = false;
           _saveProgress = null;
         });
       }

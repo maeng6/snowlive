@@ -113,9 +113,9 @@ class _RoutePopupState extends State<_RoutePopup> {
   /// 2D 루트 배경을 지도로 볼지('배경' 토글). 캔버스 좌하단 대신 **반경 옆**에서 제어.
   bool _bgMap = false;
 
-  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이
-  /// 뜬다(시범: 기존 3D와 번갈아 비교). 처음엔 기존 3D.
-  bool _terrain3d = false;
+  /// 3D 루트를 지형 3D 뷰어로 볼지 — 지형 파일이 있는 슬로프에서만 '지형' 칩이 뜬다.
+  /// 기본 ON(지형). 칩을 다시 눌러 끄면 기본(비지형) 3D. 지형 파일 없으면 자동 폴백.
+  bool _terrain3d = true;
 
   /// 2D 루트 탭에서 무엇을 저장할지(이미지 vs 영상). 버튼 라벨만 바꾼다.
   bool _videoMode = false;

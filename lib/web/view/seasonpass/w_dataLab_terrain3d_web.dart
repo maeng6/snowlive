@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
 import 'dart:ui_web' as ui_web;
 
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/util/web_in_app.dart';
 import 'package:flutter/widgets.dart';
+import 'package:get/get.dart';
 import 'package:web/web.dart' as web;
 
 /// 지형 3D 경로 뷰어 — `web/route3d/index.html`(three.js, 팀원 시안)을 iframe으로
@@ -46,9 +51,28 @@ class DataLabTerrain3DView extends StatefulWidget {
 
   @override
   State<DataLabTerrain3DView> createState() => _DataLabTerrain3DViewState();
+
+  // ── 데이터랩 '영상 저장'(녹화) — 화면에 떠 있는 터레인 뷰어를 대상으로 한다 ──
+  /// 지금 녹화 가능한(화면에 뜬) 터레인 뷰어가 있는지.
+  static bool get hasActiveTerrain => _active != null;
+
+  /// 현재 터레인 뷰어를 처음부터 한 번 재생하며 녹화해 영상 바이트+mime을 돌려준다.
+  /// 뷰어가 없거나 미지원/취소면 null. [onProgress]로 0~100 진행률을 받는다.
+  static Future<({Uint8List bytes, String mime})?> recordActiveTerrain(
+          {void Function(int)? onProgress}) =>
+      _active?._record(onProgress: onProgress) ??
+      Future<({Uint8List bytes, String mime})?>.value(null);
+
+  /// 진행 중인 녹화 취소 요청. 뷰어에 중단을 알리고, 부모에서도 즉시 대기를 해소해
+  /// (뷰어가 어느 단계에 있든) 저장 오버레이가 바로 닫히게 한다.
+  static void cancelActiveRecord() => _active?._cancelRecord();
 }
 
 int _seq = 0;
+
+/// 현재 화면에 떠 있는 터레인 뷰어 — 데이터랩 '영상 저장'이 이걸 녹화한다.
+/// (한 번에 한 탭만 보이므로 가장 마지막으로 뜬 인스턴스를 가리킨다.)
+_DataLabTerrain3DViewState? _active;
 
 class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
   late final String _viewType = 'snow-terrain3d-${_seq++}';
@@ -56,14 +80,95 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
   JSFunction? _onMessage;
   JSFunction? _onVisibility;
 
+  /// 진행 중인 녹화 결과(영상 바이트+mime). 뷰어가 route3d-video 로 돌려주면 완료된다.
+  Completer<({Uint8List bytes, String mime})?>? _recCompleter;
+  void Function(int)? _recOnProgress;
+
+  Future<({Uint8List bytes, String mime})?> _record(
+      {void Function(int)? onProgress}) {
+    if (_recCompleter != null) return _recCompleter!.future;
+    _recOnProgress = onProgress;
+    final c = Completer<({Uint8List bytes, String mime})?>();
+    _recCompleter = c;
+    // 녹화 중에는 3D 뷰어(iframe) 조작을 막는다 — 딤 처리된 바깥을 눌러도 카메라가 돌지 않게.
+    try {
+      _frame?.style.pointerEvents = 'none';
+    } catch (_) {}
+    _post({'type': 'route3d-record'});
+    // 최후 안전망 — 뷰어가 어떤 이유로도 응답하지 않으면 오버레이가 영구히 멈추지 않게 닫는다
+    // (정상: WebCodecs 즉시 / MediaRecorder 최대 3분 + 변환). 5분이면 모든 정상 경로를 덮는다.
+    Timer(const Duration(minutes: 5), () {
+      if (identical(_recCompleter, c) && !c.isCompleted) _completeRecord(null);
+    });
+    return c.future;
+  }
+
+  /// 취소 — 뷰어에 중단을 알리고 즉시 대기를 null로 닫는다(오버레이 바로 닫힘·버튼 반응 보장).
+  void _cancelRecord() {
+    _post({'type': 'route3d-record-cancel'});
+    _completeRecord(null);
+  }
+
+  void _completeRecord(({Uint8List bytes, String mime})? result) {
+    final c = _recCompleter;
+    _recCompleter = null;
+    _recOnProgress = null;
+    try {
+      _frame?.style.pointerEvents = '';
+    } catch (_) {}
+    if (c != null && !c.isCompleted) c.complete(result);
+  }
+
+  /// 뷰어가 넘긴 blob URL을 fetch해 바이트로 받아 녹화를 완료한다. 받은 뒤 URL은 해제.
+  /// (base64 dataURL을 dartify/decode 하지 않아 수MB 영상에서도 UI가 멈추지 않는다.)
+  void _fetchRecordBytes(String url, String mime) {
+    () async {
+      try {
+        final resp = await web.window.fetch(url.toJS).toDart;
+        final buf = (await resp.arrayBuffer().toDart) as JSArrayBuffer;
+        final bytes = buf.toDart.asUint8List();
+        try {
+          web.URL.revokeObjectURL(url);
+        } catch (_) {}
+        _completeRecord(bytes.isEmpty ? null : (bytes: bytes, mime: mime));
+      } catch (_) {
+        try {
+          web.URL.revokeObjectURL(url);
+        } catch (_) {}
+        _completeRecord(null);
+      }
+    }();
+  }
+
+  Uint8List? _dataUrlToBytes(String dataUrl) {
+    try {
+      final comma = dataUrl.indexOf(',');
+      return base64Decode(comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 앱(인앱 웹뷰)이 백그라운드로 가면 iframe을 비워 3D 메모리(약 100MB)를 통째로 돌려주고,
   /// 돌아오면 그때의 재생 위치·보드/스키로 다시 띄운다. PC 브라우저는 탭을 옮길 때마다
   /// 다시 불러오면 불편해서 인앱에서만 한다.
   bool _suspended = false;
   double _resumeProg = 0;
-  String _resumeGear = 'board';
 
-  String _src({double start = 0, String gear = 'board'}) =>
+  /// 아바타 장비 — 보드/스키 선택 토글을 없애고 **유저 프로필(skiorboard)** 값으로 자동
+  /// 반영한다. '스키' → ski, 그 외('스노보드'/미설정) → board. 뷰어는 gear 파라미터만 보고
+  /// 그린다(HUD 토글 제거).
+  String get _userGear {
+    try {
+      return (Get.find<UserViewModel>().user.skiorboard == '스키')
+          ? 'ski'
+          : 'board';
+    } catch (_) {
+      return 'board';
+    }
+  }
+
+  String _src({double start = 0, String? gear}) =>
       '/route3d/index.html?embed=1'
       '&slope=${Uri.encodeComponent(widget.slopeKey)}'
       '&bottom=${widget.bottomInset.round()}'
@@ -72,13 +177,14 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       '&logoBottom=${widget.logoBottom.round()}'
       '&hudRight=${widget.hudRight.round()}'
       '${start > 0 ? '&start=${start.toStringAsFixed(4)}' : ''}'
-      '${gear == 'ski' ? '&gear=ski' : ''}'
+      '${(gear ?? _userGear) == 'ski' ? '&gear=ski' : ''}'
       // 뷰어 파일은 작아서(25KB) 매번 새로 받는다 — 고친 뒤 iframe이 옛 파일을 쓰지 않게.
       '&v=${DateTime.now().millisecondsSinceEpoch}';
 
   @override
   void initState() {
     super.initState();
+    _active = this; // 데이터랩 '영상 저장' 녹화 대상(가장 최근에 뜬 터레인 뷰어)
     ui_web.platformViewRegistry.registerViewFactory(_viewType, (int _) {
       final f = web.document.createElement('iframe') as web.HTMLIFrameElement;
       f.src = _src();
@@ -97,9 +203,29 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       final data = e.data.dartify();
       if (data is! Map) return;
       if (data['type'] == 'route3d-ready') _sendRide();
-      if (data['type'] == 'route3d-hidden' && webIsInApp() && !_suspended) {
+      // 영상 저장 — 진행률·결과(webm data URL)를 받는다.
+      if (data['type'] == 'route3d-record-progress') {
+        _recOnProgress?.call((data['value'] as num?)?.toInt() ?? 0);
+      }
+      if (data['type'] == 'route3d-video') {
+        final mime = (data['mime'] as String?) ?? 'video/webm';
+        if (data['ok'] == true && data['url'] is String) {
+          // blob URL을 fetch로 바이트만 받는다(거대 base64 문자열 변환 없이 — 메인 스레드 멈춤 방지).
+          _fetchRecordBytes(data['url'] as String, mime);
+        } else if (data['ok'] == true && data['dataUrl'] is String) {
+          final bytes = _dataUrlToBytes(data['dataUrl'] as String);
+          _completeRecord(bytes == null ? null : (bytes: bytes, mime: mime));
+        } else {
+          _completeRecord(null); // 미지원·취소·실패 모두 null
+        }
+      }
+      // 녹화 중(_recCompleter != null)에는 메모리 회수를 하지 않는다 — 백그라운드 갔다 와도
+      // 영상 저장이 끊기지 않게(iframe을 비우면 녹화가 통째로 사라진다).
+      if (data['type'] == 'route3d-hidden' &&
+          webIsInApp() &&
+          !_suspended &&
+          _recCompleter == null) {
         _resumeProg = (data['prog'] as num?)?.toDouble() ?? 0;
-        _resumeGear = data['gear'] == 'ski' ? 'ski' : 'board';
         _suspended = true;
         _frame?.src = 'about:blank'; // 페이지를 비워 WebGL·텍스처 메모리를 해제
       }
@@ -108,7 +234,7 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
     _onVisibility = ((web.Event _) {
       if (!_suspended || web.document.hidden) return;
       _suspended = false;
-      _frame?.src = _src(start: _resumeProg, gear: _resumeGear);
+      _frame?.src = _src(start: _resumeProg);
     }).toJS;
     web.document.addEventListener('visibilitychange', _onVisibility);
   }
@@ -129,6 +255,12 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
         : {
             'slope': {'axis': widget.detail.slope?.axis ?? const []},
             'samples': {'lat': s.lat, 'lng': s.lng, 't': s.t},
+            // 눈길 자국 궤적을 맵 스타일과 **똑같은 좌표(track)** 로 그리게 넘긴다([[lng,lat],...]).
+            'track': widget.detail.track,
+            // 턴 점(맵 스타일 턴 마커와 동일): 상대 t(ms)·side(좌+1/우-1). 아바타가 이 지점마다 턴.
+            'imu': [
+              for (final e in widget.detail.imuEvents) {'t': e.t, 'side': e.side},
+            ],
           };
     final hud = demo
         ? null
@@ -154,6 +286,8 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
 
   @override
   void dispose() {
+    if (identical(_active, this)) _active = null;
+    _completeRecord(null); // 진행 중 녹화가 있으면 null로 닫아 대기 해소
     if (_onMessage != null) web.window.removeEventListener('message', _onMessage);
     if (_onVisibility != null) {
       web.document.removeEventListener('visibilitychange', _onVisibility);
