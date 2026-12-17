@@ -1,8 +1,8 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:flutter/material.dart';
 
-/// 데이터랩 '저장 중' 전체 화면 커스텀 로딩 — 탭을 막고 반투명 스크림 위에
-/// 스피너+안내(+진행률+취소)를 띄운다. 경로 보기·여러 경로 보기 공통.
+/// 데이터랩 '저장 중' 전체 화면 로딩 — 앱 공통 로딩(`CustomFullScreenDialog`)과
+/// 같은 모양(흰 딤 50% · 검정 80% 박스 · 라운드 20)에 진행률만큼 차는 둥근 게이지와 안내(+취소)를 둔다. 경로 보기·여러 경로 보기 공통.
 ///
 /// [label]  : '이미지 저장 중' / '영상 저장 중' 등.
 /// [progress]: 0~100(영상 녹화 진행률). null이면 % 미표시(이미지 등 짧은 작업).
@@ -29,64 +29,69 @@ class DataLabSavingOverlay extends StatelessWidget {
         Positioned.fill(
           child: GestureDetector(
             onTap: () {},
-            child: Container(color: SDSColor.gray900.withOpacity(0.55)),
+            child: Container(color: SDSColor.snowliveWhite.withOpacity(0.5)),
           ),
         ),
         Center(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            // 진행률 자릿수가 바뀌어도 박스가 흔들리지 않게 폭을 고정한다.
+            width: 190,
+            padding: EdgeInsets.fromLTRB(16, 24, 16, onCancel != null ? 8 : 24),
             decoration: BoxDecoration(
-              color: SDSColor.snowliveWhite,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: SDSColor.gray900.withOpacity(0.2),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+              color: SDSColor.snowliveBlack.withOpacity(0.8),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: 38,
-                  height: 38,
+                  width: 30,
+                  height: 30,
                   child: CircularProgressIndicator(
-                    strokeWidth: 3,
-                    value:
-                        progress != null ? (progress!.clamp(0, 100)) / 100 : null,
+                    strokeWidth: 4,
+                    value: progress != null
+                        ? progress!.clamp(0, 100) / 100
+                        : null,
+                    // 아직 안 찬 부분도 옅게 보여 얼마나 남았는지 알 수 있게 한다.
+                    backgroundColor: SDSColor.snowliveWhite.withOpacity(0.2),
                     valueColor: const AlwaysStoppedAnimation<Color>(
-                        SDSColor.snowliveBlue),
+                      SDSColor.snowliveWhite,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Text(
                   title,
-                  style: SDSTextStyle.bold
-                      .copyWith(fontSize: 15, color: SDSColor.gray900),
+                  style: SDSTextStyle.bold.copyWith(
+                    fontSize: 15,
+                    height: 20 / 15,
+                    color: SDSColor.snowliveWhite,
+                  ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
                 Text(
                   '지도를 합성하고 있어요',
-                  style: SDSTextStyle.regular
-                      .copyWith(fontSize: 12, color: SDSColor.gray500),
+                  style: SDSTextStyle.regular.copyWith(
+                    fontSize: 12,
+                    height: 16 / 12,
+                    color: SDSColor.snowliveWhite,
+                  ),
                 ),
                 if (onCancel != null) ...[
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 36,
-                    child: OutlinedButton(
-                      onPressed: onCancel,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: SDSColor.gray700,
-                        side: BorderSide(color: SDSColor.gray300),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: onCancel,
+                    style: TextButton.styleFrom(
+                      foregroundColor: SDSColor.snowliveWhite,
+                      minimumSize: const Size(72, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    child: Text(
+                      '취소',
+                      style: SDSTextStyle.bold.copyWith(
+                        fontSize: 14,
+                        color: SDSColor.snowliveWhite,
                       ),
-                      child: Text('취소',
-                          style: SDSTextStyle.bold.copyWith(fontSize: 13)),
                     ),
                   ),
                 ],

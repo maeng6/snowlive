@@ -32,10 +32,12 @@
     display:flex;align-items:center;justify-content:center;padding:0}
   .bar button svg{display:block}
   /* 재생 바: 진행 구간은 스노우라이브 파랑, 남은 구간은 회색. 진행 비율은 JS가 --p로 넘긴다 */
+  /* 바가 반투명이라 눈밭이 비친다 — 남은 구간을 고정 회색 대신 반투명 남색으로 깔아 늘 바탕보다 진하게 둔다 */
+  .bar{--rail:rgba(10,26,58,.2)}
   .bar input[type=range]{flex:1;-webkit-appearance:none;appearance:none;height:16px;background:transparent;cursor:pointer;--p:0%}
   .bar input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;
-    background:linear-gradient(to right, var(--blue) 0 var(--p), #D3D9E3 var(--p) 100%)}
-  .bar input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:#D3D9E3}
+    background:linear-gradient(to right, var(--blue) 0 var(--p), var(--rail) var(--p) 100%)}
+  .bar input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--rail)}
   .bar input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--blue)}
   .bar input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid #fff;margin-top:-6px;box-shadow:0 1px 3px rgba(10,26,58,.25)}
   .bar input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 1px 3px rgba(10,26,58,.25)}
@@ -50,9 +52,21 @@
      아래 재생 바는 앱의 바닥 탭 줄 위로 올린다(--bottom = 탭 줄이 차지하는 높이, px). */
   body.embed .hud.top{display:none}
   body.embed .hud.bottom{bottom:calc(var(--bottom, 0px) + 12px)}
+  /* 저장 중엔 저장될 모습만 보인다 — 속도계가 바닥까지 내려와 재생 바와 겹친다 */
+  body.rec .hud.bottom{visibility:hidden}
 </style>
 </head>
 <body>
+<script>
+// 임베드(?embed=1)면 위쪽 카드를 숨기고 재생 바를 바닥 탭 줄 위로 올린다. three.js를 받은 뒤에
+// 실행되는 아래 모듈에서 하면 그동안 예시 카드가 보이므로, 첫 화면을 그리기 전에 여기서 한다.
+(function(){
+  var q = new URLSearchParams(location.search);
+  if (q.get('embed') !== '1') return;
+  document.body.classList.add('embed');
+  document.body.style.setProperty('--bottom', (Number(q.get('bottom')) || 0) + 'px');
+})();
+</script>
 <canvas id="gl"></canvas>
 <canvas id="hud2d"></canvas>
 <div id="vignette" style="position:absolute;inset:0;pointer-events:none;z-index:2;background:radial-gradient(120% 90% at 50% 45%, transparent 60%, rgba(40,55,90,.14) 100%)"></div>
@@ -102,12 +116,6 @@ const asset = /^\d+$/.test(SLOPE)
 const EMBED = Q.get('embed') === '1';
 const FOLLOW = Q.get('follow') === '1';   // 루트추적: 카메라가 라이더 뒤를 따라간다
 let playSpeed = Number(Q.get('speed') || 12);
-if (EMBED) {
-  document.body.classList.add('embed');
-  document.body.style.setProperty('--bottom', (Number(Q.get('bottom')) || 0) + 'px');
-  // 위쪽 표시(슬로프명·거리·속도)는 숨긴다 — 속도·점수·거리는 앱이 기존 3D와 같은
-  // 속도계로 그린다(route3d-progress 로 진행 비율·속도를 넘긴다).
-}
 let hudData = null;   // 앱이 넘긴 속도계 자료 {spd:[km/h, samples.t와 같은 길이], score, distance} — 데모면 null
 function waitRide(){
   return new Promise(res=>{
@@ -917,6 +925,7 @@ let _recOn = false, _recComp = null, _recCtx = null, _recCancel = false;
 // 라이브 재생은 가볍게(dpr 1.5), 저장본만 고해상도 — 저장이 흐린 주원인 해결.
 let _savedPR = null;
 function _recHiRes(on){
+  document.body.classList.toggle('rec', !!on);
   try{
     if(on){
       if(_savedPR!=null) return;

@@ -444,7 +444,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
         // 지표 값 — 왼쪽, 위쪽 칩 줄 아래 20부터. 지표를 많이 켜 길어져도
         // 바닥 탭 줄 위까지만 쓴다.
-        if (_metrics.isNotEmpty || _saveTitleText.isNotEmpty)
+        // 3D 영상 저장 중엔 캔버스가 저장본용 제목·지표·로고를 직접 그리므로, 화면용은
+        // 버튼·탭 줄과 함께 숨긴다(안 그러면 제목과 로고가 두 벌로 보인다).
+        if (!_recording3d &&
+            (_metrics.isNotEmpty || _saveTitleText.isNotEmpty))
           Positioned(
             left: 12,
             right: 12,
@@ -467,7 +470,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             ),
           ),
         // 스노우라이브 로고 — 위쪽 버튼 줄 아래, 지표 값과 같은 줄의 오른쪽(이미지 저장 밑).
-        Positioned(
+        if (!_recording3d)
+          Positioned(
           right: 16, // 버튼 줄(12)보다 4 안쪽
           // 왼쪽 '스키장 · 슬로프' 제목과 세로 가운데를 맞춘다.
           top:
@@ -485,7 +489,8 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
         // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)
         // / 오른쪽: 실행(저장·배속·가이드, 세로).
-        Positioned(
+        if (!_recording3d)
+          Positioned(
           left: 12,
           right: 12,
           top: _kPillTop,
@@ -514,7 +519,10 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
           // 셸의 오픈채팅이 탭 줄을 덮지 않도록 가리는 높이를 알린다.
           child: WebBottomFixedBar(
             opaqueHeight: _kBarBottom + _kBarH + sb,
-            child: WebPointerShield(child: _tabBar()),
+            child: Visibility.maintain(
+              visible: !_recording3d,
+              child: WebPointerShield(child: _tabBar()),
+            ),
           ),
         ),
         // 저장 중 — 전체 화면 커스텀 로딩(영상은 진행률 % + 취소 버튼).
