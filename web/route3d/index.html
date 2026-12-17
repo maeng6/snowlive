@@ -1055,9 +1055,10 @@ function drawHud(){
   const noLogo = LOGO_BOTTOM != null && LOGO_BOTTOM < 0;
   const logoY = (LOGO_BOTTOM != null && !noLogo) ? H - LOGO_BOTTOM - LOGO_H : null;
   const availH = logoY != null ? logoY - LOGO_GAP + 20 + (LOGO_H + LOGO_GAP)   // 아래 cy 식의 20·logoSpace 상쇄
+                               : _recCap ? H - 4   // 저장본엔 아래 UI가 없다 → 마지막 글자 밑이 바닥에서 30
                                : H - HUD_BOTTOM - (overlaps ? 116 : 0);
   const r = Math.max(34, Math.min(54, Math.min(W, availH) * 0.17));
-  const linesH = (score > 0 ? 22 : 0) + (showDist ? 20 : 0) + (dur > 0 ? 18 : 0);
+  const LINE_H = 20, linesH = LINE_H * ((score > 0 ? 1 : 0) + (showDist ? 1 : 0) + (dur > 0 ? 1 : 0));
   const logoSpace = noLogo ? 0 : LOGO_H + LOGO_GAP;   // 속도계를 로고 자리만큼 위로
   const cx = W - HUD_RIGHT - r, cy = availH - 20 - logoSpace - linesH - 6 - r;
   if (logoInk && !noLogo) c.drawImage(logoInk, W - LOGO_RIGHT - LOGO_W, logoY != null ? logoY : availH - 20 - LOGO_H, LOGO_W, LOGO_H);
@@ -1079,25 +1080,29 @@ function drawHud(){
   const x0 = cx - (wN + wU)/2, base = cy + 8;
   c.font = `800 24px ${HUD_FONT}`; c.fillStyle = ink(1); c.fillText(num, x0, base);
   c.font = `600 12px ${HUD_FONT}`; c.fillStyle = ink(0.7); c.fillText(' km/h', x0 + wN, base);
-  // 아래 줄: [이름(Regular 50%)   값(굵게)  / 목표(40%)] — 가운데 정렬, 14px
+  // 아래 줄: [이름(Regular 50%)   값(굵게)  / 목표(40%)] — 14px. 속도계 폭의 표처럼 이름은 왼쪽 끝,
+  // 값은 오른쪽 끝에 맞춰 묶음 전체가 속도계 가운데에 온다(값이 바뀌어도 줄이 흔들리지 않는다).
   let ly = cy + r + 6;
-  const line = (parts, h) => {
+  const half = Math.max(r, 54);
+  const line = (label, parts) => {
+    c.textBaseline = 'top'; c.textAlign = 'left';
+    c.font = `400 14px ${HUD_FONT}`; c.fillStyle = ink(0.5); c.fillText(label, cx - half, ly + 2);
     let w = 0; for (const p of parts){ c.font = `${p.w} 14px ${HUD_FONT}`; p.width = c.measureText(p.t).width; w += p.width; }
-    let x = cx - w/2; c.textBaseline = 'top';
+    let x = cx + half - w;
     for (const p of parts){ c.font = `${p.w} 14px ${HUD_FONT}`; c.fillStyle = ink(p.a); c.fillText(p.t, x, ly + 2); x += p.width; }
-    ly += h;
+    ly += LINE_H;
   };
-  if (score > 0) line([{t:'점수   ', w:400, a:0.5}, {t:(score*prog).toFixed(1), w:800, a:1}, {t:` / ${score.toFixed(1)}`, w:600, a:0.4}], 22);
+  if (score > 0) line('점수', [{t:(score*prog).toFixed(1), w:800, a:1}, {t:` / ${score.toFixed(1)}`, w:600, a:0.4}]);
   if (showDist){
     const dm = distTot*prog, ds = dm < 1000 ? `${Math.round(dm)}m` : `${(dm/1000).toFixed(2)}km`;
-    line([{t:'거리   ', w:400, a:0.5}, {t:ds, w:700, a:1}], 20);
+    line('거리', [{t:ds, w:700, a:1}]);
   }
   // 소요/남은 시간(탭으로 토글). 탭 영역(_snTimeRect)을 화면좌표로 기록해 클릭 핸들러가 쓴다.
   if (dur > 0){
     const tt = Math.max(0, Math.round(tShown)), mm = Math.floor(tt/60), ssv = tt%60;
     const ts = `${mm}:${ssv<10?'0':''}${ssv}`;
     const tTop = ly;
-    line([{t:(trem?'남은시간   ':'소요시간   '), w:400, a:0.5}, {t:ts, w:700, a:1}], 18);
+    line(trem ? '남은시간' : '소요시간', [{t:ts, w:700, a:1}]);
     window._snTimeRect = { x: cx - 75, y: tTop, w: 150, h: 20 };
   } else {
     window._snTimeRect = null;
@@ -1106,28 +1111,34 @@ function drawHud(){
   // 앱(모바일 인앱)에선 뷰어가 로고를 안 그리므로(noLogo) 캡처엔 여기서 로고를 넣어야 한다.
   if (_recCap){
     if ((_saveMetrics && _saveMetrics.length) || _saveTitle) drawSaveMetrics(c, W);
-    if (noLogo && logoInk) c.drawImage(logoInk, W - LOGO_RIGHT - LOGO_W, 12, LOGO_W, LOGO_H);
+    if (noLogo && logoInk){   // 모바일 화면과 같은 폭 132, 제목 줄과 세로 가운데
+      const lw = 132, lh = lw * LOGO_H / LOGO_W;
+      c.drawImage(logoInk, W - SAVE_SIDE - lw, SAVE_TOP + (SAVE_TITLE_H - lh)/2, lw, lh);
+    }
   }
 }
+// 저장본 여백(위 30 · 좌우 20)과 모양 — 글자·칩은 모바일 화면(DataLabMetricOverlay)과 같다.
+const SAVE_TOP = 30, SAVE_SIDE = 20, SAVE_TITLE_H = 20;
 function drawSaveMetrics(c, W){
-  const fs=14, padH=12, padV=7, gap=8, m=12, ig=8;
-  c.textBaseline='middle'; let y=m;
-  // 스키장 · 슬로프명 — 지표 위(지표 없으면 첫 지표 자리)에 흰 글자로.
+  const fs=12, padH=10, chipH=29, gap=4, m=SAVE_SIDE, ig=8;
+  c.textBaseline='middle'; let y=SAVE_TOP;
+  // 스키장 · 슬로프명 — 로고와 같은 색: 밝은 눈밭이면 검정(그림자 없음), 지형이 없으면 흰색.
   if (_saveTitle){
-    c.textBaseline='top'; c.textAlign='left';
-    c.shadowColor='rgba(0,0,0,0.5)'; c.shadowBlur=4; c.shadowOffsetY=1;
-    c.font=`700 15px ${HUD_FONT}`; c.fillStyle='#fff';
-    c.fillText(_saveTitle, m, y);
+    c.textBaseline='alphabetic'; c.textAlign='left';
+    if (!SHOW_TERRAIN){ c.shadowColor='rgba(0,0,0,0.5)'; c.shadowBlur=4; c.shadowOffsetY=1; }
+    c.font=`700 16px ${HUD_FONT}`; c.fillStyle=SHOW_TERRAIN ? '#111111' : '#fff';
+    const tm=c.measureText(_saveTitle);
+    c.fillText(_saveTitle, m, y + SAVE_TITLE_H/2 + (tm.actualBoundingBoxAscent - tm.actualBoundingBoxDescent)/2);
     c.shadowColor='transparent'; c.shadowBlur=0; c.shadowOffsetY=0;
     c.textBaseline='middle';
-    y += 15 + 8;
+    y += SAVE_TITLE_H + 20;
   }
   const metrics = _saveMetrics || [];
   for (let i=0;i<metrics.length;i++){
     const label=(metrics[i][0]||''), value=(metrics[i][1]||'');
     c.font=`400 ${fs}px ${HUD_FONT}`; const lw0=c.measureText(label).width;
     c.font=`700 ${fs}px ${HUD_FONT}`; const vw=c.measureText(value).width;
-    const chipW=padH*2+lw0+ig+vw, chipH=padV*2+fs, r=8, x=m;
+    const chipW=padH*2+lw0+ig+vw, r=8, x=m;
     c.fillStyle='rgba(0,0,0,0.72)';
     c.beginPath();
     c.moveTo(x+r,y); c.arcTo(x+chipW,y,x+chipW,y+chipH,r); c.arcTo(x+chipW,y+chipH,x,y+chipH,r);

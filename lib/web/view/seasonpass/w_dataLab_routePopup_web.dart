@@ -6,7 +6,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:com.snowlive/web/util/responsive_web.dart';
-import 'package:com.snowlive/web/util/web_image_save_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/dataLab_toggle_prefs_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_routeCanvas_web.dart';
@@ -51,7 +50,7 @@ const double _kTabletCanvasMax = 900;
 const double _kCloseGap = 20;
 const double _kCloseSize = 48;
 
-/// 하단바 알약 — 배속은 **흰 바탕 + gray100 테두리**, 저장·가이드는 gray100 채움.
+/// 하단바 알약 — 배속은 **흰 바탕 + gray100 테두리**, 가이드는 gray100 채움.
 /// 글자는 둘 다 gray900이다.
 const Color _kPillBorder = SDSColor.gray100;
 const Color _kPillSoft = SDSColor.gray100;
@@ -288,6 +287,16 @@ class _RoutePopupState extends State<_RoutePopup> {
         )
       : _canvasInner();
 
+  double get _overlayTop => _tablet ? 60 : 30;
+
+  /// 맵 스타일, 또는 지도배경을 켠 2D 루트면 카카오 지도 위다.
+  bool get _onKakaoMap =>
+      _tab == DataLabRouteTab.map ||
+      (_tab == DataLabRouteTab.route2d && _bgMap);
+
+  /// 지형 3D(밝은 눈밭) 위 — 지형을 끈 3D는 남색 배경이라 아니다.
+  bool get _onSnow => dataLabTerrainShown(widget.detail, _tab, _terrain3d);
+
   Widget _canvasInner() => Stack(
     children: [
       Positioned.fill(
@@ -312,24 +321,35 @@ class _RoutePopupState extends State<_RoutePopup> {
           saveMetrics: _metrics,
         ),
       ),
-      // 지표 칩 — 어두운 캔버스 위, 우상단(타블렛 제목이 좌상단이라 겹치지 않게).
+      // 제목 + 지표 칩 — 좌상단, 로고 — 우상단. 휴대폰·타블렛 화면과 같은 배치다.
+      // (좁아지면 좌상단에 '라이딩 경로' 제목이 먼저 있어 그 아래로 내린다.)
       if (_metrics.isNotEmpty || _titleText.isNotEmpty)
         Positioned(
-          top: 16,
-          right: 16,
+          top: _overlayTop,
+          left: 20,
           child: DataLabMetricOverlay(
             record: widget.detail.record,
             metrics: _metrics,
+            alignEnd: false,
             title: _titleText,
+            titleGap: 20,
+            titleSize: 18,
+            onMap: _onKakaoMap,
+            dark: _onSnow,
           ),
         ),
+      Positioned(
+        top: _overlayTop + (kDataLabMetricTitleH - kDataLabBrandLogoH) / 2,
+        right: 20,
+        child: DataLabBrandLogo(onMap: _onKakaoMap, dark: _onSnow),
+      ),
     ],
   );
 
   // ───────────────────────── 하단바 ─────────────────────────
 
   /// 하단바.
-  /// - PC: 좌 제목 · **정중앙** 탭 · 우 알약
+  /// - PC: 좌 제목 · **정중앙** 탭 · 우 알약(좁으면 탭이 밀린다 — [_BottomBarLayout])
   /// - 타블렛: 제목은 캔버스 좌상단으로 빠지고, 탭이 **왼쪽**에 붙는다(목업)
   Widget _bottomBar() {
     if (_tablet) {
@@ -345,33 +365,27 @@ class _RoutePopupState extends State<_RoutePopup> {
     return Container(
       height: _barH,
       color: SDSColor.snowliveWhite,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 24),
-              child: _title(),
-            ),
-          ),
-          _tabs(),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 13),
+      child: ClipRect(
+        child: CustomMultiChildLayout(
+          delegate: _BottomBarLayout(),
+          children: [
+            LayoutId(id: _BarSlot.title, child: _title()),
+            LayoutId(id: _BarSlot.titleShort, child: _titleHead()),
+            LayoutId(id: _BarSlot.tabs, child: _tabs()),
+            LayoutId(
+              id: _BarSlot.actions,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: _barActions(),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// 하단바 오른쪽 — 지표 · 지형 · 배속 · 턴/반경 · 이미지 저장 · 가이드.
+  /// 하단바 오른쪽 — 지표 · 지형 · 배속 · 턴/반경 · 배경 · 가이드.
   ///
   /// 줄은 **우측 정렬**이라 탭마다 들락거리는 지형·배속·턴/반경에 따라 지표 자리가
   /// 옮겨진다(지표 맨 왼쪽은 사용자 확정). 지표 메뉴는 지표 알약 위치를 재서 붙인다.
@@ -418,13 +432,7 @@ class _RoutePopupState extends State<_RoutePopup> {
     ],
     // 2D 루트의 '배경'(2D↔지도) 칩은 제거(사용자 확정). 흰 음영 조절 '배경' 버튼은
     // 맵 스타일 탭에서 지도 위(JS)에 뜬다.
-    // 맵 스타일(지도 배경)에서 이미지/영상 저장 버튼 — PC는 눌러도 앱 저장 안내로 간다.
-    // 빈 자리를 남겨 두면 지표와 가이드 사이가 알약 하나만큼 벌어져
-    // 더 어색하다 → 없는 탭에서는 자리도 같이 없앤다.
-    if (_tab == DataLabRouteTab.map) ...[
-      _pill(_videoMode ? '영상 저장' : '이미지 저장', _kPillSoft, _saveImage),
-      const SizedBox(width: 8),
-    ],
+    // 저장 버튼은 두지 않는다 — 이미지/영상 저장은 앱 안에서만 된다.
     // 가이드(alt+휠/드래그 설명)는 3D·루트추적에서만 — 맵/2D 루트에선 숨긴다.
     if (!_turnToggleVisible) _pill('가이드', _kPillSoft, _openGuide),
   ];
@@ -499,15 +507,17 @@ class _RoutePopupState extends State<_RoutePopup> {
     return '$r · $s';
   }
 
+  Widget _titleHead() => Text(
+    '라이딩 경로',
+    style: SDSTextStyle.bold.copyWith(
+      fontSize: _tablet ? _kBarFont : 16,
+      color: _tablet ? SDSColor.snowliveWhite : SDSColor.gray900,
+    ),
+  );
+
   Widget _title() => Row(
     children: [
-      Text(
-        '라이딩 경로',
-        style: SDSTextStyle.bold.copyWith(
-          fontSize: _tablet ? _kBarFont : 16,
-          color: _tablet ? SDSColor.snowliveWhite : SDSColor.gray900,
-        ),
-      ),
+      _titleHead(),
       Container(
         width: 1,
         height: 11,
@@ -520,8 +530,10 @@ class _RoutePopupState extends State<_RoutePopup> {
           widget.resortName.trim(),
           style: SDSTextStyle.bold.copyWith(
             fontSize: _tablet ? _kBarFont : 16,
-            color: (_tablet ? SDSColor.snowliveWhite : SDSColor.gray900)
-                .withOpacity(0.5),
+            // PC는 흰 하단바 위라 슬로프명과 같은 색, 타블렛은 흐리게.
+            color: _tablet
+                ? SDSColor.snowliveWhite.withOpacity(0.5)
+                : SDSColor.gray900,
           ),
         ),
         const SizedBox(width: 6),
@@ -749,23 +761,55 @@ class _RoutePopupState extends State<_RoutePopup> {
     primaryLabel: '확인',
     filledPrimary: false,
   );
+}
 
-  /// PC(팝업)에서는 보이는 그대로(위성지도 포함) 저장이 웹 보안상 안 돼서,
-  /// 모바일 앱에서 저장하도록 안내하고 '앱 열기'로 딥링크를 띄운다.
-  Future<void> _saveImage() async {
-    final ok = await showWebBoxPopup(
-      context: context,
-      title: '모바일 앱에서 저장',
-      message:
-          '보이는 그대로(지도 포함) 저장은 스노우라이브 앱에서 할 수 있어요.\n'
-          '앱을 열어 라이딩 경로를 저장해 주세요.',
-      primaryLabel: '앱 열기',
-      secondaryLabel: '닫기',
+enum _BarSlot { title, titleShort, tabs, actions }
+
+/// PC 하단바 배치 — 제목은 왼쪽, 버튼은 오른쪽, 탭은 정중앙.
+///
+/// 창이 좁아 탭이 버튼에 닿으면 간격 [_gap]을 두고 탭을 왼쪽으로 민다. 그래서 제목
+/// 자리가 모자라면 슬로프명을 뺀 '라이딩 경로'만, 그것도 안 되면 제목을 숨긴다
+/// (스키장 · 슬로프명은 캔버스 왼쪽 위에도 있다).
+class _BottomBarLayout extends MultiChildLayoutDelegate {
+  static const double _gap = 20;
+  static const double _left = 24;
+  static const double _right = 13;
+
+  /// 탭 묶음 좌우의 투명 여백 — 간격은 눈에 보이는 탭 알약부터 잰다.
+  static const double _tabsPad = 4;
+
+  @override
+  void performLayout(Size size) {
+    final loose = BoxConstraints(maxHeight: size.height);
+    final title = layoutChild(_BarSlot.title, loose);
+    final short = layoutChild(_BarSlot.titleShort, loose);
+    final tabs = layoutChild(_BarSlot.tabs, loose);
+    final actions = layoutChild(_BarSlot.actions, loose);
+    double midY(Size s) => (size.height - s.height) / 2;
+
+    final actionsX = size.width - _right - actions.width;
+    final tabsX = math.min(
+      (size.width - tabs.width) / 2,
+      actionsX - _gap - tabs.width + _tabsPad,
     );
-    if (ok == true) {
-      openAppDeepLink(
-        'https://app.snowlive.kr/open/datalab/ride?track=${widget.detail.ridingTrackId}',
-      );
-    }
+    positionChild(_BarSlot.actions, Offset(actionsX, midY(actions)));
+    positionChild(_BarSlot.tabs, Offset(tabsX, midY(tabs)));
+
+    final room = tabsX + _tabsPad - _gap - _left;
+    final showTitle = title.width <= room;
+    final showShort = !showTitle && short.width <= room;
+    // 안 쓰는 제목은 바 아래로 내려 잘라 낸다(바깥 ClipRect).
+    final hidden = Offset(0, size.height * 2);
+    positionChild(
+      _BarSlot.title,
+      showTitle ? Offset(_left, midY(title)) : hidden,
+    );
+    positionChild(
+      _BarSlot.titleShort,
+      showShort ? Offset(_left, midY(short)) : hidden,
+    );
   }
+
+  @override
+  bool shouldRelayout(_BottomBarLayout oldDelegate) => false;
 }

@@ -338,11 +338,14 @@ class _DataLabMultiRouteFullViewWebState
                     children: _toggleChips(),
                   ),
                 ),
-                const SizedBox(width: _kPillGap),
-                _pill(
-                  _saving ? '저장 중…' : '이미지 저장',
-                  _saving ? () {} : () => _save(false),
-                ),
+                // 저장은 앱 인앱 웹뷰에서만(경로 보기와 같은 정책).
+                if (webIsInApp()) ...[
+                  const SizedBox(width: _kPillGap),
+                  _pill(
+                    _saving ? '저장 중…' : '이미지 저장',
+                    _saving ? () {} : () => _save(false),
+                  ),
+                ],
               ],
             ),
           ),

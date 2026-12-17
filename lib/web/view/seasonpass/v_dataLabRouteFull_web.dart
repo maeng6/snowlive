@@ -55,7 +55,7 @@ const double _kPillH = kDataLabMapPillH;
 const double _kPillGap = 6;
 
 /// 위쪽 칩 줄 ↔ 지표 값 칩 사이(사용자 확정).
-const double _kMetricValuesGap = 30;
+const double _kMetricValuesGap = 20;
 
 /// 바닥 탭 줄 — 좌우 12 · 바닥 12 · 높이 48에 탭 40(목업 198:88040).
 const double _kBarSide = 12;
@@ -332,7 +332,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                             context.screenType == WebScreenType.tablet
                             ? dataLabSubHeaderTitleSize(context)
                             : 16.0;
-                        // 스키장명(흐리게)을 슬로프명 왼쪽에 둔다.
+                        // 스키장명을 슬로프명 왼쪽에 같은 색으로 둔다(PC 하단바와 동일).
                         return Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -342,7 +342,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                                 maxLines: 1,
                                 style: SDSTextStyle.regular.copyWith(
                                   fontSize: fs,
-                                  color: SDSColor.gray900.withOpacity(0.5),
+                                  color: SDSColor.gray900,
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -399,6 +399,9 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
         ),
       );
     }
+    final logoW = context.screenType == WebScreenType.mobile
+        ? kDataLabBrandLogoMobileW
+        : kDataLabBrandLogoW;
     // 하단 safe area — 탭 줄·토글·3D 바닥 UI를 그만큼 올린다(없으면 0).
     final sb = MediaQuery.of(context).padding.bottom;
     return Stack(
@@ -430,8 +433,6 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             // 슬로프명은 서브헤더에 있어 캔버스 칩은 끈다.
             showSlopeChip: false,
             toggleBottom: _kToggleBottom + sb,
-            // 휴대폰은 로고를 위쪽 버튼 줄 아래 오른쪽에 따로 둔다(아래쪽이 버튼들로 차 있다).
-            brandLogo: context.screenType != WebScreenType.mobile,
             // 탭 줄이 캔버스 위에 떠 있어 3D 뷰 바닥 UI를 그만큼 올린다.
             bottomInset: _kBarBottom + _kBarH + sb,
             // 2D 궤적 painter는 자기 배경(#0B1220)을 칠한다 — 여백을 주면
@@ -441,7 +442,7 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
             chartPadding: EdgeInsets.fromLTRB(20, 60, 20, 72 + sb),
           ),
         ),
-        // 지표 값 — 왼쪽, 위쪽 칩 줄 아래 30부터. 지표를 많이 켜 길어져도
+        // 지표 값 — 왼쪽, 위쪽 칩 줄 아래 20부터. 지표를 많이 켜 길어져도
         // 바닥 탭 줄 위까지만 쓴다.
         if (_metrics.isNotEmpty || _saveTitleText.isNotEmpty)
           Positioned(
@@ -456,25 +457,32 @@ class _DataLabRouteFullViewWebState extends State<DataLabRouteFullViewWeb> {
                 metrics: _metrics,
                 alignEnd: false,
                 title: _saveTitleText,
+                titleSize: context.screenType == WebScreenType.mobile ? 16 : 18,
+                titleGap: 20,
+                onMap:
+                    _tab == DataLabRouteTab.map ||
+                    (_tab == DataLabRouteTab.route2d && _bgMap),
+                dark: dataLabTerrainShown(_detail!, _tab, _terrain3d),
               ),
             ),
           ),
-        // 스노우라이브 로고(휴대폰) — 위쪽 버튼 줄 아래, 지표 값과 같은 줄의 오른쪽(이미지 저장 밑).
-        if (context.screenType == WebScreenType.mobile)
-          Positioned(
-            right: 16, // 버튼 줄(12)보다 4 안쪽
-            top: _metricValuesTop,
-            child: DataLabBrandLogo(
-              width: kDataLabBrandLogoMobileW,
-              onMap:
-                  _tab == DataLabRouteTab.map ||
-                  (_tab == DataLabRouteTab.route2d && _bgMap),
-              // 지형 3D(밝은 눈밭)일 때만 검정, 지형을 끈 3D는 남색 배경이라 흰색.
-              dark:
-                  _detail != null &&
-                  dataLabTerrainShown(_detail!, _tab, _terrain3d),
-            ),
+        // 스노우라이브 로고 — 위쪽 버튼 줄 아래, 지표 값과 같은 줄의 오른쪽(이미지 저장 밑).
+        Positioned(
+          right: 16, // 버튼 줄(12)보다 4 안쪽
+          // 왼쪽 '스키장 · 슬로프' 제목과 세로 가운데를 맞춘다.
+          top:
+              _metricValuesTop + (kDataLabMetricTitleH - logoW * 33 / 292) / 2,
+          child: DataLabBrandLogo(
+            width: logoW,
+            onMap:
+                _tab == DataLabRouteTab.map ||
+                (_tab == DataLabRouteTab.route2d && _bgMap),
+            // 지형 3D(밝은 눈밭)일 때만 검정, 지형을 끈 3D는 남색 배경이라 흰색.
+            dark:
+                _detail != null &&
+                dataLabTerrainShown(_detail!, _tab, _terrain3d),
           ),
+        ),
         // 위쪽 한 줄 — 왼쪽: 보기 칩(지표·턴·반경·배경, 넘치면 흐려지고 좌우로 민다)
         // / 오른쪽: 실행(저장·배속·가이드, 세로).
         Positioned(

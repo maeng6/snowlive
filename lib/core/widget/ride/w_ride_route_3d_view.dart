@@ -116,9 +116,6 @@ class RideRoute3DView extends StatelessWidget {
   /// 시간 줄 탭 → 소요/남은 토글.
   final VoidCallback? onTimeTap;
 
-  /// 저장(투명 오버레이) 캡처 중 좌상단 '스키장 · 슬로프' 제목.
-  final String saveTitle;
-
   /// 재생 바(바깥 플로팅 UI)가 진행률을 읽고 재생/탐색/처음시점을 제어하는 훅.
   final RideRoutePlaybackController? playbackController;
 
@@ -147,7 +144,6 @@ class RideRoute3DView extends StatelessWidget {
     this.durationSec = 0,
     this.timeRemaining = false,
     this.onTimeTap,
-    this.saveTitle = '',
     this.playbackController,
     this.saveMetrics = const [],
     this.saveLogo = false,
@@ -198,7 +194,6 @@ class RideRoute3DView extends StatelessWidget {
       durationSec: durationSec,
       timeRemaining: timeRemaining,
       onTimeTap: onTimeTap,
-      saveTitle: saveTitle,
       showPlaybackBar: showPlaybackBar,
     );
   }
@@ -804,10 +799,6 @@ class RideRoute25DView extends StatefulWidget {
   /// 시간 줄(속도계 우하단) 탭 → 소요/남은 토글. null이면 탭 영역 없음.
   final VoidCallback? onTimeTap;
 
-  /// 저장(투명 오버레이 캡처) 중 좌상단에 찍을 '스키장 · 슬로프' 제목.
-  /// 캡처 중(captureController.active)에만 그린다 — 화면에는 안 보인다.
-  final String saveTitle;
-
   /// 하단 중앙에 재생바(진행 탐색) + '처음 시점' 버튼을 띄울지 — 지형 ON(3D 뷰어)과 패리티.
   /// 캡처(저장) 중에는 자동으로 숨긴다.
   final bool showPlaybackBar;
@@ -831,7 +822,6 @@ class RideRoute25DView extends StatefulWidget {
     this.durationSec = 0,
     this.timeRemaining = false,
     this.onTimeTap,
-    this.saveTitle = '',
     this.showPlaybackBar = false,
   });
 
@@ -1454,24 +1444,29 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
             // ── 고정 HUD(줌/팬에 안 따라감): 속도계 + 실시간 누적점수/거리 ──
             Positioned.fill(
               child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (_, __) => CustomPaint(
-                    size: Size.infinite,
-                    painter: _HudPainter(
-                      spd: _spd,
-                      maxSpd: _maxSpd,
-                      progress: _timeProgress(_ctrl.value),
-                      finalScore: widget.score ?? 0,
-                      finalDistance: widget.distance ?? 0,
-                      // 점수·거리는 지표처럼 **항상** 보인다(끌 이유가 없고,
-                      // 끄면 그 자리가 빈 채로 남는다).
-                      showScore: true,
-                      showDist: true,
-                      durationSec: widget.durationSec,
-                      timeRemaining: widget.timeRemaining,
-                      bottomInset: widget.bottomInset,
-                      rightPad: widget.hudRightPad,
+                child: LayoutBuilder(
+                  builder: (_, box) => AnimatedBuilder(
+                    animation: _ctrl,
+                    builder: (_, __) => CustomPaint(
+                      size: Size.infinite,
+                      painter: _HudPainter(
+                        spd: _spd,
+                        maxSpd: _maxSpd,
+                        progress: _timeProgress(_ctrl.value),
+                        finalScore: widget.score ?? 0,
+                        finalDistance: widget.distance ?? 0,
+                        // 점수·거리는 지표처럼 **항상** 보인다(끌 이유가 없고,
+                        // 끄면 그 자리가 빈 채로 남는다).
+                        showScore: true,
+                        showDist: true,
+                        durationSec: widget.durationSec,
+                        timeRemaining: widget.timeRemaining,
+                        bottomInset: _hudInset(box.maxWidth),
+                        rightPad: (widget.captureController?.active ?? false)
+                            ? 20
+                            : widget.hudRightPad,
+                        bright: widget.captureController?.active ?? false,
+                      ),
                     ),
                   ),
                 ),
@@ -1480,35 +1475,21 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
             // 속도계 우하단(점수·거리·시간) 탭 → 소요/남은 시간 토글.
             // HUD는 IgnorePointer라 탭이 안 먹으므로 그 영역에만 탭존을 따로 둔다.
             if (widget.onTimeTap != null && widget.durationSec > 0)
-              Positioned(
-                right: 0,
-                bottom: widget.bottomInset,
-                width: 150,
-                height: 180,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: widget.onTimeTap,
-                ),
-              ),
-            // 저장(투명 오버레이 캡처) 중에만 좌상단에 '스키장 · 슬로프' 제목.
-            if (widget.saveTitle.isNotEmpty &&
-                (widget.captureController?.active ?? false))
-              Positioned(
-                left: 14,
-                top: 14,
-                child: Text(
-                  widget.saveTitle,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    shadows: [
-                      Shadow(
-                        color: Color(0x80000000),
-                        blurRadius: 4,
-                        offset: Offset(0, 1),
+              Positioned.fill(
+                child: LayoutBuilder(
+                  builder: (_, box) => Padding(
+                    padding: EdgeInsets.only(bottom: _hudInset(box.maxWidth)),
+                    child: Align(
+                      alignment: Alignment.bottomRight,
+                      child: SizedBox(
+                        width: 150,
+                        height: 180,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: widget.onTimeTap,
+                        ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1533,7 +1514,10 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
                 left: 0,
                 right: 0,
                 bottom: widget.bottomInset + 14,
-                child: Center(child: _playbackBar()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Center(child: _playbackBar()),
+                ),
               ),
             // 슬로프명(우상단).
             if (widget.showSlopeChip &&
@@ -1576,6 +1560,16 @@ class _RideRoute25DViewState extends State<RideRoute25DView>
         _ctrl.stop();
       }
     });
+  }
+
+  /// 속도계 묶음의 바닥 여백 — 좁은 화면에서 재생바(가운데, 최대 520)와 가로로 겹치면
+  /// 재생바·'처음 시점' 위로 올린다. 기준은 지형 3D 뷰어(web/route3d)와 같다.
+  /// 저장(캡처) 중엔 아래 UI가 없으니 마지막 글자 밑이 바닥에서 30이 되게 내린다.
+  double _hudInset(double w) {
+    if (widget.captureController?.active ?? false) return _kCaptureHudInset;
+    final barRight = (w + math.min(w - 32, 520)) / 2;
+    final hitsBar = widget.showPlaybackBar && w - 20 - 150 < barRight + 8;
+    return widget.bottomInset + (hitsBar ? 116 : 0);
   }
 
   /// 하단 중앙 재생바(지형 OFF 패리티) — 3D 루트(지형) 뷰어 재생바와 **디자인·동작 동일**.
@@ -2115,6 +2109,9 @@ class _HudPainter extends CustomPainter {
   /// 캔버스 바닥에 떠 있는 다른 UI의 높이 — 아래에 붙는 요소를 그만큼 올린다.
   final double bottomInset;
   final double rightPad;
+
+  /// 저장본(검은 배경) — 반투명한 흰색을 더 밝게 그린다.
+  final bool bright;
   _HudPainter({
     required this.spd,
     required this.maxSpd,
@@ -2127,6 +2124,7 @@ class _HudPainter extends CustomPainter {
     this.timeRemaining = false,
     this.bottomInset = 0,
     this.rightPad = 14,
+    this.bright = false,
   });
 
   @override
@@ -2159,6 +2157,7 @@ class _HudPainter extends CustomPainter {
       durationSec,
       timeRemaining,
       progress,
+      bright,
     );
   }
 
@@ -2166,6 +2165,7 @@ class _HudPainter extends CustomPainter {
   bool shouldRepaint(covariant _HudPainter old) =>
       old.progress != progress ||
       old.spd != spd ||
+      old.bright != bright ||
       old.showScore != showScore ||
       old.showDist != showDist ||
       old.durationSec != durationSec ||
@@ -2305,6 +2305,12 @@ class _SpeedHudPainter extends CustomPainter {
       old.h.bottomInset != h.bottomInset;
 }
 
+/// 저장본에서 속도계 묶음을 띄우는 값 — 어두운 배경 속도계의 바닥 여백에 더해 글자 밑이 30.
+const double _kCaptureHudInset = 3;
+
+double _baseline(TextPainter t) =>
+    t.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+
 void _drawSpeedometer(
   Canvas canvas,
   Size size,
@@ -2325,18 +2331,24 @@ void _drawSpeedometer(
   double durationSec = 0,
   bool timeRemaining = false,
   double progress = 0,
+  // 검은 배경 저장본 — 다른 영상 위에 겹쳐 쓰므로 옅은 흰색을 또렷하게 올린다.
+  bool bright = false,
 ]) {
   final r = (math.min(size.width, size.height) * 0.17).clamp(34.0, 54.0);
+  const lineH = 20.0;
   final linesH =
-      (drawScore && finalScore > 0 ? 22.0 : 0.0) +
-      (drawDist ? 20.0 : 0.0) +
-      (durationSec > 0 ? 18.0 : 0.0);
+      (drawScore && finalScore > 0 ? lineH : 0.0) +
+      (drawDist ? lineH : 0.0) +
+      (durationSec > 0 ? lineH : 0.0);
   final cx = size.width - r - rightPad;
-  // 아래로 점수(22) + 거리(20) + 바닥 여백이 들어갈 자리를 비운다. 밝은 배경은
-  // 실제로 그리는 줄만큼만 비워 맨 아래 글자 밑이 정확히 [bottomPad]다.
+  // 아래로 점수 + 거리 + 바닥 여백이 들어갈 자리를 비운다. 밝은 배경은
+  // 실제로 그리는 줄만큼만 비워 맨 아래 글자 밑이 정확히 [bottomPad]다. 어두운 배경은
+  // 점수·거리 자리(50)를 늘 비우고, 시간 줄이 있으면 그만큼 더 올린다.
   final cy = lightBg
       ? size.height - bottomPad - linesH - 6 - r
-      : size.height - r - (50 + bottomPad);
+      : size.height -
+            r -
+            (50 + (durationSec > 0 ? lineH : 0) + bottomPad);
   final center = Offset(cx, cy);
   final ink = lightBg ? const Color(0xFF111111) : Colors.white; // 글자·바탕 원 색
   final ratio = (spd / (maxSpd <= 0 ? 1 : maxSpd)).clamp(0.0, 1.0);
@@ -2357,7 +2369,7 @@ void _drawSpeedometer(
     ..style = PaintingStyle.stroke
     ..strokeWidth = 6
     ..strokeCap = StrokeCap.round
-    ..color = ink.withValues(alpha: 0.16);
+    ..color = ink.withValues(alpha: bright ? 0.35 : 0.16);
   canvas.drawArc(rect, start, sweep, false, track);
   canvas.drawArc(
     rect,
@@ -2387,7 +2399,7 @@ void _drawSpeedometer(
         TextSpan(
           text: ' km/h',
           style: TextStyle(
-            color: ink.withValues(alpha: 0.7),
+            color: ink.withValues(alpha: bright ? 1 : 0.7),
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -2403,31 +2415,37 @@ void _drawSpeedometer(
   // 박스·테두리 없이 글자만 둔다 — 알약이 두 줄이면 계기판보다 눈에 띈다.
   double ly = cy + r + 6;
 
-  void line(List<TextSpan> spans, double h) {
-    final tp = TextPainter(
-      text: TextSpan(children: spans),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-    )..layout();
-    tp.paint(canvas, Offset(cx - tp.width / 2, ly));
-    ly += h;
-  }
-
   // 항목 이름은 왼쪽에 작게 — 숫자만 있으면 무슨 값인지 알 수 없다.
-  TextSpan title(String t) => TextSpan(
-    text: '$t   ',
-    style: TextStyle(
-      color: ink.withValues(alpha: 0.5),
-      fontSize: _kHudFont,
-      fontWeight: FontWeight.w400,
-    ),
-  );
+  // 속도계 폭의 표처럼 이름은 왼쪽 끝, 값은 오른쪽 끝에 맞춰 묶음 전체가 속도계
+  // 가운데에 온다(값이 바뀌어도 줄이 흔들리지 않는다). 지형 3D 뷰어와 같은 배치.
+  final half = math.max(r, 54.0);
+  void line(String label, List<TextSpan> value) {
+    final name = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          color: ink.withValues(alpha: bright ? 0.9 : 0.5),
+          fontSize: _kHudFont,
+          fontWeight: FontWeight.w400,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final val = TextPainter(
+      text: TextSpan(children: value),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    // 한글과 숫자는 줄 상자 높이가 달라 글자 밑선으로 맞춘다.
+    final base = math.max(_baseline(name), _baseline(val));
+    name.paint(canvas, Offset(cx - half, ly + base - _baseline(name)));
+    val.paint(canvas, Offset(cx + half - val.width, ly + base - _baseline(val)));
+    ly += lineH;
+  }
 
   // 실시간 누적점수 — "현재점수 / 획득점수"(소수 1자리).
   // 지금 값만 흰색으로 또렷하게, 목표치는 흐리게 깔아 둔다.
   if (drawScore && finalScore > 0) {
-    line([
-      title('점수'),
+    line('점수', [
       TextSpan(
         text: curScore.toStringAsFixed(1),
         style: TextStyle(
@@ -2439,12 +2457,12 @@ void _drawSpeedometer(
       TextSpan(
         text: ' / ${finalScore.toStringAsFixed(1)}',
         style: TextStyle(
-          color: ink.withValues(alpha: 0.4),
+          color: ink.withValues(alpha: bright ? 0.7 : 0.4),
           fontSize: _kHudFont,
           fontWeight: FontWeight.w600,
         ),
       ),
-    ], 22);
+    ]);
   }
 
   // 실시간 누적 거리(1000m 미만 m, 이상 km).
@@ -2452,8 +2470,7 @@ void _drawSpeedometer(
     final distStr = curDist < 1000
         ? '${curDist.round()}m'
         : '${(curDist / 1000).toStringAsFixed(2)}km';
-    line([
-      title('거리'),
+    line('거리', [
       TextSpan(
         text: distStr,
         style: TextStyle(
@@ -2462,7 +2479,7 @@ void _drawSpeedometer(
           fontWeight: FontWeight.w700,
         ),
       ),
-    ], 20);
+    ]);
   }
 
   // 소요/남은 시간(거리 아래). 탭 토글은 뷰(GestureDetector)가 처리한다.
@@ -2473,8 +2490,7 @@ void _drawSpeedometer(
     final tt = shownSec.round();
     final mm = tt ~/ 60, ss = tt % 60;
     final timeStr = '$mm:${ss.toString().padLeft(2, '0')}';
-    line([
-      title(timeRemaining ? '남은시간' : '소요시간'),
+    line(timeRemaining ? '남은시간' : '소요시간', [
       TextSpan(
         text: timeStr,
         style: TextStyle(
@@ -2483,6 +2499,6 @@ void _drawSpeedometer(
           fontWeight: FontWeight.w700,
         ),
       ),
-    ], 18);
+    ]);
   }
 }

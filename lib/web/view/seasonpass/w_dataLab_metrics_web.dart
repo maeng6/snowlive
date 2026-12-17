@@ -4,6 +4,8 @@
 /// 한곳에 모았다. 값은 라이딩 기록(RideRecord)·누적 라인(RideTrackLine)에서 뽑는다.
 library;
 
+import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart'
+    show kakaoMapLight;
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
@@ -51,6 +53,10 @@ String? dataLabMetricValue(RideRecord? r, String key) {
 String _n(double v) =>
     v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
+/// 지표 위 '스키장 · 슬로프' 제목 한 줄의 높이. 휴대폰은 같은 줄 오른쪽의 로고를
+/// 이 높이의 세로 가운데에 맞춘다.
+const double kDataLabMetricTitleH = 20;
+
 /// 어두운 캔버스 위에 떠서 선택된 지표를 보여주는 칩 묶음(세로 쌓기).
 class DataLabMetricOverlay extends StatelessWidget {
   final RideRecord? record;
@@ -63,12 +69,33 @@ class DataLabMetricOverlay extends StatelessWidget {
   /// 지표 칩 위에 얹을 '스키장 · 슬로프' 제목. 비면 숨김. 지표가 없어도 제목은 보인다.
   final String title;
 
+  /// 제목과 첫 지표 칩 사이 간격.
+  final double titleGap;
+
+  /// 제목 글자 크기. 줄 높이는 [kDataLabMetricTitleH]로 고정이라 로고와 세로 가운데가 맞는다.
+  final double titleSize;
+
+  /// 제목 색은 스노우라이브 로고([DataLabBrandLogo])와 같은 규칙이다.
+  /// 카카오 지도 위인지 — 그렇다면 밝은 일반 지도일 때 검정으로 바꾼다.
+  final bool onMap;
+
+  /// 밝은 배경(지형 3D 눈밭) 위 — 항상 검정.
+  final bool dark;
+
+  /// 검은 배경 저장본용 — 칩 바탕 없이 글자만 두어 제목과 왼쪽 끝을 맞춘다(줄 간격 10).
+  final bool plain;
+
   const DataLabMetricOverlay({
     super.key,
     required this.record,
     required this.metrics,
     this.alignEnd = true,
     this.title = '',
+    this.titleGap = 6,
+    this.titleSize = 16,
+    this.onMap = false,
+    this.dark = false,
+    this.plain = false,
   });
 
   @override
@@ -78,7 +105,7 @@ class DataLabMetricOverlay extends StatelessWidget {
     for (final def in kDataLabMetricDefs) {
       if (!metrics.contains(def.$1)) continue;
       final v = dataLabMetricValue(record, def.$1);
-      rows.add(_chip(def.$2, v ?? '-'));
+      rows.add(plain ? _plainRow(def.$2, v ?? '-') : _chip(def.$2, v ?? '-'));
     }
     final hasTitle = title.trim().isNotEmpty;
     if (rows.isEmpty && !hasTitle) return const SizedBox.shrink();
@@ -92,31 +119,62 @@ class DataLabMetricOverlay extends StatelessWidget {
       children: [
         // 스키장 · 슬로프명 — 지표 위(지표 없으면 첫 지표 자리).
         if (hasTitle) ...[
-          Text(
-            title.trim(),
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: 14,
-              color: SDSColor.snowliveWhite,
-              shadows: const [
-                Shadow(
-                  color: Color(0x80000000),
-                  blurRadius: 4,
-                  offset: Offset(0, 1),
-                ),
-              ],
-            ),
-          ),
-          if (rows.isNotEmpty) const SizedBox(height: 6),
+          if (onMap && !dark)
+            ValueListenableBuilder<bool>(
+              valueListenable: kakaoMapLight,
+              builder: (_, light, __) => _titleLine(light),
+            )
+          else
+            _titleLine(dark),
+          if (rows.isNotEmpty) SizedBox(height: titleGap),
         ],
         for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) const SizedBox(height: 4),
+          if (i > 0) SizedBox(height: plain ? 10 : 4),
           rows[i],
         ],
       ],
     );
   }
 
+  Widget _titleLine(bool black) => Text(
+    title.trim(),
+    style: SDSTextStyle.bold.copyWith(
+      fontSize: titleSize,
+      height: kDataLabMetricTitleH / titleSize,
+      leadingDistribution: TextLeadingDistribution.even,
+      color: black ? SDSColor.gray900 : SDSColor.snowliveWhite,
+      // 검정 글씨는 밝은 배경 위라 그림자를 두지 않는다.
+      shadows: black
+          ? null
+          : const [
+              Shadow(
+                color: Color(0x80000000),
+                blurRadius: 4,
+                offset: Offset(0, 1),
+              ),
+            ],
+    ),
+  );
+
   Widget _chip(String label, String value) => dataLabMetricChip(label, value);
+
+  /// 줄 높이를 글자 크기와 같게 두어 줄 사이 간격이 글자 사이 간격과 같다.
+  Widget _plainRow(String label, String value) {
+    TextStyle style(TextStyle base, double opacity) => base.copyWith(
+      fontSize: 12,
+      height: 1,
+      leadingDistribution: TextLeadingDistribution.even,
+      color: SDSColor.snowliveWhite.withOpacity(opacity),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: style(SDSTextStyle.regular, 0.9)),
+        const SizedBox(width: 8),
+        Text(value, style: style(SDSTextStyle.bold, 1)),
+      ],
+    );
+  }
 }
 
 /// 지표 값 칩 한 개 — 검정 72% · 라운드 8 · 이름 12 regular(흰 70%) + 값 12 bold.

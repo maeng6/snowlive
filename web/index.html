@@ -126,6 +126,9 @@
         if(!S){ res(); return; }
         try{
           var arr = (bytes instanceof Uint8ClampedArray) ? bytes : new Uint8ClampedArray(bytes.buffer ? bytes.buffer : bytes);
+          // Flutter rawRgba는 색에 알파가 이미 곱해진 값이라, 불투명으로만 바꾸면 검정 위 합성 결과와 같다.
+          // 그대로 그리면 알파가 한 번 더 곱해져 반투명한 흰 글자·원이 거의 검정이 된다.
+          for(var ai=3; ai<arr.length; ai+=4) arr[ai]=255;
           var id = new ImageData(arr, w, h);
           S.tctx.putImageData(id, 0, 0);
           S.cctx.fillStyle = '#000000'; S.cctx.fillRect(0,0,S.W,S.H);
@@ -590,8 +593,8 @@
       // 하단 — 이미지/영상 토글 바로 위. 화면이 토글 위치(panelBottom = 토글 바닥 + 높이 + 간격)를
       // 넘기면 그대로, 없으면 140.
       var _pb=(typeof panelBottom==='number'&&isFinite(panelBottom))?panelBottom:140;
-      // 디자인은 3D 루트(지형) 재생 바와 같다: 반투명 흰 유리 알약(블러) · 회색 트랙에 지나온 쪽만
-      // 스노우라이브 블루 · 흰 테두리 파란 손잡이. 가운데 정렬, 최대 520.
+      // 디자인은 같은 지도 위 재생바(RidePlaybackBar blur:false)와 같다: 흰 92% 바탕 · 회색 트랙에 지나온 쪽만
+      // 스노우라이브 블루 · 흰 테두리 파란 손잡이. 가운데 정렬, 폭도 재생바와 같다(최대 520에서 좌우 여백 16씩 뺀 488).
       if(!document.getElementById('sn-bg-style')){
         var st=document.createElement('style'); st.id='sn-bg-style';
         st.textContent='.sn-bg-panel input[type=range]{flex:1;min-width:0;-webkit-appearance:none;appearance:none;height:16px;background:transparent;cursor:pointer;--p:0%;margin:0}'+
@@ -602,9 +605,9 @@
           '.sn-bg-panel input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#3D83ED;border:2px solid #fff;box-shadow:0 1px 3px rgba(10,26,58,.25)}';
         document.head.appendChild(st);
       }
-      panel.style.cssText='position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100% - 32px),520px);bottom:'+_pb+'px;z-index:30;display:none;'+
-        'box-sizing:border-box;padding:10px 14px 14px;border-radius:22px;background:rgba(255,255,255,.62);'+
-        'backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.7);'+
+      panel.style.cssText='position:absolute;left:50%;transform:translateX(-50%);width:min(calc(100% - 32px),488px);bottom:'+_pb+'px;z-index:30;display:none;'+
+        'box-sizing:border-box;padding:10px 14px 14px;border-radius:22px;background:rgba(255,255,255,.92);'+
+        'border:1px solid rgba(255,255,255,.7);'+
         'box-shadow:0 6px 24px rgba(60,45,30,.08);flex-direction:column;align-items:stretch;gap:10px';
       var lab=document.createElement('span'); lab.textContent='진하기';
       lab.style.cssText='font:600 13px Pretendard,sans-serif;color:#0A1A3A;white-space:nowrap';
@@ -1034,10 +1037,9 @@
     function paintLogo(g, W, H, lw){
       var im=window._snLogoImg; if(!im||!im.complete||!im.naturalWidth) return;
       lw=lw||1;
-      // 저장 화면(인앱 모바일)의 로고와 **같은 자리·크기**: 오른쪽 '위', 폭 132px, top 78px, right 16px
-      // (DataLabBrandLogo width=kDataLabBrandLogoMobileW=132, Positioned top=_metricValuesTop=16+32+30=78, right=16).
-      // 캔버스는 화면 px를 lw(=Q)배로 키우므로 그대로 ×lw 한다.
-      var w=132*lw, h=w*im.naturalHeight/im.naturalWidth, right=16*lw, top=78*lw;
+      // 오른쪽 위, 폭은 모바일 화면과 같은 132. 저장본엔 버튼 줄이 없어 여백은 위 30 · 좌우 20이고,
+      // 왼쪽 제목 줄(높이 20)과 세로 가운데를 맞춘다. 캔버스는 화면 px를 lw(=Q)배로 키우므로 ×lw 한다.
+      var w=132*lw, h=w*im.naturalHeight/im.naturalWidth, right=20*lw, top=30*lw+(20*lw-h)/2;
       var x=W-right-w, y=top;
       // 밝은 일반 지도(ROADMAP)면 흰 로고가 묻힌다 → 검정으로 칠해 그림자 없이 얹는다.
       if(_snMapTypeKey()==='ROADMAP'){
@@ -1121,32 +1123,35 @@
       paintLogo(g, W, H, lw);
       paintMetrics(g, W, H, lw);
     }
-    // 켜둔 지표 칩(라벨+값)을 왼쪽 위에 — 화면 오버레이(DataLabMetricOverlay)와 **완전히 같은
-    // 자리·스펙**으로 그린다: Positioned(left:12, top:_metricValuesTop=78), 칩 간격 4,
+    // 켜둔 지표 칩(라벨+값)을 왼쪽 위에 — 모양은 모바일 화면 오버레이(DataLabMetricOverlay)와 같고,
+    // 자리만 저장본 여백(위 30 · 좌우 20)을 쓴다. 제목 16 bold(줄 20) · 제목~칩 20 · 칩 높이 29 · 칩 간격 4,
     // 칩 = 검정 0.72 · 라운드 8 · 패딩 가로10/세로6 · 라벨 12 regular(흰 70%) + 간격 8 + 값 12 bold(흰).
     // 캔버스는 화면 px를 lw(=Q)배로 키우므로 모든 치수에 ×lw.
     function paintMetrics(g, W, H, lw){
       var lines = window._snSaveMetrics || [];
       var title = window._snSaveTitle || '';
       if((!lines.length) && !title) return;
-      var fs=12*lw, padH=10*lw, padV=6*lw, gap=4*lw, left=12*lw, top=78*lw, ig=8*lw, rad=8*lw;
+      var fs=12*lw, padH=10*lw, padV=6*lw, gap=4*lw, left=20*lw, top=30*lw, ig=8*lw, rad=8*lw;
       g.save(); g.textBaseline='middle';
       var y=top;
-      // 스키장 · 슬로프명 — 지표 위(지표 없으면 첫 지표 자리)에 흰 글자로.
+      // 스키장 · 슬로프명 — 색은 로고와 같은 규칙: 밝은 일반 지도면 검정(그림자 없음), 아니면 흰색.
       if(title){
-        g.font='700 '+(13*lw)+'px Pretendard,sans-serif';
-        g.textAlign='left'; g.textBaseline='top';
-        g.shadowColor='rgba(0,0,0,0.5)'; g.shadowBlur=4*lw; g.shadowOffsetY=1*lw;
-        g.fillStyle='#fff'; g.fillText(title, left, y);
+        var dark=_snMapTypeKey()==='ROADMAP';
+        g.font='700 '+(16*lw)+'px Pretendard,sans-serif';
+        g.textAlign='left'; g.textBaseline='alphabetic';
+        if(!dark){ g.shadowColor='rgba(0,0,0,0.5)'; g.shadowBlur=4*lw; g.shadowOffsetY=1*lw; }
+        var tm=g.measureText(title);
+        g.fillStyle=dark?'#111111':'#fff';
+        g.fillText(title, left, y+10*lw+(tm.actualBoundingBoxAscent-tm.actualBoundingBoxDescent)/2);
         g.shadowColor='transparent'; g.shadowBlur=0; g.shadowOffsetY=0;
         g.textBaseline='middle';
-        y += 13*lw + 8*lw;
+        y += 20*lw + 20*lw;
       }
       for(var i=0;i<lines.length;i++){
         var label=(lines[i][0]||''), value=(lines[i][1]||'');
         g.font='400 '+fs+'px Pretendard,sans-serif'; var lw0=g.measureText(label).width;
         g.font='700 '+fs+'px Pretendard,sans-serif'; var vw=value?g.measureText(value).width:0;
-        var chipW=padH*2+lw0+(value?ig+vw:0), chipH=padV*2+fs*1.25;
+        var chipW=padH*2+lw0+(value?ig+vw:0), chipH=29*lw;
         g.fillStyle='rgba(0,0,0,0.72)';
         var x=left;
         g.beginPath();
