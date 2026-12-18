@@ -101,8 +101,9 @@ class RoutePlaybackBar extends StatelessWidget {
               ),
               child: Slider(
                 value: f,
-                onChangeStart:
-                    onSeekStart == null ? null : (_) => onSeekStart!(),
+                onChangeStart: onSeekStart == null
+                    ? null
+                    : (_) => onSeekStart!(),
                 onChanged: onSeek,
                 onChangeEnd: onSeekEnd,
               ),
@@ -112,7 +113,8 @@ class RoutePlaybackBar extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               '${_fmt(timeRemaining ? dur * (1 - f) : dur * f)} / ${_fmt(dur)}',
-              style: SDSTextStyle.medium.copyWith(
+              style: SDSTextStyle.regular.copyWith(
+                fontWeight: FontWeight.w500,
                 fontSize: 11,
                 color: SDSColor.gray500,
               ),
@@ -136,7 +138,8 @@ class RoutePlaybackBar extends StatelessWidget {
                     const SizedBox(width: 2),
                     Text(
                       '처음 시점',
-                      style: SDSTextStyle.medium.copyWith(
+                      style: SDSTextStyle.regular.copyWith(
+                        fontWeight: FontWeight.w500,
                         fontSize: 12,
                         color: SDSColor.gray900,
                       ),

@@ -110,6 +110,22 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
   Completer<({Uint8List bytes, String mime})?>? _recCompleter;
   void Function(int)? _recOnProgress;
 
+  /// 녹화 무응답 감시 — 진행률이 올 때마다 다시 잰다.
+  Timer? _recWatch;
+
+  /// 뷰어가 [_kRecIdle] 동안 아무 신호(진행률·결과)도 안 보내면 녹화를 실패로 닫는다.
+  /// 예전엔 전체 5분 고정이라, 오래 걸리는 1배속 영상은 정상 진행 중에도 끊겨 저장이 안 됐다.
+  static const _kRecIdle = Duration(seconds: 90);
+
+  void _armRecWatch() {
+    _recWatch?.cancel();
+    final c = _recCompleter;
+    if (c == null) return;
+    _recWatch = Timer(_kRecIdle, () {
+      if (identical(_recCompleter, c) && !c.isCompleted) _completeRecord(null);
+    });
+  }
+
   Future<({Uint8List bytes, String mime})?> _record(
       {void Function(int)? onProgress}) {
     if (_recCompleter != null) return _recCompleter!.future;
@@ -121,11 +137,9 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       _frame?.style.pointerEvents = 'none';
     } catch (_) {}
     _post({'type': 'route3d-record'});
-    // 최후 안전망 — 뷰어가 어떤 이유로도 응답하지 않으면 오버레이가 영구히 멈추지 않게 닫는다
-    // (정상: WebCodecs 즉시 / MediaRecorder 최대 3분 + 변환). 5분이면 모든 정상 경로를 덮는다.
-    Timer(const Duration(minutes: 5), () {
-      if (identical(_recCompleter, c) && !c.isCompleted) _completeRecord(null);
-    });
+    // 최후 안전망 — 뷰어가 응답을 멈추면(진행률이 [_kRecIdle] 동안 안 오면) 오버레이가 영구히
+    // 멈추지 않게 닫는다. 진행 중이면 길어도(1배속) 끊지 않는다.
+    _armRecWatch();
     return c.future;
   }
 
@@ -139,6 +153,8 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
     final c = _recCompleter;
     _recCompleter = null;
     _recOnProgress = null;
+    _recWatch?.cancel();
+    _recWatch = null;
     try {
       _frame?.style.pointerEvents = '';
     } catch (_) {}
@@ -234,6 +250,7 @@ class _DataLabTerrain3DViewState extends State<DataLabTerrain3DView> {
       if (data['type'] == 'route3d-time-toggle') widget.onTimeTap?.call();
       // 영상 저장 — 진행률·결과(webm data URL)를 받는다.
       if (data['type'] == 'route3d-record-progress') {
+        if (_recCompleter != null) _armRecWatch(); // 진행 중 — 무응답 감시 다시 재기
         _recOnProgress?.call((data['value'] as num?)?.toInt() ?? 0);
       }
       if (data['type'] == 'route3d-video') {

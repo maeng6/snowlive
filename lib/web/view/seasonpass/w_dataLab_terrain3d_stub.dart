@@ -7,10 +7,12 @@ import 'package:flutter/widgets.dart';
 class DataLabTerrain3DView extends StatelessWidget {
   /// 웹 전용(영상 저장) — 비웹에서는 항상 없음/null.
   static bool get hasActiveTerrain => false;
-  static Future<Uint8List?> recordActiveTerrain({void Function(int)? onProgress}) =>
-      Future<Uint8List?>.value(null);
+  static Future<({Uint8List bytes, String mime})?> recordActiveTerrain({
+    void Function(int)? onProgress,
+  }) => Future<({Uint8List bytes, String mime})?>.value(null);
   static void cancelActiveRecord() {}
   static void setActiveSaveMetrics(List<List<String>> lines) {}
+  static void setActiveSaveTitle(String title) {}
 
   final RideDetail detail;
   final String slopeKey;
@@ -24,6 +26,13 @@ class DataLabTerrain3DView extends StatelessWidget {
 
   /// 속도계 오른쪽 여백(px).
   final double hudRight;
+
+  // 웹 버전([w_dataLab_terrain3d_web.dart])과 생성자를 맞춘다(비웹에서는 쓰지 않음).
+  final bool showTerrainBg;
+  final double durationSec;
+  final bool timeRemaining;
+  final VoidCallback? onTimeTap;
+
   const DataLabTerrain3DView({
     super.key,
     required this.detail,
@@ -34,6 +43,10 @@ class DataLabTerrain3DView extends StatelessWidget {
     this.follow = false,
     this.logoBottom = 20,
     this.hudRight = 20,
+    this.showTerrainBg = true,
+    this.durationSec = 0,
+    this.timeRemaining = false,
+    this.onTimeTap,
   });
 
   @override

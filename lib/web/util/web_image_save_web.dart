@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:web/web.dart' as web;
 
+import 'web_in_app.dart';
+
 /// 앱 인앱 웹뷰가 주입한 저장 채널(webview_flutter JavaScriptChannel 'SnowliveSave').
 /// 없으면(일반 브라우저) undefined → null.
 @JS('SnowliveSave')
@@ -32,6 +34,51 @@ bool postSaveToAppBridge({
     return true;
   } catch (e) {
     debugPrint('[Save] 앱 브릿지 전송 실패: $e');
+    return false;
+  }
+}
+
+/// 나눠 보내기 한 조각 크기(원본 바이트). base64로 ~700KB — 웹뷰 채널이 무리 없이 넘긴다.
+const int _kBridgeChunk = 512 * 1024;
+
+/// 인앱 웹뷰로 바이트를 넘긴다. 앱이 나눠 받기를 지원하면([webAppSaveChunked]) 조각으로
+/// 나눠 보내고, 아니면(구버전 앱) 예전처럼 한 번에 보낸다. 넘겼으면 true.
+///
+/// 1배속 영상처럼 큰 파일을 base64 문자열 하나로 보내면 웹뷰 채널·메모리에서 터져
+/// 저장이 안 됐다(앱 스낵바조차 안 뜸). 조각 사이마다 양보해 화면도 멈추지 않는다.
+Future<bool> _postToAppBridge({
+  required Uint8List bytes,
+  required String filename,
+  required String mime,
+}) async {
+  if (_snowliveSaveChannel == null) return false;
+  if (!webAppSaveChunked() || bytes.length <= _kBridgeChunk) {
+    return postSaveToAppBridge(bytes: bytes, filename: filename, mime: mime);
+  }
+  try {
+    final ch = _snowliveSaveChannel! as _SaveChannel;
+    final id = '${DateTime.now().microsecondsSinceEpoch}';
+    ch.postMessage(jsonEncode({
+      'op': 'begin',
+      'id': id,
+      'filename': filename,
+      'mime': mime,
+      'size': bytes.length,
+    }));
+    for (var o = 0; o < bytes.length; o += _kBridgeChunk) {
+      final end =
+          (o + _kBridgeChunk < bytes.length) ? o + _kBridgeChunk : bytes.length;
+      ch.postMessage(jsonEncode({
+        'op': 'part',
+        'id': id,
+        'b64': base64Encode(Uint8List.sublistView(bytes, o, end)),
+      }));
+      await Future<void>.delayed(Duration.zero);
+    }
+    ch.postMessage(jsonEncode({'op': 'end', 'id': id}));
+    return true;
+  } catch (e) {
+    debugPrint('[Save] 앱 브릿지(나눠 보내기) 실패: $e');
     return false;
   }
 }
@@ -77,7 +124,7 @@ Future<WebImageSaveResult> saveWebPngToDevice({
   required String filename,
 }) async {
   // 앱 인앱 웹뷰면 네이티브 갤러리 저장으로(캡쳐화면 노출·다운로드 실패 방지).
-  if (postSaveToAppBridge(
+  if (await _postToAppBridge(
       bytes: bytes, filename: filename, mime: 'image/png')) {
     return WebImageSaveResult.savedViaApp;
   }
@@ -151,7 +198,7 @@ Future<WebImageSaveResult> saveWebBytesToDevice({
 }) async {
   // 앱 인앱 웹뷰면 네이티브 갤러리 저장으로(이미지·영상 공통).
   if (viaGallery &&
-      postSaveToAppBridge(bytes: bytes, filename: filename, mime: mime)) {
+      await _postToAppBridge(bytes: bytes, filename: filename, mime: mime)) {
     return WebImageSaveResult.savedViaApp;
   }
   // 파일로 넘기는 경로: 공유시트 우선(모든 플랫폼) → 안 되면 다운로드.

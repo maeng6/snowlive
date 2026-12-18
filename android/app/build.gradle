@@ -19,12 +19,12 @@ if (flutterRoot == null) {
 
 def flutterVersionCode = localProperties.getProperty('flutter.versionCode')
 if (flutterVersionCode == null) {
-    flutterVersionCode = '122'
+    flutterVersionCode = '126'
 }
 
 def flutterVersionName = localProperties.getProperty('flutter.versionName')
 if (flutterVersionName == null) {
-    flutterVersionName = '3.8.6'
+    flutterVersionName = '3.9.0'
 }
 
 Project background_geolocation = project(':flutter_background_geolocation')

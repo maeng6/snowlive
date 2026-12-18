@@ -823,9 +823,9 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
         const SizedBox(height: 16),
         _guideTitle('눈송이 상점 이용하기'),
         const SizedBox(height: 8),
-        _guideBody('획득한 눈송이로 경품을 교환할 수 있어요.\n호크 리프트 옆 눈송이 상점을 방문해 주세요.'),
+        _guideBody('1. 앱에서 모은 눈송이 확인\n2. 호크 리프트 옆 눈송이 상점 부스 방문\n3. 눈송이로 확률 게임 참여 → 경품 현장 수령!'),
         const SizedBox(height: 8),
-        _guideBody('경품 교환 후 취소 및 변경이 불가능하니\n신중하게 골라주세요!', accent: true),
+        _guideBody('*경품 목록은 스노우라이브 앱에서 지금 바로 확인해보세요!', accent: true),
       ]);
 
   // ── 함께 하는 브랜드

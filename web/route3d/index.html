@@ -1269,13 +1269,26 @@ window.__demo = { scene, camera, mat, sun, setProg, resetView, controls, marker,
 // 재생하면서 캔버스를 녹화해 webm(data URL)로 돌려준다. 진행률은 route3d-record-progress 로 알린다.
 // WebCodecs 오프스크린 인코딩 — prog를 프레임마다 결정적으로 돌려 CPU 속도로 인코딩(실시간보다 빠름).
 // 영상 길이(durMs=라이딩시간/배속)·배속은 그대로. 미지원이면 null → MediaRecorder 폴백.
+// 영상 길이별 인코딩 계획 — 1배속처럼 긴 영상은 파일이 수백 MB가 돼 메모리에 못 담고
+// (mp4를 통째로 메모리에 쌓는다) 앱 저장(바이트 전달)에서도 터졌다. 길수록 비트레이트·해상도·
+// 프레임을 낮춰 파일을 대략 64MB 안으로 묶는다. 짧은 영상(≈8배속)은 예전과 같다.
+function _capPlan(durMs){
+  const sec = Math.max(1, durMs/1000), long = sec > 90;
+  return {
+    fps: sec > 60 ? 24 : 30,
+    maxLong: long ? 1280 : 1920, maxShort: long ? 720 : 1080,
+    // 바닥 1.5Mbps(720p·24fps면 화면 확인용으로 충분) — 5분 영상 ≈ 56MB.
+    bitrate: Math.round(Math.max(1500000, Math.min(16000000, 512e6/sec))),
+  };
+}
 async function _encode3dMp4(durMs, fps){
   if(!(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer)) return null;
   const gl = renderer.domElement;
+  const plan = _capPlan(durMs); fps = plan.fps; const BR = plan.bitrate;
   // 인코더 캔버스 해상도 — 전체화면×DPR이면 H.264 레벨 상한을 넘겨 인코더가 flush에서 막힌다.
-  // 긴 변 1920·짧은 변 1080 박스에 맞춰 축소하고(짝수), 그 해상도를 지원하는 코덱 레벨을 고른다.
+  // 긴 변 1920·짧은 변 1080 박스(긴 영상은 1280·720)에 맞춰 축소하고(짝수), 그 해상도를 지원하는 코덱 레벨을 고른다.
   const W0 = gl.width, H0 = gl.height;
-  const scale = Math.min(1, 1920/Math.max(W0,H0), 1080/Math.min(W0,H0));
+  const scale = Math.min(1, plan.maxLong/Math.max(W0,H0), plan.maxShort/Math.min(W0,H0));
   const W = Math.max(2, Math.round(W0*scale/2)*2), H = Math.max(2, Math.round(H0*scale/2)*2);
   // 프레임 크기(매크로블록)에 맞는 **최소 H.264 레벨**부터 후보로. 레벨이 낮으면(42001f=3.1)
   // 세로 큰 해상도에서 하드웨어 인코더가 터져 MediaRecorder(webm) 폴백→갤러리 저장 실패가 된다.
@@ -1285,7 +1298,7 @@ async function _encode3dMp4(durMs, fps){
   const CANDS = ['avc1.4200'+_lv,'avc1.6400'+_lv,'avc1.4d00'+_lv,'avc1.420033','avc1.640033','avc1.420034','avc1.640034'];
   let codec = null;
   for(const c of CANDS){
-    try { const s = await VideoEncoder.isConfigSupported({ codec:c, width:W, height:H, bitrate:16000000, framerate:fps });
+    try { const s = await VideoEncoder.isConfigSupported({ codec:c, width:W, height:H, bitrate:BR, framerate:fps });
       if(s && s.supported){ codec = c; break; } } catch(_){}
   }
   if(!codec) return null;
@@ -1293,7 +1306,7 @@ async function _encode3dMp4(durMs, fps){
   try {
     muxer = new Mp4Muxer.Muxer({ target:new Mp4Muxer.ArrayBufferTarget(), video:{ codec:'avc', width:W, height:H }, fastStart:'in-memory' });
     enc = new VideoEncoder({ output:(c,m)=>{ try{ muxer.addVideoChunk(c,m); }catch(e){ encErr = e; } }, error:(err)=>{ encErr = err; console.log('enc err', err); } });
-    enc.configure({ codec, width:W, height:H, bitrate:16000000, framerate:fps });
+    enc.configure({ codec, width:W, height:H, bitrate:BR, framerate:fps });
   } catch(_){ return null; }
   const comp = document.createElement('canvas'); comp.width = W; comp.height = H;
   const cctx = comp.getContext('2d');
@@ -1314,11 +1327,12 @@ async function _encode3dMp4(durMs, fps){
     const hud = document.getElementById('hud2d'); if(hud && hud.width){ try{ cctx.drawImage(hud,0,0,W,H); }catch(_){} }
     let vf; try{ vf = new VideoFrame(comp, { timestamp:Math.round(i*us), duration:Math.round(us) }); }
     catch(e){ try{enc.close();}catch(_){} return null; }
-    try{ enc.encode(vf, { keyFrame:(i % Math.round(fps) === 0) }); }catch(e){ vf.close(); try{enc.close();}catch(_){} return null; }
+    try{ enc.encode(vf, { keyFrame:(i % Math.round(fps*2) === 0) }); }catch(e){ vf.close(); try{enc.close();}catch(_){} return null; }
     vf.close();
     // 99%까지만 루프에서 알리고, 100%는 blob이 실제로 나온 뒤(핸들러)에만 — 먹통 오해 방지.
     parent.postMessage({ type:'route3d-record-progress', value:Math.min(99, Math.round(i/total*100)) }, location.origin);
-    if(enc.encodeQueueSize>6) await new Promise(r=>setTimeout(r,0));
+    // 큐가 밀리거나 몇 프레임마다 양보 — 그래야 부모 화면(진행률 %·취소)이 멈추지 않는다.
+    if(enc.encodeQueueSize>6 || i%8===7) await new Promise(r=>setTimeout(r,0));
   }
   // flush가 끝나지 않으면(인코더 교착) 영원히 대기하지 않도록 워치독 — 타임아웃 시 폴백.
   try {
@@ -1382,7 +1396,9 @@ addEventListener('message', (e) => {
     const stream = _recComp.captureStream(fps);
     const pick = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(t => MediaRecorder.isTypeSupported(t)) || 'video/webm';
-    const rec = new MediaRecorder(stream, { mimeType: pick, videoBitsPerSecond: 12000000 });
+    // 길수록 비트레이트를 낮춘다(1배속 긴 영상이 수백 MB가 돼 저장에서 터지지 않게).
+    const _vbr = Math.round(Math.max(1500000, Math.min(12000000, 512e6/Math.max(1, _durMs/1000))));
+    const rec = new MediaRecorder(stream, { mimeType: pick, videoBitsPerSecond: _vbr });
     const chunks = [];
     rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
     rec.onstop = () => {
@@ -1401,7 +1417,8 @@ addEventListener('message', (e) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       rec.start();
       playing = true; try{ setPlayIcon(true); }catch(_){}
-      const t0 = performance.now(), maxMs = 180000;
+      // 안전 상한 — 영상 길이 + 30초(예전 3분 고정이라 1배속 긴 라이딩은 중간에 잘렸다).
+      const t0 = performance.now(), maxMs = Math.max(180000, _durMs + 30000);
       const watch = setInterval(() => {
         const p = Math.max(0, Math.min(1, prog));
         parent.postMessage({ type:'route3d-record-progress', value: Math.round(p*100) }, location.origin);

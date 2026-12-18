@@ -23,3 +23,23 @@ bool webIsInApp() {
 }
 
 bool _inApp = false;
+
+/// 앱이 **나눠 받기 저장**(큰 영상을 조각으로 받아 파일에 이어 쓰기)을 지원하는지.
+/// 앱이 URL에 `sv=2`를 붙여 알린다(구버전 앱은 없음 → 한 번에 보내기).
+/// [webIsInApp]처럼 한 번 확인되면 페이지가 살아 있는 동안 유지한다.
+bool webAppSaveChunked() {
+  if (_saveV2) return true;
+  try {
+    final b = Uri.base;
+    if (b.queryParameters['sv'] == '2') return _saveV2 = true;
+    final frag = b.fragment;
+    final qi = frag.indexOf('?');
+    if (qi >= 0 &&
+        Uri.splitQueryString(frag.substring(qi + 1))['sv'] == '2') {
+      return _saveV2 = true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+bool _saveV2 = false;
