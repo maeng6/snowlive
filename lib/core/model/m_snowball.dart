@@ -230,6 +230,18 @@ class SnowballShopItem {
   }
 }
 
+/// 눈송이 상점 화면용 헬퍼. 가격은 [하얀, 황금] 순서로 내려온다(summary와 같은 순서).
+extension SnowballShopItemX on SnowballShopItem {
+  /// 현장 게임(눈송이 페이로 결제하고 참여) 여부. null이면 경품으로 본다.
+  bool get isGame => isFieldGame == true;
+  int get whitePrice =>
+      (price != null && price!.isNotEmpty) ? (price![0].snowballCount ?? 0) : 0;
+  int get goldPrice =>
+      (price != null && price!.length > 1) ? (price![1].snowballCount ?? 0) : 0;
+  /// 하얀·황금 눈송이가 모두 0개면 가격 줄을 숨긴다.
+  bool get hasPrice => whitePrice > 0 || goldPrice > 0;
+}
+
 // -----------------------------
 // 구매 기록
 // -----------------------------

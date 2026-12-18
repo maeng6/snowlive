@@ -11,8 +11,8 @@ import 'package:get/get.dart';
 
 /// 웹 눈송이 상점 홈 — `#/snowball-market`.
 /// 앱 [SnowballMarketHomeView]와 동일한 구성·문구·애셋을 세로(폰) 레이아웃으로 재현.
-/// 순서: 히어로 → 브랜드 미션 → 내가 획득한 눈송이 → 교환 가능한 경품(그리드, '참여 방법'
-/// 시트) → 함께 하는 브랜드 → 안내사항.
+/// 순서: 히어로 → 브랜드 미션 → 내가 획득한 눈송이 → 참여 가능한 게임 → 수령 가능한 경품
+/// (그리드, '참여 방법' 시트) → 함께 하는 브랜드 → 안내사항.
 ///
 /// 앱과 다른 점은 하단 버튼 하나다. 웹에는 `눈송이 pay`가 없고 `눈송이 상점 참여하기`가
 /// 스노우라이브 앱으로 보낸다(눈송이는 앱에서 라이브를 켜야 모인다).
@@ -134,7 +134,7 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
 
   // ── 넓은 화면 배치
   // 1행: 히어로(폰 폭 그대로) | 내가 획득한 눈송이 + 참여 버튼
-  // 2행: 브랜드 미션 카드(가로) → 경품 6열 → 브랜드 4열 → 안내사항
+  // 2행: 브랜드 미션 카드(가로) → 게임·경품 6열 → 브랜드 4열 → 안내사항
   List<Widget> _wideChildren() {
     return [
       Padding(
@@ -564,42 +564,64 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
     );
   }
 
-  // ── 교환 가능한 경품: 타이틀 줄 오른쪽 '참여 방법' 링크 + 3열 그리드(앱과 동일)
+  // ── 참여 가능한 게임 → 수령 가능한 경품 (앱과 동일)
+  // 현장에서 눈송이 페이로 결제하고 참여하는 게임(`is_field_game`)과 경품을 구역으로 나눈다.
+  // '참여 방법' 링크는 첫 구역 타이틀 줄 오른쪽. 게임이 없으면 게임 구역을 숨기고 링크는 경품 구역으로.
   Widget _prizeSection({int columns = 3, double hPad = 16}) {
+    return Obx(() {
+      final hasGames = vm.shopItems.any((e) => e.isGame);
+      final showGames = hasGames || vm.isLoading.value;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (showGames) ...[
+          _itemSection('참여 가능한 게임', games: true, columns: columns, hPad: hPad, guideLink: true),
+          const SizedBox(height: 32),
+        ],
+        _itemSection('수령 가능한 경품',
+            games: false, columns: columns, hPad: hPad, guideLink: !showGames),
+      ]);
+    });
+  }
+
+  Widget _itemSection(String title,
+      {required bool games, required int columns, required double hPad, bool guideLink = false}) {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: hPad),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('교환 가능한 경품',
-              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _openGuideSheet,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(children: [
-                  Text('참여 방법',
-                      style: SDSTextStyle.bold
-                          .copyWith(fontSize: 13, color: Colors.white.withOpacity(0.7))),
-                  const SizedBox(width: 4),
-                  Icon(Icons.arrow_forward_ios_rounded,
-                      size: 12, color: Colors.white.withOpacity(0.7)),
-                ]),
-              ),
-            ),
-          ),
+          Text(title,
+              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+          if (guideLink) _guideLink(),
         ]),
         const SizedBox(height: 16),
-        _prizeGrid(columns),
+        _prizeGrid(columns, games: games),
       ]),
     );
   }
 
-  Widget _prizeGrid(int columns) {
+  Widget _guideLink() {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _openGuideSheet,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Text('참여 방법',
+                style: SDSTextStyle.bold
+                    .copyWith(fontSize: 13, color: Colors.white.withOpacity(0.7))),
+            const SizedBox(width: 4),
+            Icon(Icons.arrow_forward_ios_rounded,
+                size: 12, color: Colors.white.withOpacity(0.7)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _prizeGrid(int columns, {required bool games}) {
     return Obx(() {
-      final items = vm.shopItems.toList();
+      final items = vm.shopItems.where((e) => e.isGame == games).toList();
       if (vm.isLoading.value && items.isEmpty) {
         return const Padding(
           padding: EdgeInsets.symmetric(vertical: 40),
@@ -615,27 +637,27 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 40),
           child: Center(
-            child: Text('준비 중인 경품이 없어요',
+            child: Text(games ? '준비 중인 게임이 없어요' : '준비 중인 경품이 없어요',
                 style: SDSTextStyle.regular
                     .copyWith(fontSize: 14, color: Colors.white.withOpacity(0.6))),
           ),
         );
       }
       return Column(children: [
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: columns > 3 ? 16 : 10,
-            childAspectRatio: 0.72, // 이미지(정사각) + 상품명 2줄 기준
-          ),
-          itemCount: items.length,
-          itemBuilder: (_, i) => _prizeCard(items[i]),
-        ),
-        if (vm.isMoreLoading.value)
+        // 고정 비율 그리드 대신 줄마다 내용 높이에 맞춘다(앱과 동일, 빈 여백 방지).
+        for (var i = 0; i < items.length; i += columns) ...[
+          if (i > 0) const SizedBox(height: 16),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (var c = 0; c < columns; c++) ...[
+              if (c > 0) SizedBox(width: columns > 3 ? 16 : 10),
+              Expanded(
+                child: i + c < items.length ? _prizeCard(items[i + c]) : const SizedBox.shrink(),
+              ),
+            ],
+          ]),
+        ],
+        // 다음 페이지 로딩 표시는 마지막(경품) 구역에만.
+        if (!games && vm.isMoreLoading.value)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(
@@ -649,9 +671,17 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
     });
   }
 
-  /// 그리드 한 칸: 정사각 이미지 + 상품명(앱처럼 가격·잔여 수량은 숨김). 품절이면 어둡게 덮는다.
+  /// 그리드 한 칸: 정사각 이미지 + 상품명 + 눈송이 가격(하얀·황금, 둘 다 0이면 숨김).
+  /// 잔여 수량은 앱처럼 숨기고, 품절이면 어둡게 덮는다.
   Widget _prizeCard(SnowballShopItem item) {
     final soldOut = item.itemCount == 0;
+    Widget price(String asset, int n) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Image.asset(snowAsset(asset), height: 12),
+          const SizedBox(width: 4),
+          Text('$n',
+              style: SDSTextStyle.regular
+                  .copyWith(fontSize: 12, color: Colors.white.withOpacity(0.7))),
+        ]);
     return MouseRegion(
       cursor: soldOut ? SystemMouseCursors.basic : SystemMouseCursors.click,
       child: GestureDetector(
@@ -676,12 +706,18 @@ class _SnowballMarketHomeViewWebState extends State<SnowballMarketHomeViewWeb> {
             ),
           ),
           const SizedBox(height: 8),
-          Flexible(
-            child: Text(item.name ?? '상품 이름',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: SDSTextStyle.bold.copyWith(fontSize: 12, color: Colors.white)),
-          ),
+          Text(item.name ?? '상품 이름',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: SDSTextStyle.bold.copyWith(fontSize: 12, color: Colors.white)),
+          if (item.hasPrice) ...[
+            const SizedBox(height: 4),
+            Row(children: [
+              if (item.whitePrice > 0) price(kWhiteBall, item.whitePrice),
+              if (item.whitePrice > 0 && item.goldPrice > 0) const SizedBox(width: 8),
+              if (item.goldPrice > 0) price(kGoldBall, item.goldPrice),
+            ]),
+          ],
         ]),
       ),
     );
