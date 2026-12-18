@@ -306,9 +306,60 @@ class _DataLabMultiRouteFullViewWebState
         onBack: _back,
         showBack: !webIsInApp(),
         titleSize: dataLabSubHeaderTitleSize(context),
+        // 타이틀은 제 폭만 — 남는 폭은 스키장·슬로프명 몫(경로 보기와 같다).
+        expandTitle: false,
+        actions: [if (_names.resort.isNotEmpty || _names.slope.isNotEmpty) _headerNames()],
       ),
     ),
   );
+
+  /// 고른 기록들의 스키장·슬로프명([dataLabMultiNames]). 아직 안 골랐으면 빈 값.
+  ({String resort, String slope}) get _names => dataLabMultiNames(
+    _lines.map((l) => (resort: l.resortName, slope: l.slope)),
+  );
+
+  /// 지표 위·저장본에 찍을 '스키장 · 슬로프' 제목.
+  String get _titleText => dataLabMultiTitle(
+    _lines.map((l) => (resort: l.resortName, slope: l.slope)),
+  );
+
+  /// 헤더 오른쪽 스키장·슬로프명 — 경로 보기([DataLabRouteFullViewWeb])와 같은 규격.
+  /// 모바일(인앱 포함) 16, 타블렛은 타이틀과 같은 크기 · 레귤러. 길면 글자를 줄인다.
+  Widget _headerNames() {
+    final n = _names;
+    final fs = context.screenType == WebScreenType.tablet
+        ? dataLabSubHeaderTitleSize(context)
+        : 16.0;
+    Text t(String s) => Text(
+      s,
+      maxLines: 1,
+      style: SDSTextStyle.regular.copyWith(
+        fontSize: fs,
+        color: SDSColor.gray900,
+      ),
+    );
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.only(left: 16),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (n.resort.isNotEmpty) t(n.resort),
+                if (n.resort.isNotEmpty && n.slope.isNotEmpty)
+                  const SizedBox(width: 6),
+                if (n.slope.isNotEmpty) t(n.slope),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   /// 지표 평균이 놓이는 영역의 위쪽 끝 — 칩 줄 아래로 30(경로 보기와 같다).
   static const double _kMetricValuesTop = _kPillTop + _kPillH + 30;
@@ -349,8 +400,10 @@ class _DataLabMultiRouteFullViewWebState
               ],
             ),
           ),
-        // 선택 기록들의 지표 평균 — 왼쪽, 칩 줄 아래 30부터(경로 보기와 같다).
-        if (_metrics.isNotEmpty && _lines.isNotEmpty)
+        // '스키장 · 슬로프' 제목 + 선택 기록들의 지표 평균 — 왼쪽, 칩 줄 아래 30부터
+        // (경로 보기와 같다). 지표를 다 꺼도 제목은 남는다.
+        if (_lines.isNotEmpty &&
+            (_metrics.isNotEmpty || _titleText.isNotEmpty))
           Positioned(
             top: _kMetricValuesTop,
             bottom: _kCtaBarH + MediaQuery.of(context).padding.bottom,
@@ -358,14 +411,37 @@ class _DataLabMultiRouteFullViewWebState
             right: 12,
             child: Align(
               alignment: Alignment.topLeft,
-              child: _avgMetricsPanel(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_titleText.isNotEmpty)
+                    // 제목만 그리는 데 경로 보기의 오버레이를 그대로 쓴다(색·그림자 규칙 동일).
+                    DataLabMetricOverlay(
+                      record: null,
+                      metrics: const {},
+                      alignEnd: false,
+                      title: _titleText,
+                      titleSize:
+                          context.screenType == WebScreenType.mobile ? 16 : 18,
+                      onMap: true,
+                    ),
+                  if (_titleText.isNotEmpty && _metrics.isNotEmpty)
+                    const SizedBox(height: 20),
+                  if (_metrics.isNotEmpty) _avgMetricsPanel(),
+                ],
+              ),
             ),
           ),
         // 스노우라이브 로고(휴대폰) — 경로 보기와 같은 자리(칩 줄 아래, 지표 줄 오른쪽).
+        // 왼쪽 '스키장 · 슬로프' 제목과 세로 가운데를 맞춘다.
         if (context.screenType == WebScreenType.mobile && _lines.isNotEmpty)
           const Positioned(
             right: 16,   // 버튼 줄(12)보다 4 안쪽
-            top: _kMetricValuesTop,
+            top: _kMetricValuesTop +
+                (kDataLabMetricTitleH -
+                        kDataLabBrandLogoMobileW * 33 / 292) /
+                    2,
             child: DataLabBrandLogo(width: kDataLabBrandLogoMobileW, onMap: true),
           ),
         // 경로 받는 중·지도 그리는 중 — 기존 경로 위에 겹쳐 로딩(많이 고르면 진행률).
@@ -618,6 +694,9 @@ class _DataLabMultiRouteFullViewWebState
       final stamp = rideFileStamp(earliest);
       final metricLines = _metricPairsForSave();
       setCaptureSaveMetrics(metricLines);
+      // 지표 위 '스키장 · 슬로프'(경로 보기와 같은 자리). 안 넣으면 직전에 본
+      // 경로 보기의 제목이 남아 찍힌다.
+      setCaptureSaveTitle(_titleText);
       if (video) {
         final bytes = await captureMultiRouteGif(_lines,
             showTurns: false, showRadius: false, metricLines: metricLines);

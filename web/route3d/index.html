@@ -1169,9 +1169,17 @@ if (EMBED && document.fonts) document.fonts.load(`800 24px ${HUD_FONT}`).then(()
 // 잡아 짧은 턴에 카메라가 흔들리지 않게 하고, 위치·방향 모두 부드럽게 따라간다.
 const FOLLOW_BACK = 74, FOLLOW_UP = 50, FOLLOW_AHEAD = 16;   // 내려다보는 각도(약 34°)는 그대로, 조금 멀리서
 let followYaw = null, followZoom = 1, followZoomTarget = 1; const _fWant = new THREE.Vector3(), _fLook = new THREE.Vector3();   // 매 프레임 새로 만들지 않게
+// 방향은 소수 진행도로 앞뒤 점을 보간해 잡는다 — 정수 인덱스면 1m마다 방향이 한 번에 꺾여
+// (1배속 저장 영상에서 몇 프레임 멈췄다 툭 도는) 끊김이 생긴다.
+const _fA = new THREE.Vector3(), _fB = new THREE.Vector3();
+function _r3At(x){
+  const j = Math.max(0, Math.min(r3.length-1, x)), j0 = Math.floor(j), j1 = Math.min(j0+1, r3.length-1);
+  return [r3[j0], r3[j1], j - j0];
+}
 function followGoal(){
-  const f = prog*(route.length-1), i = Math.floor(f);
-  const a = r3[Math.max(0, i-30)], b = r3[Math.min(r3.length-1, i+30)];
+  const f = prog*(route.length-1);
+  const [a0, a1, ta] = _r3At(f-30), [b0, b1, tb] = _r3At(f+30);
+  const a = _fA.lerpVectors(a0, a1, ta), b = _fB.lerpVectors(b0, b1, tb);
   return Math.atan2(b.x - a.x, b.z - a.z);
 }
 function followStep(dt, snap){
@@ -1239,8 +1247,12 @@ let last = performance.now();
 controls.addEventListener('change', () => { dirty = true; });
 addEventListener('resize', () => { dirty = true; });
 const _camPrev = new THREE.Vector3();
+// 오프스크린 영상 인코딩 중 — 인코더가 8프레임마다 잠깐 양보할 때 이 화면 루프가 끼어들어
+// 추적 카메라를 실제 경과시간만큼 더 움직이면, 그다음 저장 프레임에서 카메라가 툭 튄다.
+let _encBusy = false;
 renderer.setAnimationLoop(now=>{
   const dt = Math.min(0.1, (now-last)/1000); last = now;
+  if (_encBusy) return;   // 인코딩이 카메라·진행도를 직접 돌린다(화면 루프는 쉰다)
   if(playing){ setProg(prog + dt/ (T/1000) * playSpeed); if(prog>=1){ playing=false; setPlayIcon(false); } }   // 재생 배속(임베드는 앱의 배속 버튼을 따른다)
   _camPrev.copy(camera.position);
   if (FOLLOW) followStep(dt, Math.abs(prog - (window.__lastProg ?? prog)) > 0.02); else if (controls.update()) dirty = true;
@@ -1317,7 +1329,9 @@ async function _encode3dMp4(durMs, fps){
     if(encErr){ try{enc.close();}catch(_){} return null; } // 인코더 오류 → MediaRecorder 폴백
     const frac = total>1 ? i/(total-1) : 1;
     setProg(frac);
-    if (FOLLOW) followStep(1/fps, true); else controls.update();
+    // 첫 프레임만 맞춰 두고 이후는 화면 재생과 같은 부드러운 따라가기(프레임 시간 기준).
+    // 매 프레임 snap하면 방향·높이 변화가 그대로 튀어 영상이 툭툭 끊겨 보였다.
+    if (FOLLOW) followStep(1/fps, i === 0); else controls.update();
     updateFog(); updatePin();
     if (composer) composer.render(); else renderer.render(scene, camera);
     drawHud();
@@ -1367,7 +1381,8 @@ addEventListener('message', (e) => {
   // 재생 길이(ms) = 라이딩 총시간 ÷ 배속(화면 재생과 동일).
   const _durMs = Math.max(1500, (T || 8000) / (playSpeed || 1));
   // ① WebCodecs 오프스크린 인코딩 우선(빠름). 미지원/실패 시 ② MediaRecorder 실시간.
-  _encode3dMp4(_durMs, 30).then((res) => {
+  _encBusy = true;
+  _encode3dMp4(_durMs, 30).finally(() => { _encBusy = false; last = performance.now(); }).then((res) => {
     if (res === null) { startRealtimeRecord(); return; }  // 폴백도 캡처라 _recCap 유지
     parent.postMessage({ type:'route3d-record-progress', value:100 }, location.origin);
     _recCap = false; hudKey = ''; _recHiRes(false);
