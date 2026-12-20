@@ -363,7 +363,8 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
     child: SizedBox(
       height: 48,
       child: ElevatedButton(
-        onPressed: () => Get.toNamed(WebRoutes.seasonPassDemo),
+        // 체험 화면에서 왔으면(onBack) 그 화면으로 돌아가고, 아니면 체험 페이지로 간다.
+        onPressed: widget.onBack ?? () => Get.toNamed(WebRoutes.seasonPassDemo),
         style: ElevatedButton.styleFrom(
           backgroundColor: SDSColor.snowliveWhite,
           elevation: 0,
