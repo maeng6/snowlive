@@ -84,6 +84,19 @@ class PolygonRidingController {
     // 🧪 테스트 리조트(Resort_info.is_test)면 커밋 하강/고도/커버리지 게이트 완화 — 평탄 QA 위치 기록용.
     final relaxGate = (cfg['relax_ride_gate'] ?? false) == true;
 
+    // 🛟 라이브 세션 보존 가드 — 이미 머신이 있고 '하강 세션 진행 중(isRiding)'이면
+    // 절대 새 머신을 만들지 않는다. configureFromCheckWb가 라이브 도중(영역데이터 재로드 등)
+    // 재호출되면 새 PolygonSessionMachine 생성이 진행 중 _active·_entryBuf(쌓이던 궤적)를
+    // 통째로 날려 → 하강 상단이 유실되고 세션이 중간부터 다시 시작(front-cut)됐다(50386·50679·
+    // 51808 근본). 폴리곤 버전 핫스왑과 동일하게 지오메트리만 교체(swapGeometry)하고 세션은 유지.
+    if (_machine != null && isRiding) {
+      _machine!.swapGeometry(slopes);
+      if (pv != null) polygonVersion = pv;
+      onLog?.call('라이브 중 재조회 → 세션 보존(지오메트리만 교체, ${slopes.length}개)');
+      drainQueue();
+      return;
+    }
+
     final m = PolygonSessionMachine(slopes,
         exitConfirm: exitTol, bandM: band,
         reentryGraceMs: (reentryGraceSec * 1000).round(),
