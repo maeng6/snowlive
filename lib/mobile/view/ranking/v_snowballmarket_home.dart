@@ -3,6 +3,7 @@ import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/core/model/m_snowball.dart';
 import 'package:com.snowlive/mobile/routes/routes.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/core/viewmodel/friend/vm_friendDetail.dart';
@@ -41,6 +42,32 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
     return List.generate(length, (_) => chars[rand.nextInt(chars.length)]).join();
   }
 
+
+  /// 구역 타이틀 줄 오른쪽 '참여 방법 >' 링크(랭킹 화면의 '랭킹 기록실' 패턴).
+  Widget _guideLink(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openGuideBottomSheet(context),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Text('참여 방법',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 13,
+                color: Color(0xFFFFFFFF).withOpacity(0.7),
+              ),
+            ),
+            SizedBox(width: 4),
+            Icon(Icons.arrow_forward_ios_rounded,
+              size: 12,
+              color: Color(0xFFFFFFFF).withOpacity(0.7),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// '눈송이 상점 참여 방법' 탭 → 눈송이 모으기 / 상점 이용하기 안내 바텀시트
   void _openGuideBottomSheet(BuildContext context) {
@@ -1433,53 +1460,31 @@ class _SnowballMarketHomeViewState extends State<SnowballMarketHomeView> {
                                 ),
                               ],
                             ),
-                            // 경품 그리드: 타이틀 줄 오른쪽에 '참여 방법' 링크(랭킹 화면의 '랭킹 기록실' 패턴)
+                            // 참여 가능한 게임(현장 눈송이 페이로 결제) → 수령 가능한 경품 순.
+                            // '참여 방법' 링크는 첫 구역(게임) 타이틀 줄 오른쪽에 둔다.
+                            // 게임이 하나도 없으면 게임 구역은 숨기고 링크는 경품 구역으로 옮긴다.
                             SizedBox(height: 48),
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Column(
+                            Obx(() {
+                              final hasGames = _snowballShopViewModel.shopItems.any((e) => e.isGame);
+                              final showGames = hasGames || _snowballShopViewModel.isLoading.value;
+                              return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Text('교환 가능한 경품',
-                                        style: TextStyle(
-                                            color: Color(0xFFFFFFFF),
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.bold
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => _openGuideBottomSheet(context),
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(vertical: 6),
-                                          child: Row(
-                                            children: [
-                                              Text('참여 방법',
-                                                style: SDSTextStyle.bold.copyWith(
-                                                  fontSize: 13,
-                                                  color: Color(0xFFFFFFFF).withOpacity(0.7),
-                                                ),
-                                              ),
-                                              SizedBox(width: 4),
-                                              Icon(Icons.arrow_forward_ios_rounded,
-                                                size: 12,
-                                                color: Color(0xFFFFFFFF).withOpacity(0.7),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                  if (showGames)
+                                    SnowballShopItemSection(
+                                      title: '참여 가능한 게임',
+                                      games: true,
+                                      trailing: _guideLink(context),
+                                      bottomGap: 32,
+                                    ),
+                                  SnowballShopItemSection(
+                                    title: '수령 가능한 경품',
+                                    games: false,
+                                    trailing: showGames ? null : _guideLink(context),
                                   ),
-                                  SizedBox(height: 16),
-                                  SnowballShopItemGrid(),
                                 ],
-                              ),
-                            ),
+                              );
+                            }),
                             // 함께 하는 브랜드 섹션
                             SizedBox(height: 96),
                             Padding(

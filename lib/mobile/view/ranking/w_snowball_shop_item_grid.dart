@@ -1,3 +1,4 @@
+import 'package:com.snowlive/core/util/snowball_images.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_snowball.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
@@ -7,18 +8,74 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:shimmer/shimmer.dart';
 
-/// 눈송이 상점 아이템 3열 그리드. 눈송이 상점 홈에서 '참여 방법' 아래에 바로 보여준다.
-/// 아이템 목록·로딩 상태는 [SnowballShopViewModel.shopItems] 를 구독한다.
-///
-/// 카드·구매 바텀시트는 일반 상점 화면(v_snowballmarket_shop_public)과 같은 동작이다.
-class SnowballShopItemGrid extends StatelessWidget {
-  const SnowballShopItemGrid({super.key});
+/// 눈송이 상점 홈의 한 구역(타이틀 줄 + 3열 그리드).
+/// [games]가 true면 현장 게임(`is_field_game`)만, false면 나머지 경품만 보여준다.
+/// [hideWhenEmpty]면 로딩이 끝났는데 항목이 없을 때 구역 전체를 숨긴다.
+class SnowballShopItemSection extends StatelessWidget {
+  const SnowballShopItemSection({
+    super.key,
+    required this.title,
+    required this.games,
+    this.trailing,
+    this.hideWhenEmpty = false,
+    this.bottomGap = 0,
+  });
+
+  final String title;
+  final bool games;
+  final Widget? trailing;
+  final bool hideWhenEmpty;
+  /// 구역 아래 여백(숨겨질 때 같이 사라지도록 구역 안에 둔다).
+  final double bottomGap;
 
   @override
   Widget build(BuildContext context) {
     final vm = Get.find<SnowballShopViewModel>();
     return Obx(() {
-      if (vm.isLoading.value && vm.shopItems.isEmpty) {
+      final empty = !vm.shopItems.any((e) => e.isGame == games);
+      if (hideWhenEmpty && empty && !vm.isLoading.value) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(left: 16, right: 16, bottom: bottomGap),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(title,
+                  style: const TextStyle(
+                      color: Color(0xFFFFFFFF),
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold),
+                ),
+                if (trailing != null) trailing!,
+              ],
+            ),
+            const SizedBox(height: 16),
+            SnowballShopItemGrid(games: games),
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// 눈송이 상점 아이템 3열 그리드. [games]로 현장 게임/경품을 나눠 보여준다.
+/// 아이템 목록·로딩 상태는 [SnowballShopViewModel.shopItems] 를 구독한다.
+///
+/// 카드·구매 바텀시트는 일반 상점 화면(v_snowballmarket_shop_public)과 같은 동작이다.
+class SnowballShopItemGrid extends StatelessWidget {
+  const SnowballShopItemGrid({super.key, this.games = false});
+
+  final bool games;
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = Get.find<SnowballShopViewModel>();
+    return Obx(() {
+      final items = vm.shopItems.where((e) => e.isGame == games).toList();
+      if (vm.isLoading.value && items.isEmpty) {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 40),
           child: Center(
@@ -34,12 +91,12 @@ class SnowballShopItemGrid extends StatelessWidget {
           ),
         );
       }
-      if (vm.shopItems.isEmpty) {
+      if (items.isEmpty) {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 40),
           child: Center(
             child: Text(
-              '준비 중인 경품이 없어요',
+              games ? '준비 중인 게임이 없어요' : '준비 중인 경품이 없어요',
               style: SDSTextStyle.regular.copyWith(
                 fontSize: 14,
                 color: const Color(0xFFFFFFFF).withOpacity(0.6),
@@ -50,34 +107,26 @@ class SnowballShopItemGrid extends StatelessWidget {
       }
       return Column(
         children: [
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.zero,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.72, // 이미지(정사각) + 상품명 2줄 기준
+          // 고정 비율 그리드 대신 줄마다 내용 높이에 맞춘다(상품명 1줄·가격 없음일 때 빈 여백 방지).
+          snowballItemRows(
+            items: items,
+            columns: 3,
+            spacing: 10,
+            runSpacing: 16,
+            builder: (item) => GestureDetector(
+              onTap: () {
+                if (item.itemCount == 0) return;
+                // 목록이 갱신됐을 수 있으니 최신 수량으로 다시 확인한다.
+                final updated = vm.shopItems.firstWhere(
+                  (u) => u.snowballItemId == item.snowballItemId,
+                  orElse: () => SnowballShopItem(itemCount: 0),
+                );
+                if (updated.itemCount == 0) return;
+                vm.selectItem(item);
+                showSnowballShopItemSheet(context, item);
+              },
+              child: snowballShopItemCard(item),
             ),
-            itemCount: vm.shopItems.length,
-            itemBuilder: (context, index) {
-              final item = vm.shopItems[index];
-              return GestureDetector(
-                onTap: () {
-                  if (item.itemCount == 0) return;
-                  // 목록이 갱신됐을 수 있으니 최신 수량으로 다시 확인한다.
-                  final updated = vm.shopItems.firstWhere(
-                    (u) => u.snowballItemId == item.snowballItemId,
-                    orElse: () => SnowballShopItem(itemCount: 0),
-                  );
-                  if (updated.itemCount == 0) return;
-                  vm.selectItem(item);
-                  showSnowballShopItemSheet(context, item);
-                },
-                child: snowballShopItemCard(item),
-              );
-            },
           ),
           // 다음 페이지 로딩 인디케이터
           if (vm.isMoreLoading.value)
@@ -101,7 +150,7 @@ class SnowballShopItemGrid extends StatelessWidget {
   }
 }
 
-/// 그리드 한 칸: 정사각 이미지 + 이름 + 가격(하얀/황금) + 잔여 수량/품절.
+/// 그리드 한 칸: 정사각 이미지 + 이름 + 가격(하얀/황금, 둘 다 0이면 숨김). 품절이면 어둡게 덮는다.
 Widget snowballShopItemCard(SnowballShopItem item) {
   return
     Container(
@@ -167,56 +216,52 @@ Widget snowballShopItemCard(SnowballShopItem item) {
             ),
           ),
           const SizedBox(height: 8),
-          // 셀 높이가 기기별로 상품명 2줄과 2px 안팎으로 빠듯해 bottom overflow가 나던 자리.
-          // 남는 세로 공간에 맞춰 줄이도록 Flexible로 감싼다(필요 시 말줄임).
-          Flexible(
-            child: Text(
-              item.name ?? '상품 이름',
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 12,
-                color: SDSColor.snowliveWhite,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+          // 줄 높이가 내용에 맞춰지므로 고정 높이 overflow 걱정 없음(최대 2줄 말줄임).
+          Text(
+            item.name ?? '상품 이름',
+            style: SDSTextStyle.bold.copyWith(
+              fontSize: 12,
+              color: SDSColor.snowliveWhite,
             ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          // 눈송이 가격·잔여 수량·품절 표시는 숨김 (이미지 + 상품명만 노출)
-          // const SizedBox(width: 1),
-          // Row(
-          //   children: [
-          //     Row(
-          //       children: [
-          //         snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_whiteball.png',
-          //           height: 12,
-          //         ),
-          //         const SizedBox(width: 4),
-          //         Text(
-          //           '${item.price![0].snowballCount ?? 0}',
-          //           style: SDSTextStyle.regular.copyWith(
-          //             fontSize: 12,
-          //             color: SDSColor.snowliveWhite.withOpacity(0.7),
-          //           ),
-          //         ),
-          //       ],
-          //     ),
-          //     const SizedBox(width: 8),
-          //     Row(
-          //       children: [
-          //         snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_goldball.png',
-          //           height: 12,
-          //         ),
-          //         const SizedBox(width: 4),
-          //         Text(
-          //           '${item.price![1].snowballCount ?? 0}',
-          //           style: SDSTextStyle.regular.copyWith(
-          //             fontSize: 12,
-          //             color: SDSColor.snowliveWhite.withOpacity(0.7),
-          //           ),
-          //         ),
-          //       ],
-          //     ),
-          //   ],
-          // ),
+          // 눈송이 가격(하얀·황금). 둘 다 0개면 숨긴다. 잔여 수량·품절 문구는 계속 숨김.
+          if (item.hasPrice) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                if (item.whitePrice > 0) ...[
+                  snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_whiteball.png',
+                    height: 12,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${item.whitePrice}',
+                    style: SDSTextStyle.regular.copyWith(
+                      fontSize: 12,
+                      color: SDSColor.snowliveWhite.withOpacity(0.7),
+                    ),
+                  ),
+                ],
+                if (item.whitePrice > 0 && item.goldPrice > 0)
+                  const SizedBox(width: 8),
+                if (item.goldPrice > 0) ...[
+                  snowImage('assets/imgs/imgs/snowballShop/icon_snowballshop_goldball.png',
+                    height: 12,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${item.goldPrice}',
+                    style: SDSTextStyle.regular.copyWith(
+                      fontSize: 12,
+                      color: SDSColor.snowliveWhite.withOpacity(0.7),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
           // const SizedBox(height: 2),
           // if (item.itemCount != 0)
           //   Text(
@@ -363,4 +408,30 @@ void showSnowballShopItemSheet(BuildContext context, SnowballShopItem item) {
       );
     },
   );
+}
+
+/// [columns]열로 나눠 줄마다 내용 높이에 맞춰 쌓는다. 마지막 줄 빈칸은 비워 둔다.
+Widget snowballItemRows({
+  required List<SnowballShopItem> items,
+  required int columns,
+  required double spacing,
+  required double runSpacing,
+  required Widget Function(SnowballShopItem) builder,
+}) {
+  final rows = <Widget>[];
+  for (var i = 0; i < items.length; i += columns) {
+    if (i > 0) rows.add(SizedBox(height: runSpacing));
+    rows.add(Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var c = 0; c < columns; c++) ...[
+          if (c > 0) SizedBox(width: spacing),
+          Expanded(
+            child: i + c < items.length ? builder(items[i + c]) : const SizedBox.shrink(),
+          ),
+        ],
+      ],
+    ));
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
 }

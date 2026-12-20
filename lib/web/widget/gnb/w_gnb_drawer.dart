@@ -5,6 +5,7 @@ import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/web_profile_nav_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
+import 'package:com.snowlive/web/widget/gnb/w_gnb_lnb_banners.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_nav_items.dart';
 import 'package:com.snowlive/web/viewmodel/paid/vm_paidVisibility_web.dart';
 import 'package:com.snowlive/web/widget/w_web_avatar_web.dart';
@@ -23,7 +24,7 @@ import 'package:com.snowlive/web/widget/w_web_toast_web.dart';
 ///  - 비로그인: 하단 고정 로그인/회원가입 버튼.
 ///  - 메뉴 구성은 피그마와 달리 **사이드바와 동일하게 전부** 노출한다.
 ///  - 멤버십 업그레이드는 화면이 아직 없어 "준비 중" 스낵바만 띄운다.
-///  - 앱 다운로드 배너는 보류.
+///  - 맨 아래에 광고 배너(PC LNB와 같은 목록)를 붙인다.
 class WebGnbMenuPanel extends StatefulWidget {
   /// 항목 탭 등으로 메뉴를 닫아야 할 때 호출한다(셸이 패널을 내린다).
   final VoidCallback onClose;
@@ -176,13 +177,30 @@ class _WebGnbMenuPanelState extends State<WebGnbMenuPanel>
                 if (kWebMembershipEnabled)
                   _AccountRow(
                     label: '멤버십 업그레이드',
-                    onTap: () =>
-                        showWebToast(context, '멤버십 업그레이드는 아직 준비 중이에요.', title: '준비 중입니다'),
+                    onTap: () => showWebToast(
+                      context,
+                      '멤버십 업그레이드는 아직 준비 중이에요.',
+                      title: '준비 중입니다',
+                    ),
                   ),
                 _AccountRow(label: '로그아웃', onTap: _signOut),
               ],
             ),
         ];
+
+        // 광고 배너: 마지막 메뉴 그룹 아래 30, 좌우는 화면 끝에서 16(리스트 패딩 12 + 4).
+        final List<LnbBanner> banners = lnbBanners.take(kLnbBannerMax).toList();
+        if (banners.isNotEmpty) {
+          groups.add(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 30, 4, 16),
+              child: LnbBannerPanelStack(
+                banners: banners,
+                isMobile: context.screenType == WebScreenType.mobile,
+              ),
+            ),
+          );
+        }
 
         final List<Widget> items = [
           for (var g = 0; g < groups.length; g++) _groupFade(g, groups[g]),
@@ -219,16 +237,13 @@ class _WebGnbMenuPanelState extends State<WebGnbMenuPanel>
     // 원본이 비어있거나 로드 실패하면 기본 이미지로 떨어지던 문제 교정.
     final String? thumb = user.profile_image_url_user_thumb as String?;
     final String? orig = user.profile_image_url_user as String?;
-    final String? avatarUrl =
-        (thumb != null && thumb.isNotEmpty) ? thumb : orig;
+    final String? avatarUrl = (thumb != null && thumb.isNotEmpty)
+        ? thumb
+        : orig;
 
     return Column(
       children: [
-        WebAvatar(
-          url: avatarUrl,
-          size: 64,
-          userId: user.user_id as int?,
-        ),
+        WebAvatar(url: avatarUrl, size: 64, userId: user.user_id as int?),
         const SizedBox(height: 12),
         Text(
           '${user.display_name ?? ''}',

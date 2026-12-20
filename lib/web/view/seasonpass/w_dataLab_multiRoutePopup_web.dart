@@ -422,6 +422,20 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
           // PC 여러 경로 보기에서는 저장 버튼을 두지 않는다(저장은 모바일/경로 보기에서).
           if (_metrics.isNotEmpty && _cumLines.isNotEmpty)
             Positioned(top: 12, right: 12, child: _legend()),
+          // '스키장 · 슬로프' 제목 — 경로 보기 팝업과 같은 자리(좌상단 20, 위 30)·같은 모양.
+          if (_cumLines.isNotEmpty && _titleText.isNotEmpty)
+            Positioned(
+              top: 30,
+              left: 20,
+              child: DataLabMetricOverlay(
+                record: null,
+                metrics: const {},
+                alignEnd: false,
+                title: _titleText,
+                titleSize: 18,
+                onMap: true,
+              ),
+            ),
           // 스노우라이브 로고 — 경로 보기 PC와 같은 자리(오른쪽 30, 이미지/영상 토글 줄 높이).
           if (_cumLines.isNotEmpty)
             const Positioned(
@@ -436,6 +450,11 @@ class _MultiRoutePopupState extends State<_MultiRoutePopup> {
 
   /// 지도 흰 음영 진하기 패널('배경')이 열려 있는지 — 알약 색 반전용.
   bool _bgOpen = false;
+
+  /// 고른 기록들의 '스키장 · 슬로프'([dataLabMultiTitle]).
+  String get _titleText => dataLabMultiTitle(
+    _cumLines.map((l) => (resort: l.resortName, slope: l.slope)),
+  );
 
   /// '배경' 알약 — 지표 알약과 같은 디자인. 누르면 지도(JS)의 진하기 패널을 연다/닫는다.
   Widget _bgPill() => DataLabHover(

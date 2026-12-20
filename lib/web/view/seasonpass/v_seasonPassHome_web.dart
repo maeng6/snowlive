@@ -27,6 +27,8 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   final RideDetailAPI _rideApi = RideDetailAPI();
 
   bool _loadingTracks = true;
+  /// 미결제 화면에서 체험 대시보드 대신 결제 화면을 보여 주는지(체험의 '이용하기'로 켠다).
+  bool _showPaywall = false;
   List<Map<String, dynamic>> _tracks = [];
   Worker? _paidWorker;
   Worker? _authWorker;
@@ -207,11 +209,20 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
           skeleton: true,
         );
       }
-      // 미결제: 결제(로그인·구매) 화면을 먼저 보여 준다. 체험(목업) 대시보드는 결제 화면의
-      // '라이브로그 둘러보기' 버튼으로 별도 페이지(`/season-pass-demo`)에서 본다.
-      // (앱 인앱 웹뷰에서는 결제 UI를 숨기고 둘러보기만 남는다 — 실제 결제는 외부 브라우저.)
+      // 미결제: 첫 화면은 체험(목업) 대시보드('라이브로그 둘러보기')다. 하단 '이용하기'를
+      // 누르면 같은 주소에서 결제(로그인·구매) 화면으로 바뀌고, 결제 화면의 ←·'둘러보기'로
+      // 다시 체험 화면으로 돌아온다. (앱 인앱 웹뷰에서는 결제 UI를 숨긴다 — 결제는 외부 브라우저.)
       if (!vm.isPaid.value) {
-        return const DataLabPaywallView();
+        if (!_showPaywall) {
+          return DataLabDashboardView(
+            key: const ValueKey('datalab-demo'),
+            demo: true,
+            onUse: () => setState(() => _showPaywall = true),
+          );
+        }
+        return DataLabPaywallView(
+          onBack: () => setState(() => _showPaywall = false),
+        );
       }
       return const DataLabDashboardView();
     });

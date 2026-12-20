@@ -19,9 +19,9 @@ class SeasonPassViewModelWeb extends GetxController {
   final RxBool statusResolved = false.obs;
   final RxnString season = RxnString();
   final RxnString seasonName = RxnString();
-  // 기본 표시가는 7,700원(비로그인·조회 전에도 0원이 뜨지 않게). 서버 status가
-  // 오면 그 값으로 덮어쓴다.
-  final RxInt price = 7700.obs;
+  // 기본 표시가는 14,900원(2026/27 시즌가). 비로그인이면 status를 못 불러(user_id 필수)
+  // 이 값이 그대로 보이므로 시즌가가 바뀌면 같이 고친다. 서버 status가 오면 그 값으로 덮어쓴다.
+  final RxInt price = 14900.obs;
   final RxnString validUntil = RxnString();
   final Rxn<Map<String, dynamic>> currentPass = Rxn<Map<String, dynamic>>();
 

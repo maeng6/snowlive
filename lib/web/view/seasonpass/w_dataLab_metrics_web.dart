@@ -53,6 +53,41 @@ String? dataLabMetricValue(RideRecord? r, String key) {
 String _n(double v) =>
     v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
 
+/// 여러 경로 보기의 '스키장 · 슬로프' 이름 — 고른 기록들에서 뽑는다(고른 순서 유지).
+/// - 슬로프 1개: `용평` / `핑크`
+/// - 한 스키장의 슬로프 여러 개: `용평` / `핑크 외 2개`
+/// - 스키장 여러 곳: `용평 외 1곳` / ''(슬로프는 섞여 의미가 없어 뺀다)
+({String resort, String slope}) dataLabMultiNames(
+  Iterable<({String? resort, String? slope})> picks,
+) {
+  final resorts = <String>[];
+  final slopes = <String>[];
+  for (final p in picks) {
+    final r = p.resort?.trim() ?? '';
+    final s = p.slope?.trim() ?? '';
+    if (r.isNotEmpty && !resorts.contains(r)) resorts.add(r);
+    if (s.isNotEmpty && !slopes.contains(s)) slopes.add(s);
+  }
+  if (resorts.length > 1) {
+    return (resort: '${resorts.first} 외 ${resorts.length - 1}곳', slope: '');
+  }
+  final resort = resorts.isEmpty ? '' : resorts.first;
+  final slope = slopes.isEmpty
+      ? ''
+      : slopes.length == 1
+      ? slopes.first
+      : '${slopes.first} 외 ${slopes.length - 1}개';
+  return (resort: resort, slope: slope);
+}
+
+/// [dataLabMultiNames]를 경로 보기 제목과 같은 `스키장 · 슬로프` 한 줄로.
+String dataLabMultiTitle(Iterable<({String? resort, String? slope})> picks) {
+  final n = dataLabMultiNames(picks);
+  if (n.resort.isEmpty) return n.slope;
+  if (n.slope.isEmpty) return n.resort;
+  return '${n.resort} · ${n.slope}';
+}
+
 /// 지표 위 '스키장 · 슬로프' 제목 한 줄의 높이. 휴대폰은 같은 줄 오른쪽의 로고를
 /// 이 높이의 세로 가운데에 맞춘다.
 const double kDataLabMetricTitleH = 20;
