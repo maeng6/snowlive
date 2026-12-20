@@ -151,6 +151,16 @@ class PolygonSessionMachine {
           .map((c) => '${c.s.name}(pr ${(c.maxProgress).toStringAsFixed(2)}, cov ${(c.covRatio * 100).toStringAsFixed(0)}%)')
           .join(' + ');
 
+  /// 진행 중인(=머신을 재생성하면 유실될) 상태가 하나라도 있는가.
+  ///  · _active       : 하강 세션 진행 중
+  ///  · _cluster      : 종료됐지만 finalize/커밋 대기 중(멀티세션 그룹)
+  ///  · _entryBuf      : 진입 확정 전 '상단 씨앗점' 누적 중(폴리곤 이탈 시 자동 비움)
+  /// 셋 다 비면 완전 idle → 이때만 config 노브 반영 위해 머신 재생성 허용.
+  bool get busy =>
+      _active.isNotEmpty ||
+      _cluster.isNotEmpty ||
+      _entryBuf.values.any((b) => b.isNotEmpty);
+
   void onPoint(GeoPt p, DateTime t, {double? alt}) {
     // [임시/디버그] 포인트별 상세 로그용 — 이 점에서 '폴리곤 안'에 든 슬로프 수집
     final List<String> insNames = [];
