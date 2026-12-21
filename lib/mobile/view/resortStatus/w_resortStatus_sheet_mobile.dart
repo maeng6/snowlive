@@ -48,15 +48,9 @@ class _ResortStatusSheet extends StatefulWidget {
 
 class _ResortStatusSheetState extends State<_ResortStatusSheet> {
   late ResortModel _resort;
-  int _tab = 0; // 0=리프트(기본), 1=슬로프
   bool _loading = true;
   ResortStatusData? _data;
   int _reqSeq = 0;
-
-  // 표 컬럼 비율: 이름(절반) : 대기시간 : 주간 : 야간 : 심야.
-  // 리프트 4:1:1:1:1, 슬로프 3:1:1:1 (이름이 전체 폭의 절반).
-  static const int _nameFlexLift = 4;
-  static const int _nameFlexSlope = 3;
 
   // 대기시간 신호색(웹과 동일): ≤5분 초록 / 5~10분 노랑 / >10분 빨강.
   static const Color _waitGreen = Color(0xFF17B26A);
@@ -222,39 +216,14 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _tabs(),
+          const SizedBox(height: 6),
+          Text(
+            '리프트 대기시간',
+            style: SDSTextStyle.regular
+                .copyWith(fontSize: 13, color: SDSColor.gray500),
+          ),
         ],
       ),
-    );
-  }
-
-  Widget _tabs() {
-    Widget tab(String label, int v) {
-      final active = _tab == v;
-      return GestureDetector(
-        onTap: () => setState(() => _tab = v),
-        child: Text(
-          label,
-          style: (active ? SDSTextStyle.bold : SDSTextStyle.regular).copyWith(
-            fontSize: 16,
-            color: active ? SDSColor.gray900 : SDSColor.gray300,
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        tab('리프트', 0),
-        const SizedBox(width: 12),
-        Text('|',
-            style: SDSTextStyle.regular
-                .copyWith(fontSize: 15, color: SDSColor.gray200)),
-        const SizedBox(width: 12),
-        tab('슬로프', 1),
-      ],
     );
   }
 
@@ -270,149 +239,81 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
       );
     }
     final d = _data;
-    final isLift = _tab == 0;
-    final rows = isLift ? (d?.lifts ?? const []) : (d?.slopes ?? const []);
-    if (rows.isEmpty) {
+    // 대기시간 데이터 있는 리프트 먼저(데이터 있는 순), 그 다음 운영중, 그 다음 이름순.
+    final lifts = [...(d?.lifts ?? const <LiftStatusLine>[])]..sort((a, b) {
+        if (a.hasWait != b.hasWait) return a.hasWait ? -1 : 1;
+        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+        return a.name.compareTo(b.name);
+      });
+    if (lifts.isEmpty) {
       return Center(
-        child: Text('운영현황 정보가 아직 없어요.',
+        child: Text('리프트 대기시간 정보가 아직 없어요.',
             style: SDSTextStyle.regular
                 .copyWith(fontSize: 14, color: SDSColor.gray500)),
       );
     }
     return Column(
       children: [
-        if ((d?.hoursLabel ?? '').isNotEmpty)
-          Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Text('운영시간 · ${d!.hoursLabel} 기준',
-                  style: SDSTextStyle.regular
-                      .copyWith(fontSize: 10, color: SDSColor.gray400)),
-            ),
-          ),
-        _tableHeader(isLift, d?.dayHours ?? '', d?.nightHours ?? '', d?.lateHours ?? ''),
+        _tableHeader(),
         Container(height: 1, color: SDSColor.gray100),
         Expanded(
           child: ListView.separated(
             padding: EdgeInsets.only(bottom: 8 + MediaQuery.of(context).padding.bottom),
-            itemCount: rows.length,
+            itemCount: lifts.length,
             separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
-            itemBuilder: (_, i) =>
-                isLift ? _liftRow(d!.lifts[i]) : _slopeRow(d!.slopes[i]),
+            itemBuilder: (_, i) => _liftRow(lifts[i]),
           ),
         ),
       ],
     );
   }
 
-  // 주간/야간/심야 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
-  Widget _tableHeader(bool isLift, String dayHours, String nightHours, String lateHours) {
+  // 표 머리글: 리프트 | 대기시간 (2열).
+  Widget _tableHeader() {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
-    final hs = SDSTextStyle.regular.copyWith(fontSize: 9, color: SDSColor.gray300);
-    Widget col(String label, String hours) => Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label, style: s),
-              if (hours.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Text(hours,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: hs),
-                ),
-            ],
-          ),
-        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Expanded(flex: 3, child: Text('리프트', style: s)),
           Expanded(
-              flex: isLift ? _nameFlexLift : _nameFlexSlope,
-              child: Text(isLift ? '리프트' : '슬로프', style: s)),
-          if (isLift)
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text('대기시간', style: s),
-              ),
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text('대기시간', style: s),
             ),
-          Expanded(child: col('주간', dayHours)),
-          Expanded(child: col('야간', nightHours)),
-          Expanded(child: col('심야', lateHours)),
+          ),
         ],
       ),
     );
   }
 
-  Widget _liftRow(LiftStatusLine l) => _dataRow(
-        name: l.name,
-        isOpen: l.isOpen,
-        day: l.day,
-        night: l.night,
-        wait: _waitCell(l.waitMin),
-      );
-
-  Widget _slopeRow(SlopeStatusLine s) => _dataRow(
-        name: s.name,
-        isOpen: s.isOpen,
-        day: s.day,
-        night: s.night,
-      );
-
-  Widget _dataRow({
-    required String name,
-    required bool isOpen,
-    bool? day,
-    bool? night,
-    Widget? wait,
-  }) {
-    final bool anyOpen = (day == true) || (night == true);
+  Widget _liftRow(LiftStatusLine l) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
       child: Row(
         children: [
           Expanded(
-            flex: wait != null ? _nameFlexLift : _nameFlexSlope,
+            flex: 3,
             child: Text(
-              name,
+              l.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: SDSTextStyle.bold.copyWith(
                 fontSize: 15,
-                color: isOpen ? SDSColor.gray900 : SDSColor.gray400,
+                color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
               ),
             ),
           ),
-          if (wait != null)
-            Expanded(child: Align(alignment: Alignment.centerRight, child: wait)),
-          Expanded(child: Center(child: _opText(day, anyOpen))),
-          Expanded(child: Center(child: _opText(night, anyOpen))),
-          // 심야는 리프트/슬로프별 운영 여부를 수집하지 않아 '-'(심야 시간만 헤더 표기).
           Expanded(
-            child: Center(
-              child: Text('-',
-                  style: SDSTextStyle.regular
-                      .copyWith(fontSize: 13, color: SDSColor.gray400)),
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _waitCell(l.waitMin),
             ),
           ),
         ],
       ),
-    );
-  }
-
-  // 운영중(브랜드블루) / 미운영(다른 시간대 운영 중이면 빨강 강조, 완전 미운영이면 회색).
-  Widget _opText(bool? on, bool anyOpen) {
-    final bool open = on == true;
-    final Color color = open
-        ? SDSColor.snowliveBlue
-        : (anyOpen ? _waitRed : SDSColor.gray400);
-    return Text(
-      open ? '운영중' : '미운영',
-      style: (open ? SDSTextStyle.bold : SDSTextStyle.regular)
-          .copyWith(fontSize: 13, color: color),
     );
   }
 

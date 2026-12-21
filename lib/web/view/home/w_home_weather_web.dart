@@ -1,6 +1,7 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_resortModel.dart';
 import 'package:com.snowlive/core/model/m_weatherModel.dart';
+import 'package:com.snowlive/core/api/api_resortStatus.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/home/home_sections_web.dart';
 import 'package:com.snowlive/web/view/resortStatus/w_resortStatus_dialog_web.dart';
@@ -757,7 +758,7 @@ class _Metric extends StatelessWidget {
 }
 
 /// 네이버 날씨 / 실시간 웹캠 / 슬로프 현황 / 셔틀버스. 링크는 정적 리조트 목록에 있다.
-class _HomeWeatherLinks extends StatelessWidget {
+class _HomeWeatherLinks extends StatefulWidget {
   final ResortModel? resort;
 
   /// 링크 DB값(키: naver/webcam/slope/bus). 있으면 정적 [resort] 값보다 우선.
@@ -775,18 +776,56 @@ class _HomeWeatherLinks extends StatelessWidget {
         color: compact ? SDSColor.gray800 : SDSColor.gray700,
       );
 
-  static const List<String> labels = ['네이버 날씨', '실시간 웹캠', '슬로프 현황', '셔틀버스'];
+  static const List<String> labels = ['네이버 날씨', '실시간 웹캠', '슬로프 현황', '대기시간', '셔틀버스'];
+
+  @override
+  State<_HomeWeatherLinks> createState() => _HomeWeatherLinksState();
+}
+
+class _HomeWeatherLinksState extends State<_HomeWeatherLinks> {
+  // 선택 스키장에 대기시간 데이터가 하나라도 있으면 '슬로프 현황' 아이콘에 빨간 점.
+  bool _hasWait = false;
+  int _waitSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWait();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeWeatherLinks old) {
+    super.didUpdateWidget(old);
+    if (old.resort?.index != widget.resort?.index) {
+      setState(() => _hasWait = false);
+      _loadWait();
+    }
+  }
+
+  Future<void> _loadWait() async {
+    final r = widget.resort;
+    if (r == null || r.index == null) return;
+    final seq = ++_waitSeq;
+    final has = await ResortStatusAPI.hasAnyWait((r.index ?? 0) + 1);
+    if (!mounted || seq != _waitSeq) return;
+    setState(() => _hasWait = has);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = fillWidth;
+    final resort = widget.resort;
+    final linkUrls = widget.linkUrls;
+    final labels = _HomeWeatherLinks.labels;
+    final isMobile = widget.fillWidth;
 
     // DB값(linkUrls)이 있으면 그걸 쓰고, 없으면 정적 리조트 모델 값으로 폴백한다.
+    // '대기시간'은 '슬로프 현황'과 같은 아이콘 이미지를 쓰되, URL 대신 대기시간 다이얼로그를 띄운다.
     final links = <({String label, String asset, String? url})>[
       (label: labels[0], asset: 'assets/imgs/icons/icon_home_naver.png', url: linkUrls['naver'] ?? resort?.naverUrl),
       (label: labels[1], asset: 'assets/imgs/icons/icon_home_livecam.png', url: linkUrls['webcam'] ?? resort?.webcamUrl),
       (label: labels[2], asset: 'assets/imgs/icons/icon_home_slope.png', url: linkUrls['slope'] ?? resort?.slopeUrl),
-      (label: labels[3], asset: 'assets/imgs/icons/icon_home_bus.png', url: linkUrls['bus'] ?? resort?.busUrl),
+      (label: labels[3], asset: 'assets/imgs/icons/icon_home_slope.png', url: null),
+      (label: labels[4], asset: 'assets/imgs/icons/icon_home_bus.png', url: linkUrls['bus'] ?? resort?.busUrl),
     ];
 
     return Padding(
@@ -809,8 +848,11 @@ class _HomeWeatherLinks extends StatelessWidget {
                 asset: links[i].asset,
                 url: links[i].url,
                 isCompact: isMobile,
-                // '슬로프 현황'은 외부 URL 대신 운영현황/대기시간 다이얼로그를 띄운다.
-                onTapOverride: links[i].label == labels[2]
+                // 선택 스키장에 대기시간 데이터가 있으면 '대기시간'에 빨간 깜빡이 점.
+                showBadge: links[i].label == labels[3] && _hasWait,
+                // '대기시간'은 외부 URL 대신 리프트 대기시간 다이얼로그를 띄운다.
+                // ('슬로프 현황'은 원래대로 외부 URL로 연결한다.)
+                onTapOverride: links[i].label == labels[3]
                     ? () {
                         final r = resort;
                         if (r == null) return;
@@ -835,12 +877,16 @@ class _QuickLink extends StatefulWidget {
   /// 있으면 외부 URL 열기 대신 이 콜백을 실행한다('슬로프 현황' 다이얼로그용).
   final VoidCallback? onTapOverride;
 
+  /// 아이콘 우상단 빨간 깜빡이 점(대기시간 데이터 있음 표시).
+  final bool showBadge;
+
   const _QuickLink({
     required this.label,
     required this.asset,
     required this.url,
     this.isCompact = false,
     this.onTapOverride,
+    this.showBadge = false,
   });
 
   @override
@@ -918,12 +964,23 @@ class _QuickLinkState extends State<_QuickLink> {
                 alignment: Alignment.bottomCenter,
                 duration: const Duration(milliseconds: 150),
                 curve: Curves.easeOut,
-                child: Image.asset(
-                  asset,
-                  width: isCompact ? 32 : _kLinkIconSize,
-                  height: isCompact ? 32 : _kLinkIconSize,
-                  errorBuilder: (_, __, ___) =>
-                      SizedBox.square(dimension: isCompact ? 32 : 30),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Image.asset(
+                      asset,
+                      width: isCompact ? 32 : _kLinkIconSize,
+                      height: isCompact ? 32 : _kLinkIconSize,
+                      errorBuilder: (_, __, ___) =>
+                          SizedBox.square(dimension: isCompact ? 32 : 30),
+                    ),
+                    if (widget.showBadge)
+                      const Positioned(
+                        top: -2,
+                        right: -2,
+                        child: _BlinkingDot(),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(height: 6),
@@ -935,6 +992,58 @@ class _QuickLinkState extends State<_QuickLink> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 녹화버튼처럼 빨갛게 깜빡이는 점 — '슬로프 현황'에 대기시간 데이터가 있을 때.
+class _BlinkingDot extends StatefulWidget {
+  const _BlinkingDot();
+
+  @override
+  State<_BlinkingDot> createState() => _BlinkingDotState();
+}
+
+class _BlinkingDotState extends State<_BlinkingDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  )..repeat(reverse: true);
+  late final Animation<double> _t =
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
+
+  // 더 진한 선명한 빨강.
+  static const Color _red = Color(0xFFFF1A1A);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 강하게 반짝 — 켜질 땐 완전 불투명, 꺼질 땐 확 어두워진다.
+    return FadeTransition(
+      opacity: Tween<double>(begin: 0.15, end: 1.0).animate(_t),
+      child: Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          color: _red,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 1.2),
+          // 글로우 반경 축소 + 더 진하게(좁고 선명한 빛).
+          boxShadow: [
+            BoxShadow(
+              color: _red.withOpacity(0.9),
+              blurRadius: 2,
+              spreadRadius: 0.2,
+            ),
+          ],
         ),
       ),
     );

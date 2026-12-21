@@ -3277,15 +3277,16 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    GestureDetector(
-                                      onTap: () async {
-                                        await otherShare(
-                                          contents:
-                                              '${_resortHomeViewModel.resortHomeModel.urlNaver}',
-                                        );
-                                      },
-                                      child: Container(
-                                        width: 64,
+                                    // 아이콘 5개(네이버/웹캠/슬로프현황/대기시간/셔틀) —
+                                    // 고정폭 대신 Expanded로 균등 분배(좁은 화면 넘침 방지).
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () async {
+                                          await otherShare(
+                                            contents:
+                                                '${_resortHomeViewModel.resortHomeModel.urlNaver}',
+                                          );
+                                        },
                                         child: Column(
                                           children: [
                                             Image.asset(
@@ -3296,6 +3297,7 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                             SizedBox(height: 4),
                                             Text(
                                               '네이버 날씨',
+                                              maxLines: 1,
                                               style: SDSTextStyle.regular
                                                   .copyWith(
                                                     fontSize: 12,
@@ -3306,20 +3308,19 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                         ),
                                       ),
                                     ),
-                                    GestureDetector(
-                                      onTap: () async {
-                                        if (_resortHomeViewModel
-                                                .resortHomeModel
-                                                .urlWebcam !=
-                                            '') {
-                                          await otherShare(
-                                            contents:
-                                                '${_resortHomeViewModel.resortHomeModel.urlWebcam}',
-                                          );
-                                        }
-                                      },
-                                      child: Container(
-                                        width: 64,
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () async {
+                                          if (_resortHomeViewModel
+                                                  .resortHomeModel
+                                                  .urlWebcam !=
+                                              '') {
+                                            await otherShare(
+                                              contents:
+                                                  '${_resortHomeViewModel.resortHomeModel.urlWebcam}',
+                                            );
+                                          }
+                                        },
                                         child: Column(
                                           children: [
                                             (_resortHomeViewModel
@@ -3339,6 +3340,7 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                             SizedBox(height: 4),
                                             Text(
                                               '실시간 웹캠',
+                                              maxLines: 1,
                                               style: SDSTextStyle.regular
                                                   .copyWith(
                                                     fontSize: 12,
@@ -3355,18 +3357,58 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                         ),
                                       ),
                                     ),
-                                    GestureDetector(
-                                      onTap: () {
-                                        // 외부 URL 대신 운영현황/대기시간 바텀시트.
-                                        final r = resortStatusResolveByName(
-                                            _resortHomeViewModel
-                                                .resortHomeModel
-                                                .instantResortName);
-                                        showResortStatusSheet(context,
-                                            initialResort: r);
-                                      },
-                                      child: Container(
-                                        width: 64,
+                                    // 슬로프 현황 — 원래대로 외부 URL 연결(롤백).
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () async {
+                                          if (_resortHomeViewModel
+                                                  .resortHomeModel
+                                                  .urlSlope !=
+                                              '') {
+                                            await otherShare(
+                                              contents:
+                                                  '${_resortHomeViewModel.resortHomeModel.urlSlope}',
+                                            );
+                                          }
+                                        },
+                                        child: Column(
+                                          children: [
+                                            Image.asset(
+                                              'assets/imgs/icons/icon_home_slope.png',
+                                              width: 32,
+                                              height: 32,
+                                            ),
+                                            SizedBox(height: 4),
+                                            Text(
+                                              '슬로프 현황',
+                                              maxLines: 1,
+                                              style: SDSTextStyle.regular
+                                                  .copyWith(
+                                                    fontSize: 12,
+                                                    color:
+                                                        (_resortHomeViewModel
+                                                                .resortHomeModel
+                                                                .urlSlope !=
+                                                            '')
+                                                        ? SDSColor.gray800
+                                                        : SDSColor.gray400,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    // 대기시간 — 슬로프현황과 같은 아이콘, 탭하면 리프트 대기시간 시트.
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          final r = resortStatusResolveByName(
+                                              _resortHomeViewModel
+                                                  .resortHomeModel
+                                                  .instantResortName);
+                                          showResortStatusSheet(context,
+                                              initialResort: r);
+                                        },
                                         child: Column(
                                           children: [
                                             Builder(builder: (_) {
@@ -3398,37 +3440,31 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                             }),
                                             SizedBox(height: 4),
                                             Text(
-                                              '슬로프 현황',
+                                              '대기시간',
+                                              maxLines: 1,
                                               style: SDSTextStyle.regular
                                                   .copyWith(
                                                     fontSize: 12,
-                                                    color:
-                                                        (_resortHomeViewModel
-                                                                .resortHomeModel
-                                                                .urlSlope !=
-                                                            '')
-                                                        ? SDSColor.gray800
-                                                        : SDSColor.gray400,
+                                                    color: SDSColor.gray800,
                                                   ),
                                             ),
                                           ],
                                         ),
                                       ),
                                     ),
-                                    GestureDetector(
-                                      onTap: () async {
-                                        if (_resortHomeViewModel
-                                                .resortHomeModel
-                                                .urlBus !=
-                                            '') {
-                                          await otherShare(
-                                            contents:
-                                                '${_resortHomeViewModel.resortHomeModel.urlBus}',
-                                          );
-                                        }
-                                      },
-                                      child: Container(
-                                        width: 64,
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () async {
+                                          if (_resortHomeViewModel
+                                                  .resortHomeModel
+                                                  .urlBus !=
+                                              '') {
+                                            await otherShare(
+                                              contents:
+                                                  '${_resortHomeViewModel.resortHomeModel.urlBus}',
+                                            );
+                                          }
+                                        },
                                         child: Column(
                                           children: [
                                             (_resortHomeViewModel
@@ -3448,6 +3484,7 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                             SizedBox(height: 4),
                                             Text(
                                               '셔틀버스',
+                                              maxLines: 1,
                                               style: SDSTextStyle.regular
                                                   .copyWith(
                                                     fontSize: 12,
