@@ -3,6 +3,7 @@ import 'package:com.snowlive/core/model/m_resortModel.dart';
 import 'package:com.snowlive/core/model/m_weatherModel.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/home/home_sections_web.dart';
+import 'package:com.snowlive/web/view/resortStatus/w_resortStatus_dialog_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'dart:async';
 
@@ -808,6 +809,14 @@ class _HomeWeatherLinks extends StatelessWidget {
                 asset: links[i].asset,
                 url: links[i].url,
                 isCompact: isMobile,
+                // '슬로프 현황'은 외부 URL 대신 운영현황/대기시간 다이얼로그를 띄운다.
+                onTapOverride: links[i].label == labels[2]
+                    ? () {
+                        final r = resort;
+                        if (r == null) return;
+                        showResortStatusDialog(context, initialResort: r);
+                      }
+                    : null,
               ),
             ),
           ],
@@ -823,11 +832,15 @@ class _QuickLink extends StatefulWidget {
   final String? url;
   final bool isCompact;
 
+  /// 있으면 외부 URL 열기 대신 이 콜백을 실행한다('슬로프 현황' 다이얼로그용).
+  final VoidCallback? onTapOverride;
+
   const _QuickLink({
     required this.label,
     required this.asset,
     required this.url,
     this.isCompact = false,
+    this.onTapOverride,
   });
 
   @override
@@ -880,6 +893,11 @@ class _QuickLinkState extends State<_QuickLink> {
           setState(() => _pressed = false);
         },
         onTap: () async {
+          // '슬로프 현황'은 외부 URL 대신 운영현황 다이얼로그를 띄운다.
+          if (widget.onTapOverride != null) {
+            widget.onTapOverride!();
+            return;
+          }
           final target = url;
           if (target == null || target.isEmpty) return;
           final uri = Uri.tryParse(target);
