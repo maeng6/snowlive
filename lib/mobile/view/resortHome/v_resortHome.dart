@@ -9,6 +9,8 @@ import 'package:com.snowlive/mobile/view/ranking/v_entrance_snowballmarket_brand
 import 'package:com.snowlive/mobile/view/ranking/v_entrance_snowballmarket_home.dart';
 import 'package:com.snowlive/mobile/view/resortHome/v_chat_resortHome.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
+import 'package:com.snowlive/core/model/m_resortModel.dart';
+import 'package:com.snowlive/mobile/view/resortStatus/w_resortStatus_sheet_mobile.dart';
 import 'package:com.snowlive/mobile/view/ranking/v_entrance_themestore_resortHome.dart';
 import 'package:com.snowlive/mobile/view/resortHome/v_snowliveBrandVideo.dart';
 import 'package:com.snowlive/mobile/view/v_entrance_forestPark.dart';
@@ -3354,35 +3356,46 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                       ),
                                     ),
                                     GestureDetector(
-                                      onTap: () async {
-                                        if (_resortHomeViewModel
+                                      onTap: () {
+                                        // 외부 URL 대신 운영현황/대기시간 바텀시트.
+                                        final r = resortStatusResolveByName(
+                                            _resortHomeViewModel
                                                 .resortHomeModel
-                                                .urlSlope !=
-                                            '') {
-                                          await otherShare(
-                                            contents:
-                                                '${_resortHomeViewModel.resortHomeModel.urlSlope}',
-                                          );
-                                        }
+                                                .instantResortName);
+                                        showResortStatusSheet(context,
+                                            initialResort: r);
                                       },
                                       child: Container(
                                         width: 64,
                                         child: Column(
                                           children: [
-                                            (_resortHomeViewModel
-                                                        .resortHomeModel
-                                                        .urlSlope !=
-                                                    '')
-                                                ? Image.asset(
+                                            Builder(builder: (_) {
+                                              final rr =
+                                                  resortStatusResolveByName(
+                                                      _resortHomeViewModel
+                                                          .resortHomeModel
+                                                          .instantResortName);
+                                              final rid = (rr.index ?? 0) + 1;
+                                              // 대기시간 데이터 있으면 아이콘 우상단 빨간 깜빡이 점.
+                                              return Stack(
+                                                clipBehavior: Clip.none,
+                                                children: [
+                                                  Image.asset(
                                                     'assets/imgs/icons/icon_home_slope.png',
                                                     width: 32,
                                                     height: 32,
-                                                  )
-                                                : Image.asset(
-                                                    'assets/imgs/icons/icon_home_slope_off.png',
-                                                    width: 32,
-                                                    height: 32,
                                                   ),
+                                                  Positioned(
+                                                    top: -2,
+                                                    right: -2,
+                                                    child: ResortStatusWaitDot(
+                                                      key: ValueKey(rid),
+                                                      resortId: rid,
+                                                    ),
+                                                  ),
+                                                ],
+                                              );
+                                            }),
                                             SizedBox(height: 4),
                                             Text(
                                               '슬로프 현황',
