@@ -162,7 +162,7 @@ List<ResortModel> resortList = [
       resortName: '오투리조트',
       resortAddress: '태백시 황지동',
       resortUrl: 'https://www.o2resort.com/',
-      webcamUrl: 'https://www.o2resort.com/SKI/liftInfo.jsp',
+      webcamUrl: 'https://snowlive-api-c617725e2b78.herokuapp.com/api/resort/webcam/o2/',
       slopeUrl: 'https://www.o2resort.com/SKI/slopeOpen.jsp',
       naverUrl: 'https://weather.naver.com/today/01190101?cpName=KMA',
       latitude: 37.1710659,
