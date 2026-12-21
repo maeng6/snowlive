@@ -247,53 +247,20 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
         ),
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _tableHeader(),
-        Container(height: 1, color: SDSColor.gray100),
-        Flexible(
-          child: ListView.separated(
-            padding: EdgeInsets.only(
-              bottom: 8 +
-                  (widget.bottomSheet
-                      ? MediaQuery.of(context).padding.bottom
-                      : 0),
-            ),
-            shrinkWrap: true,
-            itemCount: (lifts.length + 1) ~/ 2,
-            separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
-            itemBuilder: (_, i) {
-              final left = lifts[i * 2];
-              final right = (i * 2 + 1 < lifts.length) ? lifts[i * 2 + 1] : null;
-              return _liftPairRow(left, right);
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  // 표 머리글: [리프트 … 대기시간] 2단.
-  Widget _tableHeader() {
-    final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
-    Widget group() => Row(
-          children: [
-            Text('리프트', style: s),
-            const SizedBox(width: 10),
-            Text('대기시간', style: s),
-            const Spacer(),
-          ],
-        );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-      child: Row(
-        children: [
-          Expanded(child: group()),
-          const SizedBox(width: 25),
-          Expanded(child: group()),
-        ],
+    return ListView.separated(
+      padding: EdgeInsets.only(
+        top: 4,
+        bottom: 8 +
+            (widget.bottomSheet ? MediaQuery.of(context).padding.bottom : 0),
       ),
+      shrinkWrap: true,
+      itemCount: (lifts.length + 1) ~/ 2,
+      separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
+      itemBuilder: (_, i) {
+        final left = lifts[i * 2];
+        final right = (i * 2 + 1 < lifts.length) ? lifts[i * 2 + 1] : null;
+        return _liftPairRow(left, right);
+      },
     );
   }
 
