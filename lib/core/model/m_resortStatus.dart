@@ -68,9 +68,10 @@ class ResortStatusData {
   final bool liftSourceOk;
   final String? slopeScrapedAt;
   final String? liftScrapedAt;
-  // 스키장 대표 운영시간(어드민 입력, 평일/주말 무관). 주간/야간 헤더 아래에 표기. 빈 문자열이면 미표기.
+  // 스키장 대표 운영시간(어드민 입력, 평일/주말 무관). 주간/야간/심야 헤더 아래에 표기. 빈 문자열이면 미표기.
   final String dayHours;
   final String nightHours;
+  final String lateHours;
 
   const ResortStatusData({
     required this.slopes,
@@ -81,6 +82,7 @@ class ResortStatusData {
     this.liftScrapedAt,
     this.dayHours = '',
     this.nightHours = '',
+    this.lateHours = '',
   });
 
   int get slopeOpenCount => slopes.where((s) => s.isOpen).length;
@@ -140,6 +142,7 @@ class ResortStatusData {
       liftScrapedAt: liftResort?['scraped_at']?.toString(),
       dayHours: pickHours('day_hours'),
       nightHours: pickHours('night_hours'),
+      lateHours: pickHours('late_hours'),
     );
   }
 

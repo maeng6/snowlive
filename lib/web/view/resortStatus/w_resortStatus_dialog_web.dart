@@ -256,7 +256,7 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _tableHeader(isLift, d!.dayHours, d.nightHours),
+        _tableHeader(isLift, d!.dayHours, d.nightHours, d.lateHours),
         Container(height: 1, color: SDSColor.gray100),
         Flexible(
           child: ListView.separated(
@@ -277,11 +277,11 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
     );
   }
 
-  // 표 머리글: 리프트 | 대기시간 | 주간 | 야간 (슬로프 탭은 대기시간 열 없음).
-  // 주간/야간 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
-  Widget _tableHeader(bool isLift, String dayHours, String nightHours) {
+  // 표 머리글: 리프트 | 대기시간 | 주간 | 야간 | 심야 (슬로프 탭은 대기시간 열 없음).
+  // 주간/야간/심야 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
+  Widget _tableHeader(bool isLift, String dayHours, String nightHours, String lateHours) {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
-    final hs = SDSTextStyle.regular.copyWith(fontSize: 10, color: SDSColor.gray300);
+    final hs = SDSTextStyle.regular.copyWith(fontSize: 9, color: SDSColor.gray300);
     Widget col(String label, String hours) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -298,12 +298,13 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
         );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-      // 이름 열이 전체 폭의 절반(flex 3 of 6), 나머지 절반을 대기시간·주간·야간이 균등(각 1).
-      // 슬로프 탭은 대기시간 열이 없어 이름(flex 2) : 주간 : 야간 = 2:1:1.
+      // 이름 열이 전체 폭의 절반, 나머지 절반을 대기시간·주간·야간·심야가 균등(각 1).
+      // 리프트: 이름(flex 4) : 대기 : 주간 : 야간 : 심야 = 4:1:1:1:1.
+      // 슬로프: 대기시간 열이 없어 이름(flex 3) : 주간 : 야간 : 심야 = 3:1:1:1.
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: isLift ? 3 : 2, child: Text(isLift ? '리프트' : '슬로프', style: s)),
+          Expanded(flex: isLift ? 4 : 3, child: Text(isLift ? '리프트' : '슬로프', style: s)),
           if (isLift)
             Expanded(
               child: Align(
@@ -313,6 +314,7 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
             ),
           Expanded(child: col('주간', dayHours)),
           Expanded(child: col('야간', nightHours)),
+          Expanded(child: col('심야', lateHours)),
         ],
       ),
     );
@@ -347,7 +349,7 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
       child: Row(
         children: [
           Expanded(
-            flex: wait != null ? 3 : 2,
+            flex: wait != null ? 4 : 3,
             child: Text(
               name,
               maxLines: 1,
@@ -362,6 +364,15 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
             Expanded(child: Align(alignment: Alignment.centerRight, child: wait)),
           Expanded(child: Center(child: _opText(day, anyOpen))),
           Expanded(child: Center(child: _opText(night, anyOpen))),
+          // 심야는 리프트/슬로프별 운영 여부를 홈페이지에서 수집하지 않아 '-'로 둔다
+          // (심야 운영시간만 헤더에 표기). 데이터가 생기면 여기에 _opText로 연결.
+          Expanded(
+            child: Center(
+              child: Text('-',
+                  style: SDSTextStyle.regular
+                      .copyWith(fontSize: 13, color: SDSColor.gray400)),
+            ),
+          ),
         ],
       ),
     );

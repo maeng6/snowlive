@@ -53,9 +53,10 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
   ResortStatusData? _data;
   int _reqSeq = 0;
 
-  // 표 컬럼 비율: 이름(절반) : 대기시간 : 주간 : 야간.
-  static const int _nameFlexLift = 3;
-  static const int _nameFlexSlope = 2;
+  // 표 컬럼 비율: 이름(절반) : 대기시간 : 주간 : 야간 : 심야.
+  // 리프트 4:1:1:1:1, 슬로프 3:1:1:1 (이름이 전체 폭의 절반).
+  static const int _nameFlexLift = 4;
+  static const int _nameFlexSlope = 3;
 
   // 대기시간 신호색(웹과 동일): ≤5분 초록 / 5~10분 노랑 / >10분 빨강.
   static const Color _waitGreen = Color(0xFF17B26A);
@@ -280,7 +281,7 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     }
     return Column(
       children: [
-        _tableHeader(isLift, d?.dayHours ?? '', d?.nightHours ?? ''),
+        _tableHeader(isLift, d?.dayHours ?? '', d?.nightHours ?? '', d?.lateHours ?? ''),
         Container(height: 1, color: SDSColor.gray100),
         Expanded(
           child: ListView.separated(
@@ -295,10 +296,10 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     );
   }
 
-  // 주간/야간 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
-  Widget _tableHeader(bool isLift, String dayHours, String nightHours) {
+  // 주간/야간/심야 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
+  Widget _tableHeader(bool isLift, String dayHours, String nightHours, String lateHours) {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
-    final hs = SDSTextStyle.regular.copyWith(fontSize: 10, color: SDSColor.gray300);
+    final hs = SDSTextStyle.regular.copyWith(fontSize: 9, color: SDSColor.gray300);
     Widget col(String label, String hours) => Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -330,6 +331,7 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
             ),
           Expanded(child: col('주간', dayHours)),
           Expanded(child: col('야간', nightHours)),
+          Expanded(child: col('심야', lateHours)),
         ],
       ),
     );
@@ -378,6 +380,14 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
             Expanded(child: Align(alignment: Alignment.centerRight, child: wait)),
           Expanded(child: Center(child: _opText(day, anyOpen))),
           Expanded(child: Center(child: _opText(night, anyOpen))),
+          // 심야는 리프트/슬로프별 운영 여부를 수집하지 않아 '-'(심야 시간만 헤더 표기).
+          Expanded(
+            child: Center(
+              child: Text('-',
+                  style: SDSTextStyle.regular
+                      .copyWith(fontSize: 13, color: SDSColor.gray400)),
+            ),
+          ),
         ],
       ),
     );
