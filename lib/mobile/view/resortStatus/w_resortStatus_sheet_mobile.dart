@@ -277,9 +277,10 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
     Widget group() => Row(
           children: [
-            Expanded(child: Text('리프트', style: s)),
-            const SizedBox(width: 6),
+            Text('리프트', style: s),
+            const SizedBox(width: 10),
             Text('대기시간', style: s),
+            const Spacer(),
           ],
         );
     return Padding(
@@ -314,29 +315,28 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     );
   }
 
-  // 한 칸: 리프트명(왼쪽, 길면 폰트 축소) ↔ 대기시간(오른쪽) 양쪽맞춤.
+  // 한 칸: [리프트명 + 대기시간]을 한 묶음으로 왼쪽에 붙이고, 남는 공간은 오른쪽(단 사이)으로.
+  // 리프트명이 길면 폰트를 줄여 칸에 맞춘다.
   Widget _liftCell(LiftStatusLine l) {
     return Row(
       children: [
-        Expanded(
-          child: Align(
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                l.name,
-                maxLines: 1,
-                style: SDSTextStyle.bold.copyWith(
-                  fontSize: 15,
-                  color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
-                ),
+            child: Text(
+              l.name,
+              maxLines: 1,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 15,
+                color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
               ),
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 10),
         _waitCell(l.waitMin),
+        const Spacer(),
       ],
     );
   }
