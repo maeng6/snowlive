@@ -261,61 +261,85 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
                       : 0),
             ),
             shrinkWrap: true,
-            itemCount: lifts.length,
+            itemCount: (lifts.length + 1) ~/ 2,
             separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
-            itemBuilder: (_, i) => _liftRow(lifts[i]),
+            itemBuilder: (_, i) {
+              final left = lifts[i * 2];
+              final right = (i * 2 + 1 < lifts.length) ? lifts[i * 2 + 1] : null;
+              return _liftPairRow(left, right);
+            },
           ),
         ),
       ],
     );
   }
 
-  // 표 머리글: 리프트 | 대기시간 (2열).
+  // 표 머리글: [리프트 … 대기시간] 2단.
   Widget _tableHeader() {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
+    Widget group() => Row(
+          children: [
+            Expanded(child: Text('리프트', style: s)),
+            const SizedBox(width: 6),
+            Text('대기시간', style: s),
+          ],
+        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
       child: Row(
         children: [
-          Expanded(flex: 3, child: Text('리프트', style: s)),
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Text('대기시간', style: s),
-            ),
-          ),
+          Expanded(child: group()),
+          const SizedBox(width: 25),
+          Expanded(child: group()),
         ],
       ),
     );
   }
 
-  Widget _liftRow(LiftStatusLine l) {
+  // 한 줄에 리프트 2개(2단). 오른쪽이 없으면 빈 칸.
+  Widget _liftPairRow(LiftStatusLine left, LiftStatusLine? right) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: Text(
-              l.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 15,
-                color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(child: _liftCell(left)),
+            const SizedBox(width: 12),
+            Container(width: 1, color: SDSColor.gray100),
+            const SizedBox(width: 12),
+            Expanded(
+              child: right == null ? const SizedBox() : _liftCell(right),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 한 칸: 리프트명(왼쪽, 길면 폰트 축소) ↔ 대기시간(오른쪽) 양쪽맞춤.
+  Widget _liftCell(LiftStatusLine l) {
+    return Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                l.name,
+                maxLines: 1,
+                style: SDSTextStyle.bold.copyWith(
+                  fontSize: 15,
+                  color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
+                ),
               ),
             ),
           ),
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: _waitCell(l.waitMin),
-            ),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 6),
+        _waitCell(l.waitMin),
+      ],
     );
   }
 
