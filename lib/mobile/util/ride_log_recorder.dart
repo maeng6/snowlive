@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -54,6 +55,7 @@ class RideLogRecorder {
       await start();
       log('[RideLog] 기록 시작 (user_id=$uid)');
       await _logLastExitReasons(); // 🪦 직전 프로세스가 OS에 왜 죽었는지 기록(백그라운드 kill 진단)
+      await _logPermissionSnapshot('라이브온'); // 📍 시작 시점 위치권한 레벨 기록
     } catch (e) {
       debugPrint('[RideLog] start 실패: $e');
     }
@@ -104,6 +106,20 @@ class RideLogRecorder {
       }
     } catch (e) {
       debugPrint('[RideLog] 종료사유 조회 실패: $e');
+    }
+  }
+
+  /// 📍 현재 위치 권한 레벨을 로그에 남긴다.
+  /// 라이브 시작 시 'always'였다가 종료 시 'whileInUse'/'denied'면 그 세션에
+  /// 권한 강등(삼성 절전·백그라운드 위치 리마인더 등)이 일어났다는 확정 증거.
+  Future<void> _logPermissionSnapshot(String phase) async {
+    try {
+      final perm = await Geolocator.checkPermission();
+      final svc = await Geolocator.isLocationServiceEnabled();
+      final p = perm.toString().replaceFirst('LocationPermission.', '');
+      log('📍 [위치권한@$phase] $p · 위치서비스=${svc ? "ON" : "OFF"}');
+    } catch (e) {
+      debugPrint('[RideLog] 권한 스냅샷 실패: $e');
     }
   }
 
@@ -161,6 +177,7 @@ class RideLogRecorder {
   /// 세션 종료 시 자동으로 서버에 업로드**한다(유저가 "로그 전송"을 누르지 않아도 됨).
   Future<void> stop() async {
     if (!_enabled) return;
+    await _logPermissionSnapshot('라이브오프'); // 📍 종료 시점 권한 레벨(강등 여부 판별)
     _enabled = false;
     _flushTimer?.cancel();
     _flushTimer = null;
