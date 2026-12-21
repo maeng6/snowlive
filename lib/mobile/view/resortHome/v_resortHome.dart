@@ -11,6 +11,7 @@ import 'package:com.snowlive/mobile/view/resortHome/v_chat_resortHome.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_resortModel.dart';
 import 'package:com.snowlive/mobile/view/resortStatus/w_resortStatus_sheet_mobile.dart';
+import 'package:com.snowlive/mobile/view/v_webPage.dart';
 import 'package:com.snowlive/mobile/view/ranking/v_entrance_themestore_resortHome.dart';
 import 'package:com.snowlive/mobile/view/resortHome/v_snowliveBrandVideo.dart';
 import 'package:com.snowlive/mobile/view/v_entrance_forestPark.dart';
@@ -3311,14 +3312,21 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                     Expanded(
                                       child: GestureDetector(
                                         onTap: () async {
-                                          if (_resortHomeViewModel
-                                                  .resortHomeModel
-                                                  .urlWebcam !=
-                                              '') {
-                                            await otherShare(
-                                              contents:
-                                                  '${_resortHomeViewModel.resortHomeModel.urlWebcam}',
+                                          final wc = _resortHomeViewModel
+                                              .resortHomeModel.urlWebcam;
+                                          if (wc.isEmpty) return;
+                                          // 오투 자체 웹캠 플레이어는 주소(herokuapp) 노출 없이
+                                          // 인앱 웹뷰(제목 '오투리조트')로 연다.
+                                          if (wc.contains('/webcam/o2/')) {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => WebPage(
+                                                    url: wc, title: '오투리조트'),
+                                              ),
                                             );
+                                          } else {
+                                            await otherShare(contents: wc);
                                           }
                                         },
                                         child: Column(

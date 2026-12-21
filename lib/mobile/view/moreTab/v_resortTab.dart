@@ -1,5 +1,6 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/util/util_1.dart';
+import 'package:com.snowlive/mobile/view/v_webPage.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:com.snowlive/core/model/m_resortModel.dart';
@@ -118,11 +119,19 @@ class ResortTab extends StatelessWidget {
                       children: [
                         OutlinedButton(
                           onPressed: () {
-                            if (webcamUrlList[index]!.isNotEmpty) {
-                              otherShare(contents: '${webcamUrlList[index]}');
-
+                            final wc = webcamUrlList[index] ?? '';
+                            if (wc.isEmpty) return;
+                            // 오투 자체 웹캠 플레이어는 주소 노출 없이 인앱 웹뷰(제목 '오투리조트')로.
+                            if (wc.contains('/webcam/o2/')) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      WebPage(url: wc, title: '오투리조트'),
+                                ),
+                              );
                             } else {
-                              null;
+                              otherShare(contents: wc);
                             }
                           },
                           child: Text(

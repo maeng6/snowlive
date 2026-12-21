@@ -10,8 +10,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:com.snowlive/core/widget/w_fullScreenDialog.dart';
 
 class WebPage extends StatefulWidget {
-  const WebPage({super.key, this.url});
+  const WebPage({super.key, this.url, this.title});
   final String? url;
+  // 상단 바 가운데에 표시할 제목(있으면). 외부 URL을 노출하지 않고 이 텍스트만 보인다.
+  final String? title;
 
   @override
   State<WebPage> createState() => _WebPageState();
@@ -256,18 +258,39 @@ class _WebPageState extends State<WebPage> {
               Container(
                 height: 44,
                 color: Colors.white,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.only(left: 8),
-                child: IconButton(
-                  onPressed: _handleBack,
-                  icon: SvgPicture.asset(
-                    'assets/imgs/icons/icon_snowLive_back.svg',
-                    width: 26,
-                    height: 26,
-                  ),
-                  highlightColor: Colors.transparent,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // 제목(있으면) — 외부 URL 대신 이 텍스트만 가운데 노출.
+                    if ((widget.title ?? '').isNotEmpty)
+                      Text(
+                        widget.title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF17181C),
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: IconButton(
+                          onPressed: _handleBack,
+                          icon: SvgPicture.asset(
+                            'assets/imgs/icons/icon_snowLive_back.svg',
+                            width: 26,
+                            height: 26,
+                          ),
+                          highlightColor: Colors.transparent,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(child: WebViewWidget(controller: _controller)),
