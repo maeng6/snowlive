@@ -68,10 +68,13 @@ class ResortStatusData {
   final bool liftSourceOk;
   final String? slopeScrapedAt;
   final String? liftScrapedAt;
-  // 스키장 대표 운영시간(어드민 입력, 평일/주말 무관). 주간/야간/심야 헤더 아래에 표기. 빈 문자열이면 미표기.
+  // 스키장 운영시간 — 서버가 오늘 날짜·요일로 성수기/비수기 × 주중/주말 카테고리를 자동
+  // 선택해 해당 주간/야간/심야 값을 내려준다. 주간/야간/심야 헤더 아래에 표기. 빈 문자열이면 미표기.
   final String dayHours;
   final String nightHours;
   final String lateHours;
+  // 적용 중인 카테고리 라벨(예 '성수기 주말'). op_hours 미설정이면 빈 문자열.
+  final String hoursLabel;
 
   const ResortStatusData({
     required this.slopes,
@@ -83,6 +86,7 @@ class ResortStatusData {
     this.dayHours = '',
     this.nightHours = '',
     this.lateHours = '',
+    this.hoursLabel = '',
   });
 
   int get slopeOpenCount => slopes.where((s) => s.isOpen).length;
@@ -143,6 +147,7 @@ class ResortStatusData {
       dayHours: pickHours('day_hours'),
       nightHours: pickHours('night_hours'),
       lateHours: pickHours('late_hours'),
+      hoursLabel: pickHours('hours_label'),
     );
   }
 

@@ -256,7 +256,17 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _tableHeader(isLift, d!.dayHours, d.nightHours, d.lateHours),
+        if (d!.hoursLabel.isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              child: Text('운영시간 · ${d.hoursLabel} 기준',
+                  style: SDSTextStyle.regular
+                      .copyWith(fontSize: 10, color: SDSColor.gray400)),
+            ),
+          ),
+        _tableHeader(isLift, d.dayHours, d.nightHours, d.lateHours),
         Container(height: 1, color: SDSColor.gray100),
         Flexible(
           child: ListView.separated(
@@ -270,7 +280,7 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
             itemCount: rows.length,
             separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
             itemBuilder: (_, i) =>
-                isLift ? _liftRow(d!.lifts[i]) : _slopeRow(d!.slopes[i]),
+                isLift ? _liftRow(d.lifts[i]) : _slopeRow(d.slopes[i]),
           ),
         ),
       ],

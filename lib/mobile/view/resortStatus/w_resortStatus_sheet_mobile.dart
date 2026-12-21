@@ -281,6 +281,16 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     }
     return Column(
       children: [
+        if ((d?.hoursLabel ?? '').isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Text('운영시간 · ${d!.hoursLabel} 기준',
+                  style: SDSTextStyle.regular
+                      .copyWith(fontSize: 10, color: SDSColor.gray400)),
+            ),
+          ),
         _tableHeader(isLift, d?.dayHours ?? '', d?.nightHours ?? '', d?.lateHours ?? ''),
         Container(height: 1, color: SDSColor.gray100),
         Expanded(
