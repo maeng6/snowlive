@@ -226,7 +226,7 @@ Widget snowballShopItemCard(SnowballShopItem item) {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          // 눈송이 가격(하얀·황금). 둘 다 0개면 숨긴다. 잔여 수량·품절 문구는 계속 숨김.
+          // 눈송이 가격(하얀·황금). 둘 다 0개면 숨긴다.
           if (item.hasPrice) ...[
             const SizedBox(height: 4),
             Row(
@@ -262,23 +262,17 @@ Widget snowballShopItemCard(SnowballShopItem item) {
               ],
             ),
           ],
-          // const SizedBox(height: 2),
-          // if (item.itemCount != 0)
-          //   Text(
-          //     '잔여 수량 ${item.itemCount}개',
-          //     style: SDSTextStyle.regular.copyWith(
-          //       fontSize: 12,
-          //       color: const Color(0xFFFFFFFF),
-          //     ),
-          //   ),
-          // if (item.itemCount == 0)
-          //   Text(
-          //     '품절',
-          //     style: SDSTextStyle.regular.copyWith(
-          //       fontSize: 12,
-          //       color: const Color(0xFFD70015),
-          //     ),
-          //   ),
+          // 품절 표시(빨간색·볼드, 상품명과 같은 12). 잔여 수량 문구는 계속 숨김.
+          if (item.itemCount == 0) ...[
+            const SizedBox(height: 2),
+            Text(
+              '품절',
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 12,
+                color: const Color(0xFFD70015),
+              ),
+            ),
+          ],
         ],
       ),
     );
