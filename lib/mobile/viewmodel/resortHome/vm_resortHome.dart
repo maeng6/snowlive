@@ -200,6 +200,25 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   static const int _logFlushIntervalSeconds = 60; // 1분마다 일괄 전송
   static const int _maxBufferSize = 500; // 최대 버퍼 크기
   String? _lastLogRequestType; // 직전 로그의 request_type (속도 기록 조건용)
+
+  // ── 🔋 GPS 절전(비활강 다운시프트) 상태 ─────────────────────────────
+  // 서버 check-wb(riding_config.gps_downshift)가 유저별로 해석해 내려주는 값.
+  // enabled=false(기본)면 아래 로직은 전부 no-op → 현행(ACTIVE 상시)과 100% 동일.
+  bool _gpsDownshiftEnabled = false;         // 적용 여부(서버 해석 bool)
+  String _gpsIdleAccuracy = 'medium';        // IDLE 정확도 프리셋(high 한 단계↓)
+  int _gpsIdleDistanceFilterM = 10;          // IDLE 거리필터(m)
+  int _gpsIdleIntervalS = 5;                 // IDLE 위치 간격(초, Android)
+  int _gpsIdleErrorlogMinIntervalS = 30;     // IDLE 중 error_log 브레드크럼 최소 간격(초)
+  int _gpsEnterDwellS = 75;                  // 비활강 연속 유지 ≥이 초면 IDLE 진입
+  // 런타임 상태
+  String _gpsProfile = 'active';             // 현재 프로파일: 'active' | 'idle'
+  DateTime? _nonDescentSince;                // 비활강(리프트/정지) 연속 시작 시각
+  DateTime? _lastIdleLogAt;                  // IDLE 중 마지막 브레드크럼 로그 시각
+  int? _fgUserId;                            // 포그라운드 스트림 user_id(재구독용)
+  void Function(Position)? _fgPositionHandler; // 저장된 포그라운드 위치 핸들러
+  void Function(Object)? _fgOnError;         // 저장된 포그라운드 onError
+  bool _gpsResubscribing = false;            // 재구독 진행중 재진입 가드
+
   String get rankingGuideUrl_ios => _rankingGuideUrl_ios.value;
   String get rankingGuideUrl_aos => _rankingGuideUrl_aos.value;
   String get rankingComingSoonUrl => _rankingComingSoonUrl.value;
@@ -1244,43 +1263,21 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
           _maybeGuideSamsungBackgroundLimit();
         }
 
-        // 플랫폼별 위치 설정
-        late LocationSettings locationSettings;
-        if (Platform.isIOS) {
-          locationSettings = AppleSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 2, // 카빙 턴 포착·느린 라이더 연속 샘플링(기존 5m는 턴을 잘라먹음)
-            activityType: ActivityType.fitness,
-            pauseLocationUpdatesAutomatically: false,
-            showBackgroundLocationIndicator: true,  // 상태바 파란 표시
-          );
-        } else if (Platform.isAndroid) {
-          locationSettings = AndroidSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 2, // 카빙 턴 포착·느린 라이더 연속 샘플링(기존 5m는 턴을 잘라먹음)
-            forceLocationManager: false,
-            intervalDuration: const Duration(seconds: 1),
-            // foregroundNotificationConfig 제거 - LiveActivityService가 포그라운드 서비스 역할 수행
-          );
-        } else {
-          locationSettings = const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 2, // 카빙 턴 포착·느린 라이더 연속 샘플링(기존 5m는 턴을 잘라먹음)
-          );
-        }
-
+        // 🔋 위치 스트림 시작 — GPS 프로파일(ACTIVE/IDLE)은 _buildLocationSettings가 생성한다.
+        //    라이브온은 항상 ACTIVE(high/2m/1s)로 시작하고, 비활강(리프트/정지) 다운시프트는
+        //    핸들러가 판단해 _switchGpsProfile로 재구독한다(서버 플래그 off면 평생 ACTIVE 유지).
         _lastStreamAltitude = null; // position stream 시작 시 초기화
-        // 🛡️ 고아 스트림 방지(근본 수정): 기존 위치 스트림이 남아 있으면 재할당 전에 반드시 취소한다.
-        //    취소 없이 _positionStreamSubscription에 새 스트림을 덮어쓰면, 이전 geolocator
-        //    CLLocationManager가 핸들을 잃은 채 백그라운드에서 계속 돌아간다(라이브오프의 단일
-        //    cancel로는 못 끔). → 앱 완전 종료 전까지 백그라운드 위치 표시(파란 화살표)가 잔류.
-        //    자동 라이브온+재조정/재진입 등으로 start가 2회 불릴 수 있으므로 항상 선취소.
-        await _positionStreamSubscription?.cancel();
-        _positionStreamSubscription = null;
-        _positionStreamSubscription = Geolocator.getPositionStream(
-          locationSettings: locationSettings,
-        ).listen(
-              (Position position) async {
+        _gpsProfile = 'active';
+        _nonDescentSince = null;
+        _lastIdleLogAt = null;
+        _fgUserId = user_id;
+        _fgOnError = (error) {
+          _dlog('위치 스트림 에러: $error');
+          _sendLiveLog(userId: _fgUserId ?? 0, requestType: 'fg_stream_error', error: error.toString());
+        };
+        // 핸들러를 필드에 저장해 프로파일 전환 시 그대로 재사용(동일 user_id 캡처).
+        // 실제 구독(선취소 후 재할당)은 _startForegroundPositionStream가 담당 — 고아 스트림 가드 포함.
+        _fgPositionHandler = (Position position) async {
             // 🛡️ liveOff 진행 중이면 새 위치 이벤트 무시 (경계 외부 확정 후 race condition 방지)
             if (_isLiveOffInProgress) {
               _dlog('⚠️ liveOff 진행 중 - 위치 이벤트 무시');
@@ -1337,18 +1334,23 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
             );
             _lastStreamAltitude = position.altitude;
 
-            _sendLiveLog(
-              userId: user_id,
-              requestType: 'fg_position_stream',
-              lat: position.latitude,
-              lon: position.longitude,
-              error: Platform.isIOS ? 'iOS' : 'Android',
-              speed: position.speed,
-              distance: distanceFromLast,
-              altitude: position.altitude,
-              accuracy: position.accuracy,
-              locationType: locationType,
-            );
+            // 🔋 GPS 절전(IDLE) 중엔 error_log 좌표 브레드크럼을 최소간격으로 솎는다.
+            //    (복구 대상은 활강 트랙뿐 → 비활강 구간 희소화는 복구 해상도에 무영향)
+            //    boundary/폴리곤/눈송이 처리는 아래에서 매 샘플 그대로 수행된다(로그만 솎음).
+            if (_shouldLogBreadcrumb()) {
+              _sendLiveLog(
+                userId: user_id,
+                requestType: 'fg_position_stream',
+                lat: position.latitude,
+                lon: position.longitude,
+                error: Platform.isIOS ? 'iOS' : 'Android',
+                speed: position.speed,
+                distance: distanceFromLast,
+                altitude: position.altitude,
+                accuracy: position.accuracy,
+                locationType: locationType,
+              );
+            }
 
             await _lock.synchronized(() async {
               bool withinBoundary = _checkPositionWithinBoundary(
@@ -1373,6 +1375,12 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 // 🟦 폴리곤 라이딩(신 방식) 판별 — 자기 게이팅(write_polygon)
                 _polygonRiding?.onPosition(position.latitude, position.longitude, at: position.timestamp, alt: position.altitude);
                 _polygonRiding?.feedImu(position.speed >= 0 ? position.speed * 3.6 : 0);
+                // 🔋 GPS 절전: 위 onPosition으로 isRiding(활강세션)이 최신화된 뒤 프로파일 판단.
+                //    (서버 플래그 off면 _maybeSwitchGpsProfile 내부에서 즉시 반환 — 완전 무영향)
+                _maybeSwitchGpsProfile(
+                  locationType: locationType,
+                  speedKmh: position.speed >= 0 ? position.speed * 3.6 : 0,
+                );
 
                 // 🟢 유료 실시간 위치 공유: **라이딩(하강 세션) 중에만** 5초 주기로 publish.
                 // 세션이 아니면(리프트·대기 등) 전송하지 않아 친구 지도에서 사라진다.
@@ -1501,12 +1509,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                 }
               }
             });
-          },
-          onError: (error) {
-            _dlog('위치 스트림 에러: $error');
-            _sendLiveLog(userId: user_id, requestType: 'fg_stream_error', error: error.toString());
-          },
-        );
+          };
+        await _startForegroundPositionStream();
         _dlog('포그라운드 서비스 실행 성공');
         return true; // 성공 반환
       } else {
@@ -1518,6 +1522,130 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       _dlog('포그라운드 서비스 실행 실패: $error');
       _sendLiveLog(userId: user_id, requestType: 'foreground_error', error: error.toString());
       return false; // 실패 반환
+    }
+  }
+
+  // ── 🔋 GPS 절전(비활강 다운시프트) 헬퍼 ───────────────────────────────
+  LocationAccuracy _idleAccuracyEnum() {
+    switch (_gpsIdleAccuracy) {
+      case 'low': return LocationAccuracy.low;
+      case 'high': return LocationAccuracy.high;
+      case 'medium':
+      default: return LocationAccuracy.medium;
+    }
+  }
+
+  /// 현재 프로파일에 맞는 LocationSettings. ACTIVE=기존(high/2m/1s),
+  /// IDLE=리프트/정지용(정확도 한 단계↓·거리필터↑·간격↑). 플랫폼별 분기.
+  LocationSettings _buildLocationSettings(String profile) {
+    final bool idle = (profile == 'idle');
+    final LocationAccuracy acc = idle ? _idleAccuracyEnum() : LocationAccuracy.high;
+    final int df = idle ? _gpsIdleDistanceFilterM : 2;
+    if (Platform.isIOS) {
+      return AppleSettings(
+        accuracy: acc,
+        distanceFilter: df,
+        activityType: ActivityType.fitness,
+        pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
+      );
+    } else if (Platform.isAndroid) {
+      return AndroidSettings(
+        accuracy: acc,
+        distanceFilter: df,
+        forceLocationManager: false,
+        intervalDuration: Duration(seconds: idle ? _gpsIdleIntervalS : 1),
+      );
+    }
+    return LocationSettings(accuracy: acc, distanceFilter: df);
+  }
+
+  /// 포그라운드 위치 스트림 (재)구독. 저장 핸들러 재사용 + 선취소(고아 스트림 가드).
+  /// 라이브오프 중이거나 핸들러가 없으면 아무것도 하지 않는다(재구독 금지).
+  Future<void> _startForegroundPositionStream() async {
+    if (_fgPositionHandler == null) return;
+    if (_isLiveOffInProgress) return;   // 라이브오프 레이스 → 재구독 금지(스트림 부활 방지)
+    await _positionStreamSubscription?.cancel();
+    _positionStreamSubscription = null;
+    if (_fgPositionHandler == null || _isLiveOffInProgress) return; // await 사이 재확인
+    _positionStreamSubscription = Geolocator.getPositionStream(
+      locationSettings: _buildLocationSettings(_gpsProfile),
+    ).listen(_fgPositionHandler!, onError: _fgOnError);
+  }
+
+  /// 매 포그라운드 위치마다 호출 — 활강(isRiding)·위치타입·속도로 프로파일 판단.
+  /// enabled=false면 즉시 반환(완전 no-op). 진입은 보수적(dwell), 복귀는 즉시.
+  void _maybeSwitchGpsProfile({required String locationType, required double speedKmh}) {
+    if (!_gpsDownshiftEnabled) return;
+    if (_gpsResubscribing) return;
+    final bool riding = (_polygonRiding?.isRiding == true);
+    final now = DateTime.now();
+    if (riding) {
+      _nonDescentSince = null;
+      if (_gpsProfile != 'active') _switchGpsProfile('active', 'riding');
+      return;
+    }
+    // 비활강(리프트/정지/판별중)
+    if (_gpsProfile == 'idle') {
+      // 활강 '기미' 즉시 복귀: 슬로프 폴리곤 진입 or 유의미한 속도
+      // (고도하강은 locationType=='slope' 판별에 이미 반영됨)
+      if (locationType == 'slope' || speedKmh >= 8.0) {
+        _switchGpsProfile('active', 'descent-hint');
+      }
+      return;
+    }
+    // ACTIVE & 비활강 → dwell 누적 후 IDLE 진입(슬로프 판별 중이면 보류·리셋)
+    if (locationType == 'slope') { _nonDescentSince = null; return; }
+    _nonDescentSince ??= now;
+    if (now.difference(_nonDescentSince!).inSeconds >= _gpsEnterDwellS) {
+      _switchGpsProfile('idle', 'lift-dwell');
+    }
+  }
+
+  /// 프로파일 전환 + 재구독. 자기 콜백 안에서 불리므로 Future.microtask로
+  /// 콜백 밖에서 재구독(기존 out-of-boundary liveOff 패턴과 동일 — 안전).
+  void _switchGpsProfile(String profile, String reason) {
+    if (_gpsProfile == profile) return;
+    if (_positionStreamSubscription == null) return; // 라이브 중 아님
+    _gpsProfile = profile;
+    if (profile == 'idle') _lastIdleLogAt = null;
+    _dlog('🔋 GPS 프로파일 전환 → $profile ($reason)');
+    _sendLiveLog(userId: _fgUserId ?? 0, requestType: 'gps_profile_$profile', error: reason);
+    _gpsResubscribing = true;
+    Future.microtask(() async {
+      try { await _startForegroundPositionStream(); }
+      catch (e) { _dlog('GPS 재구독 실패: $e'); }
+      finally { _gpsResubscribing = false; }
+    });
+  }
+
+  /// IDLE 중엔 error_log 브레드크럼을 최소간격으로 솎음. ACTIVE면 항상 true.
+  bool _shouldLogBreadcrumb() {
+    if (_gpsProfile != 'idle') return true;
+    final now = DateTime.now();
+    if (_lastIdleLogAt == null ||
+        now.difference(_lastIdleLogAt!).inSeconds >= _gpsIdleErrorlogMinIntervalS) {
+      _lastIdleLogAt = now;
+      return true;
+    }
+    return false;
+  }
+
+  /// check-wb(riding_config.gps_downshift)에서 GPS 절전 설정 반영. 없거나 꺼졌으면
+  /// enabled=false(현행 유지). 파싱 실패해도 안전하게 비활성. liveOn마다 호출.
+  void _applyGpsDownshiftConfig(dynamic data) {
+    try {
+      final cfg = ((data is Map) ? data['riding_config'] : null) as Map? ?? const {};
+      final g = (cfg['gps_downshift'] as Map?) ?? const {};
+      _gpsDownshiftEnabled = (g['enabled'] ?? false) == true;
+      final acc = (g['idle_accuracy'] ?? 'medium').toString();
+      _gpsIdleAccuracy = (acc == 'low' || acc == 'medium' || acc == 'high') ? acc : 'medium';
+      _gpsIdleDistanceFilterM = (g['idle_distance_filter_m'] as num?)?.toInt() ?? 10;
+      _gpsIdleIntervalS = (g['idle_interval_s'] as num?)?.toInt() ?? 5;
+      _gpsIdleErrorlogMinIntervalS = (g['idle_errorlog_min_interval_s'] as num?)?.toInt() ?? 30;
+      _gpsEnterDwellS = (g['enter_dwell_s'] as num?)?.toInt() ?? 75;
+    } catch (_) {
+      _gpsDownshiftEnabled = false;
     }
   }
 
@@ -1923,6 +2051,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     await _positionStreamSubscription?.cancel();
     _positionStreamSubscription = null;
     _lastStreamAltitude = null;
+    // 🔋 GPS 절전 상태/핸들러 정리 — 큐에 남은 재구독 microtask가 스트림을 되살리지 못하게
+    //    핸들러를 비운다(_startForegroundPositionStream가 즉시 no-op). 다음 라이브온서 재설정.
+    _fgPositionHandler = null;
+    _fgOnError = null;
+    _fgUserId = null;
+    _gpsProfile = 'active';
+    _nonDescentSince = null;
+    _lastIdleLogAt = null;
     _dlog('stopForegroundLocationService 완료');
   }
 
@@ -2500,6 +2636,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // 🟦 폴리곤 라이딩(신 방식) 초기화 — slope_info_2627 + riding_config 수신
         _configurePolygonRiding(body['user_id'], response.data);
+        // 🔋 GPS 절전(비활강 다운시프트) 설정 반영 — 서버가 유저별 enabled bool로 내려줌(기본 off).
+        _applyGpsDownshiftConfig(response.data);
         _polygonRiding?.startImu();   // 🎿 자이로 턴 검출 시작(라이브온)
         // 🧠 라이딩 중 이미지 캐시 상한 축소(8MB) — 백그라운드 jetsam 희생순위를 낮춘다.
         //    라이브오프 때 평소값(20MB)으로 복원. clearLiveImages()는 호출 안 함(iOS 보라색 글리치 회피).
