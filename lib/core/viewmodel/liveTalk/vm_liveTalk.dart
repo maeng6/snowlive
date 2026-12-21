@@ -905,6 +905,7 @@ class LiveTalkViewModel extends GetxController {
   /// 영상은 image_url에 .mp4 URL로 저장하고, 피드/미리보기에서 확장자로 영상임을 판별한다.
   Future<bool> uploadRealtimeVideo({
     required File videoFile,
+    String content = '',
     int? resortId,
     String? resortName,
     int? slopeId,
@@ -926,7 +927,7 @@ class LiveTalkViewModel extends GetxController {
         return false;
       }
       final post = await create(
-        description: '',
+        description: content,
         imageUrl: videoUrl,
         resortId: resortId,
         resortName: resortName,
@@ -953,6 +954,7 @@ class LiveTalkViewModel extends GetxController {
   /// 실시간현황: 촬영한 정방형 사진 업로드 + 게시(스키장/슬로프/촬영시각 메타 포함).
   Future<bool> uploadRealtimePhoto({
     required File squareFile,
+    String content = '',
     int? resortId,
     String? resortName,
     int? slopeId,
@@ -978,7 +980,7 @@ class LiveTalkViewModel extends GetxController {
         return false;
       }
       final post = await create(
-        description: '',
+        description: content,
         imageUrl: imageUrl,
         resortId: resortId,
         resortName: resortName,

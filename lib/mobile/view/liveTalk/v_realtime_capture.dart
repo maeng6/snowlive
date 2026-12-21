@@ -49,6 +49,9 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   bool _uploading = false;
   bool _anonymous = false; // 익명 게시(닉네임=익명·프로필 기본). 마지막 선택을 기억.
 
+  // 촬영본에 함께 올릴 본문(선택). 피드에서는 사진/영상 아래에 표시된다.
+  final TextEditingController _contentController = TextEditingController();
+
   // 익명 체크 상태를 기기에 영속화 — 한번 체크해서 올리면 다음에도 체크 상태.
   static const String _kAnonPrefKey = 'realtime_anonymous';
 
@@ -133,6 +136,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   @override
   void dispose() {
     _videoController?.dispose();
+    _contentController.dispose();
     super.dispose();
   }
 
@@ -274,12 +278,17 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
 
   Future<void> _upload() async {
     if (!_hasMedia || _uploading) return;
+    // 키보드가 떠 있으면 내려 UX 정리.
+    FocusScope.of(context).unfocus();
     setState(() => _uploading = true);
+
+    final String content = _contentController.text.trim();
 
     final bool ok;
     if (widget.isVideo) {
       ok = await _liveTalkViewModel.uploadRealtimeVideo(
         videoFile: _videoFile!,
+        content: content,
         resortId: _resortId,
         resortName: _resortName,
         slopeId: _slopeId,
@@ -290,6 +299,7 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
     } else {
       ok = await _liveTalkViewModel.uploadRealtimePhoto(
         squareFile: _squareFile!,
+        content: content,
         resortId: _resortId,
         resortName: _resortName,
         slopeId: _slopeId,
@@ -349,32 +359,42 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
   Widget _buildPreview() {
     return Column(
       children: [
-        const Spacer(),
-        // 정방형 미디어 + 오버레이(캡션·워터마크)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildMedia(),
+        // 미디어 + 입력폼 — 키보드가 올라오면 스크롤되게 해 겹침/오버플로를 막는다.
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                const SizedBox(height: 16),
+                // 정방형 미디어 + 오버레이(캡션·워터마크)
+                AspectRatio(
+                  aspectRatio: 1,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildMedia(),
 
-                  // 하단 캡션 줄 — 좌측 스키장·시각 + 우측 로고
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _buildCaptionOverlay(),
+                        // 하단 캡션 줄 — 좌측 스키장·시각 + 우측 로고
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: _buildCaptionOverlay(),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 14),
+                // 본문 입력(선택) — 미리보기 아래. 피드에선 사진/영상 아래에 표시.
+                _buildContentField(),
+                const SizedBox(height: 16),
+              ],
             ),
           ),
         ),
-        const Spacer(),
         // 버튼 영역 — 하단 시스템바/탭바에 가리지 않게 safe-area 인셋만큼 띄운다.
         Padding(
           padding: EdgeInsets.fromLTRB(
@@ -472,6 +492,41 @@ class _RealtimeCaptureViewState extends State<RealtimeCaptureView> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 본문 입력폼(선택) — 어두운 배경에 맞춘 회색 박스. 최대 200자.
+  Widget _buildContentField() {
+    return Container(
+      decoration: BoxDecoration(
+        color: SDSColor.gray800,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: TextField(
+        controller: _contentController,
+        enabled: !_uploading,
+        minLines: 1,
+        maxLines: 4,
+        maxLength: 200,
+        cursorColor: SDSColor.snowliveBlue,
+        textInputAction: TextInputAction.newline,
+        style: SDSTextStyle.regular.copyWith(
+          fontSize: 15,
+          color: SDSColor.snowliveWhite,
+          height: 1.4,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          border: InputBorder.none,
+          counterText: '',
+          hintText: '내용을 입력해주세요(선택)',
+          hintStyle: SDSTextStyle.regular.copyWith(
+            fontSize: 15,
+            color: SDSColor.gray500,
+          ),
         ),
       ),
     );

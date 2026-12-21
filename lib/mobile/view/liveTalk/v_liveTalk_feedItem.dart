@@ -66,13 +66,13 @@ class LiveTalkFeedItem extends StatelessWidget {
           else
             _buildHeader(),
 
-          // 중간: 텍스트 본문 (있는 경우)
-          if (liveTalk.description != null && liveTalk.description!.isNotEmpty)
-            _buildContent(),
-
           // 중간: 미디어 (있는 경우) — 영상이면 재생 위젯, 아니면 이미지
           if (liveTalk.imageUrl != null && liveTalk.imageUrl!.isNotEmpty)
             (liveTalk.isVideo ? _buildVideo(context) : _buildImage(context)),
+
+          // 미디어 아래: 텍스트 본문 (있는 경우) — 인스타처럼 사진/영상 아래 캡션.
+          if (liveTalk.description != null && liveTalk.description!.isNotEmpty)
+            _buildContent(),
 
           // 하단: 좋아요 + 댓글
           _buildActions(),
