@@ -25,6 +25,7 @@ import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/mobile/viewmodel/ranking/vm_snowball.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_liveOnAlarm.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/mobile/service/ride_guard_monitor.dart';
 import 'package:com.snowlive/mobile/service/auto_ride_task.dart' show AutoRideOwnership;
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
@@ -1571,6 +1572,9 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     _positionStreamSubscription = Geolocator.getPositionStream(
       locationSettings: _buildLocationSettings(_gpsProfile),
     ).listen(_fgPositionHandler!, onError: _fgOnError);
+    // 라이브 중 기록 끊김 위험(위치권한 강등·배터리 절약모드 ON) 감시 시작(세션당 1회 알림).
+    // start()는 멱등 — 프로파일 전환 재구독에서 중복 호출돼도 안전.
+    unawaited(RideGuardMonitor.instance.start());
   }
 
   /// 매 포그라운드 위치마다 호출 — 활강(isRiding)·위치타입·속도로 프로파일 판단.
@@ -2048,6 +2052,7 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> stopForegroundLocationService() async {
+    unawaited(RideGuardMonitor.instance.stop()); // 라이브오프 → 기록끊김 감시 종료
     await _positionStreamSubscription?.cancel();
     _positionStreamSubscription = null;
     _lastStreamAltitude = null;
