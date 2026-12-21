@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_resortModel.dart';
 import 'package:com.snowlive/core/model/m_resortStatus.dart';
+import 'package:com.snowlive/core/widget/w_lift_wait.dart';
 import 'package:com.snowlive/core/api/api_resortStatus.dart';
 
 /// 스키장 운영현황(슬로프/리프트) + 리프트 대기시간 바텀시트 — 앱.
 ///
-/// 웹 모바일 바텀시트(w_resortStatus_dialog_web.dart)와 **동일 UI/동작**.
-/// 코어 모델·API(m_resortStatus / api_resortStatus)는 웹과 공유한다.
-/// 홈 '슬로프 현황' 버튼이 외부 URL 대신 이 시트를 띄운다.
+/// 본문(카드·이름 목록)과 스키장 선택은 웹 다이얼로그와 공용 위젯(w_lift_wait.dart)을 쓴다.
+/// 홈 '대기시간' 아이콘이 이 시트를 띄운다.
 
 /// 스키장 선택 목록 — 웹 homeResorts와 동일(알펜시아 index 4 제외).
 List<ResortModel> _statusResorts() =>
@@ -47,15 +47,12 @@ class _ResortStatusSheet extends StatefulWidget {
 }
 
 class _ResortStatusSheetState extends State<_ResortStatusSheet> {
+  static const double _heightFactor = 0.72;
+
   late ResortModel _resort;
   bool _loading = true;
   ResortStatusData? _data;
   int _reqSeq = 0;
-
-  // 대기시간 신호색(웹과 동일): ≤5분 초록 / 5~10분 노랑 / >10분 빨강.
-  static const Color _waitGreen = Color(0xFF17B26A);
-  static const Color _waitAmber = Color(0xFFF59E0B);
-  static const Color _waitRed = Color(0xFFE5484D);
 
   @override
   void initState() {
@@ -82,52 +79,27 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final size = MediaQuery.of(ctx).size;
+        final bottom = MediaQuery.of(ctx).padding.bottom;
         return Container(
-          constraints: BoxConstraints(maxHeight: size.height * 0.6),
+          // 뒤의 현황 시트와 같은 높이로 덮는다.
+          height: MediaQuery.of(ctx).size.height * _heightFactor,
           decoration: const BoxDecoration(
             color: SDSColor.snowliveWhite,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _grabHandle(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('스키장 선택',
-                      style: SDSTextStyle.regular
-                          .copyWith(fontSize: 13, color: SDSColor.gray500)),
+              Expanded(
+                child: LiftWaitResortPicker(
+                  resorts: list,
+                  selected: _resort,
+                  bottomInset: bottom,
+                  onPick: (r) => Navigator.of(ctx).pop(r),
                 ),
               ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: list.length,
-                  itemBuilder: (_, i) {
-                    final r = list[i];
-                    final sel = r.index == _resort.index;
-                    return InkWell(
-                      onTap: () => Navigator.of(ctx).pop(r),
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        child: Text(
-                          r.resortName ?? '',
-                          style: SDSTextStyle.bold.copyWith(
-                            fontSize: 16,
-                            color: sel ? SDSColor.snowliveBlue : SDSColor.gray900,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
             ],
           ),
         );
@@ -145,10 +117,10 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     final size = MediaQuery.of(context).size;
     return Container(
       // 고정 높이(탭 선택과 무관하게 항상 같은 높이) + 상단만 라운드.
-      height: size.height * 0.72,
+      height: size.height * _heightFactor,
       decoration: const BoxDecoration(
         color: SDSColor.snowliveWhite,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -156,23 +128,23 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
         children: [
           _grabHandle(),
           _header(),
-          Container(height: 1, color: SDSColor.gray100),
           Expanded(child: _body()),
         ],
       ),
     );
   }
 
+  // 앱 공통 시트 규격: 상단 라운드 16, 위 여백 12, 핸들 36×4.
   Widget _grabHandle() {
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      padding: const EdgeInsets.only(top: 12, bottom: 3),
       child: Center(
         child: Container(
           width: 36,
           height: 4,
           decoration: BoxDecoration(
             color: SDSColor.gray200,
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: BorderRadius.circular(10),
           ),
         ),
       ),
@@ -181,46 +153,64 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
 
   Widget _header() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 14, 12),
+      padding: const EdgeInsets.fromLTRB(20, 1, 5, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: _pickResort,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          _resort.resortName ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: SDSTextStyle.bold
-                              .copyWith(fontSize: 18, color: SDSColor.gray900),
+          // 스키장 선택·닫기는 누르는 영역을 높이 44로 잡는다. 내용은 아래로 붙여
+          // '리프트 대기시간'과의 간격을 6으로 맞춘다.
+          SizedBox(
+            height: 44,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _pickResort,
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _resort.resortName ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: SDSTextStyle.bold.copyWith(
+                                    fontSize: 18, color: SDSColor.gray900),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.keyboard_arrow_down,
+                                size: 20, color: SDSColor.gray900),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.keyboard_arrow_down,
-                          size: 20, color: SDSColor.gray900),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context).maybePop(),
-                child: const Icon(Icons.close, size: 26, color: SDSColor.gray900),
-              ),
-            ],
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: Container(
+                    width: 44,
+                    padding: const EdgeInsets.only(top: 10),
+                    child: const Icon(Icons.close,
+                        size: 26, color: SDSColor.gray900),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
           Text(
             '리프트 대기시간',
             style: SDSTextStyle.regular
-                .copyWith(fontSize: 13, color: SDSColor.gray500),
+                .copyWith(fontSize: 15, color: SDSColor.gray600),
           ),
         ],
       ),
@@ -238,98 +228,14 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
         ),
       );
     }
-    final d = _data;
-    // 대기시간 데이터 있는 리프트 먼저(데이터 있는 순), 그 다음 운영중, 그 다음 이름순.
-    final lifts = [...(d?.lifts ?? const <LiftStatusLine>[])]..sort((a, b) {
-        if (a.hasWait != b.hasWait) return a.hasWait ? -1 : 1;
-        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
-        return a.name.compareTo(b.name);
-      });
-    if (lifts.isEmpty) {
-      return Center(
-        child: Text('리프트 대기시간 정보가 아직 없어요.',
-            style: SDSTextStyle.regular
-                .copyWith(fontSize: 14, color: SDSColor.gray500)),
-      );
-    }
-    return ListView.separated(
-      padding: EdgeInsets.only(
-          top: 4, bottom: 8 + MediaQuery.of(context).padding.bottom),
-      itemCount: (lifts.length + 1) ~/ 2,
-      separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
-      itemBuilder: (_, i) {
-        final left = lifts[i * 2];
-        final right = (i * 2 + 1 < lifts.length) ? lifts[i * 2 + 1] : null;
-        return _liftPairRow(left, right);
-      },
+    return LiftWaitList(
+      lifts: _data?.lifts ?? const [],
+      bottomInset: MediaQuery.of(context).padding.bottom,
     );
-  }
-
-  // 한 줄에 리프트 2개(2단). 오른쪽이 없으면 빈 칸.
-  Widget _liftPairRow(LiftStatusLine left, LiftStatusLine? right) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(child: _liftCell(left)),
-            const SizedBox(width: 12),
-            Container(width: 1, color: SDSColor.gray100),
-            const SizedBox(width: 12),
-            Expanded(
-              child: right == null ? const SizedBox() : _liftCell(right),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // 한 칸: [리프트명 + 대기시간]을 한 묶음으로 왼쪽에 붙이고, 남는 공간은 오른쪽(단 사이)으로.
-  // 리프트명이 길면 폰트를 줄여 칸에 맞춘다.
-  Widget _liftCell(LiftStatusLine l) {
-    return Row(
-      children: [
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              l.name,
-              maxLines: 1,
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 15,
-                color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        _waitCell(l.waitMin),
-        const Spacer(),
-      ],
-    );
-  }
-
-  // 대기시간: 있으면 신호색 텍스트, 없으면 '-'(회색).
-  //  - 30분 이상: '30분+' / 1분 미만: '1분 미만' / 그 외: 'N분'(일의 자리 반올림)
-  Widget _waitCell(double? waitMin) {
-    if (waitMin == null) {
-      return Text('-',
-          style: SDSTextStyle.regular
-              .copyWith(fontSize: 13, color: SDSColor.gray400));
-    }
-    final Color c =
-        waitMin <= 5 ? _waitGreen : (waitMin <= 10 ? _waitAmber : _waitRed);
-    final String label = waitMin >= 30
-        ? '30분+'
-        : (waitMin < 1 ? '1분 미만' : '${waitMin.round()}분');
-    return Text(label,
-        style: SDSTextStyle.bold.copyWith(fontSize: 13, color: c));
   }
 }
 
-/// 홈 '슬로프 현황' 아이콘 우상단에 붙는 빨간 깜빡이 점.
+/// 홈 '대기시간' 아이콘 우상단에 붙는 빨간 깜빡이 점.
 /// [resortId]에 대기시간 데이터가 하나라도 있으면 표시한다(없으면 아무것도 안 그림).
 /// 스키장이 바뀌면 상위에서 `key: ValueKey(resortId)`로 리마운트해 재조회.
 class ResortStatusWaitDot extends StatefulWidget {
@@ -340,16 +246,8 @@ class ResortStatusWaitDot extends StatefulWidget {
   State<ResortStatusWaitDot> createState() => _ResortStatusWaitDotState();
 }
 
-class _ResortStatusWaitDotState extends State<ResortStatusWaitDot>
-    with SingleTickerProviderStateMixin {
-  static const Color _red = Color(0xFFFF1A1A);
+class _ResortStatusWaitDotState extends State<ResortStatusWaitDot> {
   bool _show = false;
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 520),
-  );
-  late final Animation<double> _t =
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
 
   @override
   void initState() {
@@ -361,32 +259,9 @@ class _ResortStatusWaitDotState extends State<ResortStatusWaitDot>
     final has = await ResortStatusAPI.hasAnyWait(widget.resortId);
     if (!mounted) return;
     setState(() => _show = has);
-    if (has) _ctrl.repeat(reverse: true);
   }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_show) return const SizedBox.shrink();
-    return FadeTransition(
-      opacity: Tween<double>(begin: 0.15, end: 1.0).animate(_t),
-      child: Container(
-        width: 9,
-        height: 9,
-        decoration: BoxDecoration(
-          color: _red,
-          shape: BoxShape.circle,
-          border: Border.all(color: SDSColor.snowliveWhite, width: 1.2),
-          boxShadow: [
-            BoxShadow(color: _red.withOpacity(0.9), blurRadius: 2, spreadRadius: 0.2),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _show ? const LiftWaitDot() : const SizedBox.shrink();
 }

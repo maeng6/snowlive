@@ -6,6 +6,9 @@
 
 const String kStatusOpen = '운영중';
 
+/// 스키장이 운영현황을 공개하지 않아 운영 여부를 모르는 상태.
+const String kStatusUnknown = '알수없음';
+
 /// 슬로프 한 줄(운영현황).
 class SlopeStatusLine {
   final String name;
@@ -42,6 +45,7 @@ class LiftStatusLine {
   });
 
   bool get isOpen => status == kStatusOpen;
+  bool get isUnknown => status == kStatusUnknown;
   bool get hasWait => waitMin != null;
 
   LiftStatusLine copyWith({double? waitMin}) => LiftStatusLine(
