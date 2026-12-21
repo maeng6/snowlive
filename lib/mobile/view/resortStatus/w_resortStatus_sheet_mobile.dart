@@ -280,7 +280,7 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     }
     return Column(
       children: [
-        _tableHeader(isLift),
+        _tableHeader(isLift, d?.dayHours ?? '', d?.nightHours ?? ''),
         Container(height: 1, color: SDSColor.gray100),
         Expanded(
           child: ListView.separated(
@@ -295,11 +295,28 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     );
   }
 
-  Widget _tableHeader(bool isLift) {
+  // 주간/야간 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
+  Widget _tableHeader(bool isLift, String dayHours, String nightHours) {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
+    final hs = SDSTextStyle.regular.copyWith(fontSize: 10, color: SDSColor.gray300);
+    Widget col(String label, String hours) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: s),
+              if (hours.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(hours,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: hs),
+                ),
+            ],
+          ),
+        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
               flex: isLift ? _nameFlexLift : _nameFlexSlope,
@@ -311,8 +328,8 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
                 child: Text('대기시간', style: s),
               ),
             ),
-          Expanded(child: Center(child: Text('주간', style: s))),
-          Expanded(child: Center(child: Text('야간', style: s))),
+          Expanded(child: col('주간', dayHours)),
+          Expanded(child: col('야간', nightHours)),
         ],
       ),
     );

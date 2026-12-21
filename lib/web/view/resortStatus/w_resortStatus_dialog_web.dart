@@ -256,7 +256,7 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _tableHeader(isLift),
+        _tableHeader(isLift, d!.dayHours, d.nightHours),
         Container(height: 1, color: SDSColor.gray100),
         Flexible(
           child: ListView.separated(
@@ -278,13 +278,30 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
   }
 
   // 표 머리글: 리프트 | 대기시간 | 주간 | 야간 (슬로프 탭은 대기시간 열 없음).
-  Widget _tableHeader(bool isLift) {
+  // 주간/야간 헤더 아래에 스키장 대표 운영시간(있으면)을 작은 회색으로 표기.
+  Widget _tableHeader(bool isLift, String dayHours, String nightHours) {
     final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
+    final hs = SDSTextStyle.regular.copyWith(fontSize: 10, color: SDSColor.gray300);
+    Widget col(String label, String hours) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: s),
+              if (hours.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(hours,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: hs),
+                ),
+            ],
+          ),
+        );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
       // 이름 열이 전체 폭의 절반(flex 3 of 6), 나머지 절반을 대기시간·주간·야간이 균등(각 1).
       // 슬로프 탭은 대기시간 열이 없어 이름(flex 2) : 주간 : 야간 = 2:1:1.
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(flex: isLift ? 3 : 2, child: Text(isLift ? '리프트' : '슬로프', style: s)),
           if (isLift)
@@ -294,8 +311,8 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
                 child: Text('대기시간', style: s),
               ),
             ),
-          Expanded(child: Center(child: Text('주간', style: s))),
-          Expanded(child: Center(child: Text('야간', style: s))),
+          Expanded(child: col('주간', dayHours)),
+          Expanded(child: col('야간', nightHours)),
         ],
       ),
     );

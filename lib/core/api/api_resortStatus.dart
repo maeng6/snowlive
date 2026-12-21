@@ -49,4 +49,30 @@ class ResortStatusAPI {
       waitResort: firstResort(results[2]),
     );
   }
+
+  /// [resortId]에 대기시간 데이터가 하나라도 있는지(홈 '슬로프 현황' 뱃지용).
+  /// lift-wait만 단독 호출하는 가벼운 체크. 실패 시 false.
+  static Future<bool> hasAnyWait(int resortId) async {
+    try {
+      final r = await http
+          .get(Uri.parse('$_base/lift-wait/?resort_id=$resortId'))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return false;
+      final body = jsonDecode(r.body);
+      final list = (body is Map) ? (body['resorts'] as List?) : null;
+      if (list == null || list.isEmpty) return false;
+      final first = Map<String, dynamic>.from(list.first as Map);
+      final lifts = (first['lifts'] as List?) ?? const [];
+      for (final l in lifts.whereType<Map>()) {
+        final avg = l['avg_min'];
+        if (avg != null) {
+          final m = (avg is num) ? avg.toDouble() : double.tryParse(avg.toString());
+          if (m != null && m >= 0) return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

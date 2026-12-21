@@ -31,7 +31,7 @@ class LiftStatusLine {
   final String status;
   final bool? day;
   final bool? night;
-  final int? waitMin; // 대기 평균(분). 대기 데이터 없으면 null.
+  final double? waitMin; // 대기 평균(분, 소수1자리). 대기 데이터 없으면 null.
 
   const LiftStatusLine({
     required this.name,
@@ -44,7 +44,7 @@ class LiftStatusLine {
   bool get isOpen => status == kStatusOpen;
   bool get hasWait => waitMin != null;
 
-  LiftStatusLine copyWith({int? waitMin}) => LiftStatusLine(
+  LiftStatusLine copyWith({double? waitMin}) => LiftStatusLine(
         name: name,
         status: status,
         day: day,
@@ -68,6 +68,9 @@ class ResortStatusData {
   final bool liftSourceOk;
   final String? slopeScrapedAt;
   final String? liftScrapedAt;
+  // 스키장 대표 운영시간(어드민 입력, 평일/주말 무관). 주간/야간 헤더 아래에 표기. 빈 문자열이면 미표기.
+  final String dayHours;
+  final String nightHours;
 
   const ResortStatusData({
     required this.slopes,
@@ -76,6 +79,8 @@ class ResortStatusData {
     this.liftSourceOk = false,
     this.slopeScrapedAt,
     this.liftScrapedAt,
+    this.dayHours = '',
+    this.nightHours = '',
   });
 
   int get slopeOpenCount => slopes.where((s) => s.isOpen).length;
@@ -95,15 +100,17 @@ class ResortStatusData {
         .toList()
       ..sort(_slopeCompare);
 
-    // 대기시간 맵(이름→분)
-    final waitMap = <String, int>{};
+    // 대기시간 맵(정규화된 이름→분). 운영현황과 대기시간의 리프트명 표기가 달라서
+    // ("호크" vs "호크리프트") 공백·"리프트" 접미사를 떼고 맞춘다. 0분(1분 미만
+    // 반올림 포함)도 유효한 값이라 버리지 않는다(대기 없음=0분).
+    final waitMap = <String, double>{};
     final rawWaits = (waitResort?['lifts'] as List?) ?? const [];
     for (final w in rawWaits.whereType<Map>()) {
-      final name = (w['name'] ?? '').toString();
+      final key = _normLiftName((w['name'] ?? '').toString());
       final avg = w['avg_min'];
-      if (name.isEmpty || avg == null) continue;
-      final m = (avg is num) ? avg.round() : int.tryParse(avg.toString());
-      if (m != null && m > 0) waitMap[name] = m;
+      if (key.isEmpty || avg == null) continue;
+      final m = (avg is num) ? avg.toDouble() : double.tryParse(avg.toString());
+      if (m != null && m >= 0) waitMap[key] = m;
     }
 
     // 리프트 + 대기 병합
@@ -112,10 +119,17 @@ class ResortStatusData {
         .whereType<Map>()
         .map((e) {
           final l = LiftStatusLine.fromJson(Map<String, dynamic>.from(e));
-          return l.copyWith(waitMin: waitMap[l.name]);
+          return l.copyWith(waitMin: waitMap[_normLiftName(l.name)]);
         })
         .toList()
       ..sort(_liftCompare);
+
+    // 운영시간은 스키장 단위 값 — 슬로프/리프트 응답 중 비어있지 않은 쪽을 쓴다.
+    String pickHours(String key) {
+      final a = (slopeResort?[key] ?? '').toString().trim();
+      if (a.isNotEmpty) return a;
+      return (liftResort?[key] ?? '').toString().trim();
+    }
 
     return ResortStatusData(
       slopes: slopes,
@@ -124,7 +138,20 @@ class ResortStatusData {
       liftSourceOk: (liftResort?['source_ok'] ?? false) == true,
       slopeScrapedAt: slopeResort?['scraped_at']?.toString(),
       liftScrapedAt: liftResort?['scraped_at']?.toString(),
+      dayHours: pickHours('day_hours'),
+      nightHours: pickHours('night_hours'),
     );
+  }
+
+  /// 리프트명 정규화: 공백 제거 + 끝의 "리프트" 접미사 제거.
+  /// 운영현황("호크")과 대기시간("호크리프트") 표기 차이를 흡수한다.
+  /// "곤돌라"는 그 자체가 리프트명이므로 건드리지 않는다.
+  static String _normLiftName(String raw) {
+    var s = raw.replaceAll(' ', '').trim();
+    if (s.length > 2 && s.endsWith('리프트')) {
+      s = s.substring(0, s.length - 3);
+    }
+    return s;
   }
 
   static int _slopeCompare(SlopeStatusLine a, SlopeStatusLine b) {
