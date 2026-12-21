@@ -5,8 +5,8 @@ import 'package:com.snowlive/core/model/m_resortModel.dart';
 import 'package:com.snowlive/core/model/m_resortStatus.dart';
 import 'package:com.snowlive/core/api/api_resortStatus.dart';
 import 'package:com.snowlive/web/view/home/home_sections_web.dart' show homeResorts;
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/widget/w_web_overlay_modal_web.dart';
-import 'package:com.snowlive/web/widget/w_web_popup_web.dart';
 import 'package:com.snowlive/web/widget/w_web_filter_menu_web.dart';
 import 'package:com.snowlive/web/widget/w_web_text_tabs_web.dart';
 
@@ -19,11 +19,16 @@ Future<void> showResortStatusDialog(
   BuildContext context, {
   required ResortModel initialResort,
 }) {
+  // 모바일 사이즈에서는 하단 바텀시트, 그 외(태블릿·데스크탑)는 중앙 다이얼로그.
+  final bool sheet = context.screenType == WebScreenType.mobile;
   return showWebOverlayModal<void>(
     context: context,
+    alignment: sheet ? Alignment.bottomCenter : Alignment.center,
+    padding: sheet ? EdgeInsets.zero : const EdgeInsets.all(24),
     builder: (ctx, close) => _ResortStatusDialog(
       initialResort: initialResort,
       onClose: () => close(),
+      bottomSheet: sheet,
     ),
   );
 }
@@ -31,16 +36,19 @@ Future<void> showResortStatusDialog(
 class _ResortStatusDialog extends StatefulWidget {
   final ResortModel initialResort;
   final VoidCallback onClose;
+  final bool bottomSheet;
 
-  const _ResortStatusDialog({required this.initialResort, required this.onClose});
+  const _ResortStatusDialog({
+    required this.initialResort,
+    required this.onClose,
+    this.bottomSheet = false,
+  });
 
   @override
   State<_ResortStatusDialog> createState() => _ResortStatusDialogState();
 }
 
 class _ResortStatusDialogState extends State<_ResortStatusDialog> {
-  final LayerLink _link = LayerLink();
-
   late ResortModel _resort;
   int _tab = 0; // 0 = 리프트(기본), 1 = 슬로프
   bool _loading = true;
@@ -68,12 +76,18 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
 
   Future<void> _pickResort() async {
     final names = [for (final r in homeResorts) r.resortName ?? ''];
-    final picked = await showWebFilterMenu<String>(
+    // 앵커 드롭다운(LayerLink) 대신 앵커 없는 시트를 쓴다 — 이 다이얼로그는
+    // _ModalOpenTransition(Opacity+Transform) 안에 떠 있어서, 그 안에 LeaderLayer
+    // (CompositedTransformTarget)를 두면 CanvasKit paint에서 레이어 타입 캐스트가
+    // 터진다. 시트는 화면 중앙 모달로 띄워 데스크탑/모바일 공통으로 쓴다.
+    final picked = await showWebFilterSheet<String>(
       context: context,
-      link: _link,
       values: names,
       labelOf: (n) => n,
       title: '스키장 선택',
+      showTitle: true,
+      centerOnTablet: true,
+      centerOnDesktop: true,
     );
     if (picked == null || !mounted) return;
     for (final r in homeResorts) {
@@ -90,23 +104,66 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final double maxW = size.width < 460 ? size.width - 48 : 420;
-    final double maxH = size.height * 0.72;
+    final bool sheet = widget.bottomSheet;
+    final BorderRadius radius = sheet
+        ? const BorderRadius.vertical(top: Radius.circular(18))
+        : BorderRadius.circular(16);
 
-    return Material(
-      color: SDSColor.snowliveWhite,
-      borderRadius: BorderRadius.circular(16),
+    final card = Container(
+      decoration: BoxDecoration(
+        color: SDSColor.snowliveWhite,
+        borderRadius: radius,
+      ),
       clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _header(),
-            Container(height: 1, color: SDSColor.gray100),
-            Flexible(child: _body()),
-          ],
+      child: Column(
+        // 바텀시트는 고정 높이를 꽉 채우고(탭 전환해도 높이 불변), 본문이 스크롤.
+        // 다이얼로그는 내용만큼(min).
+        mainAxisSize: sheet ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (sheet) _grabHandle(),
+          _header(),
+          Container(height: 1, color: SDSColor.gray100),
+          sheet ? Expanded(child: _body()) : Flexible(child: _body()),
+        ],
+      ),
+    );
+
+    // Overlay 직삽이라 Material 조상이 없다 → 투명 Material로 감싸고(텍스트 노란
+    // 밑줄 폴백 방지), 표면(흰 배경·라운드·클립)은 Container가 그린다. 기본(canvas)
+    // Material에 borderRadius+clip을 주면 PhysicalShape 레이어가 생겨 CanvasKit
+    // paint에서 타입 캐스트가 터진다 → 기존 웹 팝업과 동일한 패턴으로 통일.
+    return Material(
+      type: MaterialType.transparency,
+      // 바텀시트: 화면 전폭 + 고정 높이(탭 선택과 무관하게 항상 같은 높이).
+      child: sheet
+          ? SizedBox(
+              width: size.width,
+              height: size.height * 0.72,
+              child: card,
+            )
+          : ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: size.width < 460 ? size.width - 48 : 420,
+                maxHeight: size.height * 0.72,
+              ),
+              child: card,
+            ),
+    );
+  }
+
+  // 바텀시트 상단 손잡이(끌어내림 affordance).
+  Widget _grabHandle() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 2),
+      child: Center(
+        child: Container(
+          width: 36,
+          height: 4,
+          decoration: BoxDecoration(
+            color: SDSColor.gray200,
+            borderRadius: BorderRadius.circular(2),
+          ),
         ),
       ),
     );
@@ -120,36 +177,35 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
         children: [
           Row(
             children: [
-              // 스키장 드롭다운(홈과 동일 패턴) — 트리거만 CompositedTransformTarget로 감싼다.
+              // 스키장 드롭다운 트리거(탭하면 중앙 시트로 스키장 선택).
               Expanded(
-                child: CompositedTransformTarget(
-                  link: _link,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: _pickResort,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              _resort.resortName ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: SDSTextStyle.bold
-                                  .copyWith(fontSize: 18, color: SDSColor.gray900),
-                            ),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: _pickResort,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _resort.resortName ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: SDSTextStyle.bold
+                                .copyWith(fontSize: 18, color: SDSColor.gray900),
                           ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.keyboard_arrow_down,
-                              size: 20, color: SDSColor.gray900),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.keyboard_arrow_down,
+                            size: 20, color: SDSColor.gray900),
+                      ],
                     ),
                   ),
                 ),
               ),
-              WebPopupCloseButton(onTap: widget.onClose),
+              // 닫기 — WebPopupCloseButton은 Positioned라 Row에 못 넣는다(Stack 전용).
+              // Row 흐름에 맞는 인라인 아이콘으로 같은 모양만 재현한다.
+              _CloseIcon(onTap: widget.onClose),
             ],
           ),
           const SizedBox(height: 14),
@@ -165,6 +221,10 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
       ),
     );
   }
+
+  // 표 컬럼 고정폭(이름 열은 Expanded로 나머지 차지).
+  static const double _waitW = 72;
+  static const double _dnW = 52;
 
   Widget _body() {
     if (_loading) {
@@ -193,111 +253,175 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
         ),
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      shrinkWrap: true,
-      itemCount: rows.length,
-      separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
-      itemBuilder: (_, i) {
-        if (isLift) return _liftRow(d!.lifts[i]);
-        return _slopeRow(d!.slopes[i]);
-      },
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _tableHeader(isLift),
+        Container(height: 1, color: SDSColor.gray100),
+        Flexible(
+          child: ListView.separated(
+            padding: EdgeInsets.only(
+              bottom: 8 +
+                  (widget.bottomSheet
+                      ? MediaQuery.of(context).padding.bottom
+                      : 0),
+            ),
+            shrinkWrap: true,
+            itemCount: rows.length,
+            separatorBuilder: (_, __) => Container(height: 1, color: SDSColor.gray50),
+            itemBuilder: (_, i) =>
+                isLift ? _liftRow(d!.lifts[i]) : _slopeRow(d!.slopes[i]),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _liftRow(LiftStatusLine l) {
-    return _row(
-      name: l.name,
-      isOpen: l.isOpen,
-      status: l.status,
-      day: l.day,
-      night: l.night,
-      trailing: l.hasWait
-          ? Text(
-              '${l.waitMin}분',
-              style: SDSTextStyle.bold.copyWith(
-                fontSize: 14,
-                color: SDSColor.snowliveBlue,
-              ),
-            )
-          : null,
-    );
-  }
-
-  Widget _slopeRow(SlopeStatusLine s) {
-    return _row(
-      name: s.name,
-      isOpen: s.isOpen,
-      status: s.status,
-      day: s.day,
-      night: s.night,
-    );
-  }
-
-  Widget _row({
-    required String name,
-    required bool isOpen,
-    required String status,
-    bool? day,
-    bool? night,
-    Widget? trailing,
-  }) {
+  // 표 머리글: 리프트 | 대기시간 | 주간 | 야간 (슬로프 탭은 대기시간 열 없음).
+  Widget _tableHeader(bool isLift) {
+    final s = SDSTextStyle.regular.copyWith(fontSize: 12, color: SDSColor.gray400);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 11),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      // 이름 열이 전체 폭의 절반(flex 3 of 6), 나머지 절반을 대기시간·주간·야간이 균등(각 1).
+      // 슬로프 탭은 대기시간 열이 없어 이름(flex 2) : 주간 : 야간 = 2:1:1.
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: SDSTextStyle.bold.copyWith(
-                    fontSize: 15,
-                    color: isOpen ? SDSColor.gray900 : SDSColor.gray400,
-                  ),
-                ),
-                if (_dayNightText(day, night) != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    _dayNightText(day, night)!,
-                    style: SDSTextStyle.regular
-                        .copyWith(fontSize: 12, color: SDSColor.gray500),
-                  ),
-                ],
-              ],
+          Expanded(flex: isLift ? 3 : 2, child: Text(isLift ? '리프트' : '슬로프', style: s)),
+          if (isLift)
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text('대기시간', style: s),
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          if (trailing != null) ...[trailing, const SizedBox(width: 10)],
-          _statusBadge(status, isOpen),
+          Expanded(child: Center(child: Text('주간', style: s))),
+          Expanded(child: Center(child: Text('야간', style: s))),
         ],
       ),
     );
   }
 
-  String? _dayNightText(bool? day, bool? night) {
-    final parts = <String>[];
-    if (day == true) parts.add('주간');
-    if (night == true) parts.add('야간');
-    return parts.isEmpty ? null : parts.join(' · ');
+  Widget _liftRow(LiftStatusLine l) => _dataRow(
+        name: l.name,
+        isOpen: l.isOpen,
+        day: l.day,
+        night: l.night,
+        wait: _waitCell(l.waitMin),
+      );
+
+  Widget _slopeRow(SlopeStatusLine s) => _dataRow(
+        name: s.name,
+        isOpen: s.isOpen,
+        day: s.day,
+        night: s.night,
+      );
+
+  Widget _dataRow({
+    required String name,
+    required bool isOpen,
+    bool? day,
+    bool? night,
+    Widget? wait, // null이면 대기시간 열 없음(슬로프).
+  }) {
+    // 주간/야간 중 하나라도 운영하면, 미운영 쪽을 회색이 아니라 빨강으로 강조한다.
+    final bool anyOpen = (day == true) || (night == true);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+      child: Row(
+        children: [
+          Expanded(
+            flex: wait != null ? 3 : 2,
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: SDSTextStyle.bold.copyWith(
+                fontSize: 15,
+                color: isOpen ? SDSColor.gray900 : SDSColor.gray400,
+              ),
+            ),
+          ),
+          if (wait != null)
+            Expanded(child: Align(alignment: Alignment.centerRight, child: wait)),
+          Expanded(child: Center(child: _opText(day, anyOpen))),
+          Expanded(child: Center(child: _opText(night, anyOpen))),
+        ],
+      ),
+    );
   }
 
-  Widget _statusBadge(String status, bool isOpen) {
-    // 토큰만 사용: 운영중=브랜드블루(연한 배경), 그 외=회색. (독자 디자인/이모지 없음)
-    final label = status.isEmpty ? (isOpen ? '운영중' : '마감') : status;
-    final Color fg = isOpen ? SDSColor.snowliveBlue : SDSColor.gray500;
-    final Color bg = isOpen
-        ? SDSColor.snowliveBlue.withOpacity(0.10)
-        : SDSColor.gray100;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-      child: Text(
-        label,
-        style: SDSTextStyle.bold.copyWith(fontSize: 12, color: fg),
+  // 주간/야간 운영 여부: 운영중(브랜드블루) / 미운영.
+  // 미운영 색: 같은 리프트가 다른 시간대엔 운영 중(anyOpen)이면 빨강으로 강조,
+  // 완전 미운영(둘 다 안 함)이면 회색.
+  Widget _opText(bool? on, bool anyOpen) {
+    final bool open = on == true;
+    final Color color = open
+        ? SDSColor.snowliveBlue
+        : (anyOpen ? const Color(0xFFE5484D) : SDSColor.gray400);
+    return Text(
+      open ? '운영중' : '미운영',
+      style: (open ? SDSTextStyle.bold : SDSTextStyle.regular)
+          .copyWith(fontSize: 13, color: color),
+    );
+  }
+
+  // 대기시간 신호색: ≤5분 초록 / 5~10분 노랑 / >10분 빨강.
+  static const Color _waitGreen = Color(0xFF17B26A);
+  static const Color _waitAmber = Color(0xFFF59E0B);
+  static const Color _waitRed = Color(0xFFE5484D);
+
+  // 대기시간: 있으면 신호색 텍스트, 없으면 '-'(회색).
+  //  - 30분 이상: '30분+'
+  //  - 1분 미만: '1분 미만'
+  //  - 그 외: 'N.N분'
+  Widget _waitCell(double? waitMin) {
+    if (waitMin == null) {
+      return Text(
+        '-',
+        maxLines: 1,
+        style: SDSTextStyle.regular.copyWith(fontSize: 13, color: SDSColor.gray400),
+      );
+    }
+    final Color c = waitMin <= 5
+        ? _waitGreen
+        : (waitMin <= 10 ? _waitAmber : _waitRed);
+    final String label = waitMin >= 30
+        ? '30분+'
+        : (waitMin < 1 ? '1분 미만' : '${waitMin.toStringAsFixed(1)}분');
+    return Text(
+      label,
+      style: SDSTextStyle.bold.copyWith(fontSize: 13, color: c),
+    );
+  }
+}
+
+/// Row 흐름에 들어가는 닫기 아이콘(WebPopupCloseButton의 생김새만 재현, Positioned 없음).
+class _CloseIcon extends StatefulWidget {
+  final VoidCallback onTap;
+  const _CloseIcon({required this.onTap});
+
+  @override
+  State<_CloseIcon> createState() => _CloseIconState();
+}
+
+class _CloseIconState extends State<_CloseIcon> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedOpacity(
+          opacity: _hovered ? 1 : 0.5,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+          child: const Icon(Icons.close, size: 26, color: SDSColor.gray900),
+        ),
       ),
     );
   }

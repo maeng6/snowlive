@@ -379,7 +379,8 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     );
   }
 
-  // 대기시간: 있으면 'N.N분'(신호색), 없으면 '-'(회색).
+  // 대기시간: 있으면 신호색 텍스트, 없으면 '-'(회색).
+  //  - 30분 이상: '30분+' / 1분 미만: '1분 미만' / 그 외: 'N.N분'
   Widget _waitCell(double? waitMin) {
     if (waitMin == null) {
       return Text('-',
@@ -388,7 +389,10 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
     }
     final Color c =
         waitMin <= 5 ? _waitGreen : (waitMin <= 10 ? _waitAmber : _waitRed);
-    return Text('${waitMin.toStringAsFixed(1)}분',
+    final String label = waitMin >= 30
+        ? '30분+'
+        : (waitMin < 1 ? '1분 미만' : '${waitMin.toStringAsFixed(1)}분');
+    return Text(label,
         style: SDSTextStyle.bold.copyWith(fontSize: 13, color: c));
   }
 }
