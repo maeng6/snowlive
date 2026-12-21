@@ -380,7 +380,7 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
   }
 
   // 대기시간: 있으면 신호색 텍스트, 없으면 '-'(회색).
-  //  - 30분 이상: '30분+' / 1분 미만: '1분 미만' / 그 외: 'N.N분'
+  //  - 30분 이상: '30분+' / 1분 미만: '<1분' / 그 외: 'N분'(일의 자리 반올림)
   Widget _waitCell(double? waitMin) {
     if (waitMin == null) {
       return Text('-',
@@ -391,7 +391,7 @@ class _ResortStatusSheetState extends State<_ResortStatusSheet> {
         waitMin <= 5 ? _waitGreen : (waitMin <= 10 ? _waitAmber : _waitRed);
     final String label = waitMin >= 30
         ? '30분+'
-        : (waitMin < 1 ? '1분 미만' : '${waitMin.toStringAsFixed(1)}분');
+        : (waitMin < 1 ? '<1분' : '${waitMin.round()}분');
     return Text(label,
         style: SDSTextStyle.bold.copyWith(fontSize: 13, color: c));
   }
