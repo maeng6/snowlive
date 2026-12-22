@@ -1,6 +1,5 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
-import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/widget/gnb/w_gnb_nav_items.dart'
     show GnbLiveTalkDot, kGnbDotGap, kGnbDotSize, reloadToHomeWeb;
 import 'package:com.snowlive/web/view/friend/w_friend_live_popup_web.dart';

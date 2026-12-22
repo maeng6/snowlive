@@ -43,8 +43,6 @@ import 'package:com.snowlive/web/viewmodel/location/vm_liveMap_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_login_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_onboarding_web.dart';
-import 'package:com.snowlive/web/data/affiliate_product_repository_web.dart';
-import 'package:com.snowlive/web/viewmodel/shop/vm_shop_web.dart';
 import 'package:get/get.dart';
 
 /// 로그인 라우트용 바인딩 (팀원이 로그인/스플래시 라우트에 연결).
@@ -333,20 +331,6 @@ class WebSlopeCraftBinding extends Bindings {
     Get.lazyPut(() => SlopeCraftViewModelWeb(), fenix: true);
     // 상단 `전체 스키장 점령 TOP 5`는 전용 API가 없어 크루홈 집계를 쓴다.
     Get.lazyPut(() => CrewHomeViewModel(), fenix: true);
-  }
-}
-
-/// 추천 상품(쿠팡 파트너스) 라우트용 바인딩.
-///
-/// 어드민 '추천상품 관리'에서 등록한 상품을 서버 API로 받아온다
-/// ([ApiAffiliateProductRepository]). 뷰모델·화면은 저장소 인터페이스만 본다.
-class WebShopBinding extends Bindings {
-  @override
-  void dependencies() {
-    Get.lazyPut(
-      () => ShopViewModelWeb(const ApiAffiliateProductRepository()),
-      fenix: true,
-    );
   }
 }
 

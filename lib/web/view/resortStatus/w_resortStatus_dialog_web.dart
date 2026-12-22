@@ -296,9 +296,10 @@ class _ResortStatusDialogState extends State<_ResortStatusDialog> {
             child: Text(
               l.name,
               maxLines: 1,
+              // 진하게(gray900)=대기시간 데이터 있는 리프트, 없으면 연하게(gray400).
               style: SDSTextStyle.bold.copyWith(
                 fontSize: 15,
-                color: l.isOpen ? SDSColor.gray900 : SDSColor.gray400,
+                color: l.hasWait ? SDSColor.gray900 : SDSColor.gray400,
               ),
             ),
           ),

@@ -2,7 +2,6 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/web_hard_reload.dart';
-import 'package:com.snowlive/web/view/shop/shop_sections_web.dart' show kShopMenuLabel;
 import 'package:com.snowlive/web/viewmodel/alarm/vm_alarmCenter_web.dart';
 import 'package:com.snowlive/web/viewmodel/fleamarket/vm_fleamarketPagination_web.dart';
 import 'package:com.snowlive/web/viewmodel/home/vm_home_web.dart';
@@ -68,13 +67,6 @@ const List<GnbNavItemData> kGnbPrimaryItems = [
     routePrefix: '/fleamarket',
     assetIconSvgOn: 'assets/imgs/icons/icon_web_fleamarket_select.svg',
     assetIconSvgOff: 'assets/imgs/icons/icon_web_fleamarket.svg',
-  ),
-  // 추천 상품(쿠팡 파트너스 제휴). 중고거래 바로 아래 — 둘 다 '사는 것'이라 붙여 둔다.
-  GnbNavItemData(
-    label: kShopMenuLabel,
-    routePrefix: WebRoutes.shop,
-    assetIconSvgOn: 'assets/imgs/icons/icon_web_shop_select.svg',
-    assetIconSvgOff: 'assets/imgs/icons/icon_web_shop.svg',
   ),
   GnbNavItemData(
     label: '각종소식',
