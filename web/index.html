@@ -223,6 +223,11 @@
     var depth=Math.abs((B[0]-A[0])*dy-(B[1]-A[1])*dx)/L, tproj=((B[0]-A[0])*dx+(B[1]-A[1])*dy)/L2;
     return {a:a,c:c,apex:apex,depth:depth,footLat:lat[a]+tproj*(lat[c]-lat[a]),footLng:lng[a]+tproj*(lng[c]-lng[a])};
   }
+  // 자이로 이벤트→'가장 가까운 샘플' 정점 매핑(빨간 GPS턴과 같은 좌표계·반경식). side ±1.
+  function _snImuApexIdx(t){ var tt=t.t||[],n=Math.min(t.lat.length,t.lng.length),out=[];
+    (t.imu_events||[]).forEach(function(e){ if(!e||e.t==null)return; var bi=0,bd=Infinity;
+      for(var k=0;k<n;k++){ var tv=tt[k]; if(tv==null)continue; var dd=Math.abs(tv-e.t); if(dd<bd){bd=dd;bi=k;} }
+      out.push({apex:bi,side:(e.side>0?1:-1)}); }); return out; }
   function _snImuGeom(t,ms){ var tt=t.t,n=Math.min(t.lat.length,t.lng.length);
     if(!tt||tt.length<2||n<2||ms==null)return null;
     var R=6371000,cos0=Math.cos(t.lat[0]*Math.PI/180);
@@ -507,14 +512,14 @@
     // 턴 토글: 빨간 점만(번호 라벨 없음). 점 크기는 기존의 절반(사용자 확정).
     if(showTurns){ turns.forEach(function(tn,i){ var sp=snap(t.lat[tn.apex],t.lng[tn.apex]), ll=LL(sp.lat,sp.lng);
       map.__snTurnDots.push(ll); _snDot(map,ll,'#1A4AAE','var(--sn-td,6px)',21,'0'); }); }
-    (t.imu_events||[]).forEach(function(e){ var g=_snImuGeom(t,e&&e.t); if(!g)return;
-      var sp=snap(g.lat,g.lng), ll=LL(sp.lat,sp.lng), ordI=sp.idx; g={lat:sp.lat,lng:sp.lng,hx:g.hx,hy:g.hy};
-      var r=(e&&e.radius!=null)?e.radius:null;
-      if(showRadius&&r!=null&&g.hx!=null){ var s=(e.side>0)?1:-1,d=_snMToLL(t.lat[0],(-g.hy*s)*r,(g.hx*s)*r);
-        var end=LL(g.lat+d.dlat,g.lng+d.dlng);
+    // 자이로 턴점 — 반경은 빨간 GPS턴과 '동일한 chord_depth'(정점 ±6m 현 수직깊이). v/ω 대신 궤적 기하.
+    _snImuApexIdx(t).forEach(function(gt){ var apex=gt.apex;
+      var sp=snap(t.lat[apex],t.lng[apex]), ll=LL(sp.lat,sp.lng), ordI=sp.idx;
+      var g=_snChordGeo(t.lat,t.lng,[{apex:apex}],0);
+      if(showRadius&&g){ var dla=sp.lat-t.lat[apex], dln=sp.lng-t.lng[apex];
+        var end=LL(g.footLat+dla,g.footLng+dln);
         var pl=_snRadiusLine(map,[ll,end]);
-        _snLabel(map,ll,r.toFixed(1)+'m','#0A1A3A',24,[ll,end],pl,ordI); }
-      // GPS 턴점과 함께 자이로로 판별된 융합 점도 모두 빨간점으로(사용자 확정).
+        _snLabel(map,ll,g.depth.toFixed(1)+'m','#0A1A3A',24,[ll,end],pl,ordI); }
       if(showTurns){ map.__snTurnDots.push(ll); _snDot(map,ll,'#1A4AAE','var(--sn-td,6px)',23,'0'); } });
     _snLayoutLabels(map);
   };
@@ -1183,13 +1188,12 @@
             var ml=(t.lat[gg.apex]+gg.footLat)/2+plat*off, mg=(t.lng[gg.apex]+gg.footLng)/2+plng*off;
             var lp=toPx(ml,mg); label(lp.x,lp.y,gg.depth.toFixed(1)+'m','#c0392b'); }); }
           if(ls.showTurns){ turns.forEach(function(tn){ dot(t.lat[tn.apex],t.lng[tn.apex],3.5,'#ff2d2d'); }); }
-          (t.imu_events||[]).forEach(function(e){ var gg=_snImuGeom(t,e&&e.t); if(!gg)return;
-            var r=(e&&e.radius!=null)?e.radius:null;
-            if(ls.showRadius&&r!=null&&gg.hx!=null){ var s=(e.side>0)?1:-1,d=_snMToLL(t.lat[0],(-gg.hy*s)*r,(gg.hx*s)*r);
-              var endLat=gg.lat+d.dlat, endLng=gg.lng+d.dlng;
-              stroke([toPx(gg.lat,gg.lng),toPx(endLat,endLng)],2,'#ff2d2d',0.95,false);
-              var ep=toPx(endLat,endLng); label(ep.x,ep.y,r.toFixed(1)+'m','#c0392b'); }
-            if(ls.showTurns){ dot(gg.lat,gg.lng,3.5,'#ff2d2d'); } });
+          _snImuApexIdx(t).forEach(function(gt){ var apex=gt.apex;
+            var gg=_snChordGeo(t.lat,t.lng,[{apex:apex}],0);   // 빨간 GPS턴과 동일 chord_depth
+            if(ls.showRadius&&gg){
+              stroke([toPx(t.lat[apex],t.lng[apex]),toPx(gg.footLat,gg.footLng)],2,'#1e6bff',0.95,false);
+              var ep=toPx(gg.footLat,gg.footLng); label(ep.x,ep.y,gg.depth.toFixed(1)+'m','#1e6bff'); }
+            if(ls.showTurns){ dot(t.lat[apex],t.lng[apex],3.5,'#1A4AAE'); } });
         }
       });
       if(scr) paintScreenMarks(g, toPx, lw, stroke);

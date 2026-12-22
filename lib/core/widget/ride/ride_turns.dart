@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 /// 어드민 라이딩조회(riding_browser.html)의 턴 분석 오버레이를 Dart로 1:1 포팅.
 /// - GPS 턴: computeTurns + turnChordGeo (빨간 정점·번호 / 파란 현·빨간 깊이 수선)
-/// - 자이로(IMU) 턴: imuEventGeom + _mToLatLng (파란 점 / 파란 반경선)
+/// - 자이로(IMU) 턴: 가장 가까운 샘플 정점 + turnChordGeo(빨간 GPS턴과 동일 chord_depth) 파란 점/반경선
 /// 좌표는 전부 경위도(lat/lng)에서 계산한 뒤, 호출자가 넘긴 [toPx](경위도→캔버스 Offset)
 /// 로 투영해 그린다. 투영이 회전+균일스케일(아핀)이면 각도/상대길이가 보존돼 어드민과 동일.
 ///
@@ -71,26 +71,30 @@ class RideTurnsOverlay {
       }
     }
 
-    // ── 자이로(IMU) 턴 ──
+    // ── 자이로(IMU) 턴 — 정점은 '가장 가까운 샘플', 반경은 빨간 GPS턴과 '동일한 chord_depth'
+    // (정점 ±6m 현의 수직깊이). v/ω 대신 궤적 기하로 통일(서버·어드민·웹 패리티). ──
+    final nS = math.min(lat.length, lng.length);
     for (final e in imu) {
-      final g = _imuEventGeom(lat, lng, t, e.t);
-      if (g == null) continue;
-      final p = toPx(g.lng, g.lat);
-      final r = e.radius;
-      if (showRadius && r != null && g.hx != null) {
-        final s = e.side > 0 ? 1 : -1;
-        final d = _mToLatLng(lat.isNotEmpty ? lat[0] : 0,
-            (-g.hy! * s) * r, (g.hx! * s) * r);
-        final end = toPx(g.lng + d[0], g.lat + d[1]);
-        canvas.drawLine(p, end,
+      int apex = 0;
+      double bd = double.infinity;
+      for (int k = 0; k < nS && k < t.length; k++) {
+        final dd = (t[k] - e.t).abs();
+        if (dd < bd) { bd = dd; apex = k; }
+      }
+      final p = toPx(lng[apex], lat[apex]);
+      final g = _turnChordGeo(
+          lat, lng, [_Turn(apex, apex, apex, e.side > 0 ? 1 : -1)], 0);
+      if (showRadius && g != null) {
+        final f = toPx(g.footLng, g.footLat);
+        canvas.drawLine(p, f,
             Paint()
               ..color = const Color(0xFF1E6BFF).withValues(alpha: 0.95)
               ..strokeWidth = 1.3);
-        final dx = end.dx - p.dx, dy = end.dy - p.dy;
+        final dx = f.dx - p.dx, dy = f.dy - p.dy;
         final dl = math.sqrt(dx * dx + dy * dy);
         final ox = dl == 0 ? 0.0 : -dy / dl, oy = dl == 0 ? 0.0 : dx / dl;
-        final mid = Offset((p.dx + end.dx) / 2 + ox * 9, (p.dy + end.dy) / 2 + oy * 9);
-        _label(canvas, '${r.toStringAsFixed(1)}m', mid, const Color(0xFF1E6BFF));
+        final mid = Offset((p.dx + f.dx) / 2 + ox * 9, (p.dy + f.dy) / 2 + oy * 9);
+        _label(canvas, '${g.depth.toStringAsFixed(1)}m', mid, const Color(0xFF1E6BFF));
       }
       if (showTurns) {
         canvas.drawCircle(p, 2.6, Paint()..color = const Color(0xFF1E6BFF));
@@ -319,52 +323,6 @@ class RideTurnsOverlay {
     );
   }
 
-  static _ImuGeo? _imuEventGeom(List<double> lat, List<double> lng, List<double> t, double ms) {
-    final n = math.min(lat.length, lng.length);
-    if (t.length < 2 || n < 2) return null;
-    const R = 6371000.0;
-    final cos0 = math.cos(lat[0] * math.pi / 180);
-    double mx(int k) => (lng[k] - lng[0]) * math.pi / 180 * cos0 * R;
-    double my(int k) => (lat[k] - lat[0]) * math.pi / 180 * R;
-    int i = 1;
-    for (; i < n; i++) {
-      if (i >= t.length) break;
-      if (ms <= t[i]) break;
-    }
-    if (i >= n) i = n - 1;
-    final a = math.max(0, i - 1), b = math.min(n - 1, i);
-    double f = 0;
-    if (b < t.length && a < t.length && t[b] > t[a]) f = (ms - t[a]) / (t[b] - t[a]);
-    f = math.max(0.0, math.min(1.0, f));
-    final la = lat[a] + f * (lat[b] - lat[a]);
-    final ln = lng[a] + f * (lng[b] - lng[a]);
-    int aa = a, bb = b;
-    double ux = mx(bb) - mx(aa), uy = my(bb) - my(aa), L = _hyp(ux, uy);
-    int guard = 0;
-    while (L < 2 && guard < 10) {
-      if (aa > 0) {
-        aa--;
-      } else if (bb < n - 1) {
-        bb++;
-      } else {
-        break;
-      }
-      ux = mx(bb) - mx(aa);
-      uy = my(bb) - my(aa);
-      L = _hyp(ux, uy);
-      guard++;
-    }
-    if (L < 1e-6) return _ImuGeo(la, ln, null, null);
-    return _ImuGeo(la, ln, ux / L, uy / L);
-  }
-
-  /// 미터공간 오프셋(동 ex, 북 ey) → [dLng, dLat].
-  static List<double> _mToLatLng(double lat0, double ex, double ey) {
-    const R = 6371000.0;
-    final cos0 = math.cos(lat0 * math.pi / 180);
-    return [ex / (R * cos0) * 180 / math.pi, ey / R * 180 / math.pi];
-  }
-
   static double _hyp(double a, double b) => math.sqrt(a * a + b * b);
 }
 
@@ -377,10 +335,4 @@ class _ChordGeo {
   final int a, c, apex;
   final double depth, footLat, footLng;
   _ChordGeo(this.a, this.c, this.apex, this.depth, this.footLat, this.footLng);
-}
-
-class _ImuGeo {
-  final double lat, lng;
-  final double? hx, hy;
-  _ImuGeo(this.lat, this.lng, this.hx, this.hy);
 }
