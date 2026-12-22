@@ -660,10 +660,15 @@
         btn.style.background='#111'; btn.style.color='#fff'; btn.style.borderColor='#111'; _notify(true); }
       function closePanel(){ panel.style.display='none'; scrim.style.display='none';
         btn.style.background='#fff'; btn.style.color='#111'; btn.style.borderColor=_bd; _notify(false); }
-      // 가장 최근에 그린 지도의 패널을 연다/닫는다(화면에 지도는 하나뿐이다).
+      // 열기/닫기 핸들러를 패널에 부착하고, 전역 토글은 '현재 DOM에 붙어있는' 패널을
+      // 찾아 토글한다. (PC↔모바일 반응형 전환으로 지도 플랫폼뷰가 재생성되면 옛 panel
+      // 클로저가 detach돼 isConnected=false → '배경' 버튼 무반응이던 버그 교정.)
+      panel.__snOpen=openPanel; panel.__snClose=closePanel;
       window.snowliveMapBgToggle = function(){
-        if(!panel.isConnected) return;
-        (panel.style.display==='none') ? openPanel() : closePanel();
+        var ps=document.querySelectorAll('.sn-bg-panel'), p=null;
+        for(var i=ps.length-1;i>=0;i--){ if(ps[i].isConnected){ p=ps[i]; break; } }
+        if(!p) return;
+        (p.style.display==='none') ? (p.__snOpen&&p.__snOpen()) : (p.__snClose&&p.__snClose());
       };
       btn.addEventListener('click', function(e){ e.stopPropagation();
         (panel.style.display==='none') ? openPanel() : closePanel(); });
