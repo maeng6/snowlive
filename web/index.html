@@ -178,7 +178,7 @@
   // ── 턴 분석 오버레이(어드민 riding_browser.html drawTurnsMap 포팅) ──
   // 지도 위에 GPS 턴(빨간 정점·번호 / 파란 현·빨간 깊이수선) + 자이로 턴(파란 점·반경선)을 그린다.
   // t = {lat:[], lng:[], t:[](상대ms), imu_events:[{t,radius,side}]}. showTurns=턴점, showRadius=턴반경.
-  var _SN_DEAD=3.0,_SN_MINDEPTH=1.5,_SN_DEDUP=0.3,_SN_SOFT=1.0,_SN_STRONG=38.0,_SN_MED=24.0,_SN_CHORD=7.0;
+  var _SN_DEAD=3.0,_SN_MINDEPTH=1.5,_SN_DEDUP=0.3,_SN_SOFT=1.0,_SN_STRONG=38.0,_SN_MED=24.0,_SN_CHORD=7.0,_SN_BELLY_EPS=0.5;
   function _snComputeTurns(lat,lng){
     var n0=Math.min(lat.length,lng.length); if(n0<6) return [];
     var R=6371000,lat0=lat[0]*Math.PI/180,cos0=Math.cos(lat0);
@@ -195,8 +195,12 @@
     function span(s,e){ s=Math.max(0,s-1);e=Math.min(n-1,e+1); return Math.hypot(P[e][0]-P[s][0],P[e][1]-P[s][1]); }
     function isTurn(st,la,su){ var d=depth(st,la); if(d>=_SN_MINDEPTH)return true;
       if(d>=_SN_SOFT&&su>=_SN_STRONG)return true; if(d>=_SN_SOFT&&su>=_SN_MED&&span(st,la)>=_SN_CHORD)return true; return false; }
+    // 정점 선정(TO-BE): 기본 belly(호 배). run 2점 이하이거나 belly 이탈<EPS면 퇴화 →
+    // run 내 '최대 꺾임각' 샘플(코너)로 폴백(서버 _detect_turns와 동일).
     function belly(st,la){ var ax=P[st][0],ay=P[st][1],dx=P[la][0]-ax,dy=P[la][1]-ay,L=Math.hypot(dx,dy)||1e-9,bk=st,bd=-1;
-      for(var k=st;k<=la;k++){var dd=Math.abs((P[k][0]-ax)*dy-(P[k][1]-ay)*dx)/L;if(dd>bd){bd=dd;bk=k;}} return bk; }
+      for(var k=st;k<=la;k++){var dd=Math.abs((P[k][0]-ax)*dy-(P[k][1]-ay)*dx)/L;if(dd>bd){bd=dd;bk=k;}}
+      if((la-st)<=1||bd<_SN_BELLY_EPS){ var mk=st,ma=-1; for(var k2=st;k2<=la;k2++){ var aa=angSign(k2)[0]; if(aa>ma){ma=aa;mk=k2;} } return mk; }
+      return bk; }
     var runs=[],cs=0,su=0,st=null,last=null;
     for(var i2=1;i2<n-1;i2++){ var r=angSign(i2),a=r[0],s=r[1]; if(s===0||a<_SN_DEAD)continue;
       if(cs===0||s===cs){cs=s;su+=a;if(st===null)st=i2;last=i2;}

@@ -17,7 +17,8 @@ class RideTurnsOverlay {
       _TURN_MINDEPTH_SOFT = 1.0,
       _TURN_SUM_STRONG = 38.0,
       _TURN_SUM_MED = 24.0,
-      _TURN_CHORD_MIN = 7.0;
+      _TURN_CHORD_MIN = 7.0,
+      _TURN_BELLY_EPS = 0.5; // belly 퇴화 시 '최대 꺾임각' 정점 폴백(TO-BE)
 
   static void paint(
     Canvas canvas, {
@@ -203,6 +204,8 @@ class RideTurnsOverlay {
       return false;
     }
 
+    // 정점 선정(TO-BE): 기본 belly(호 배). run 2점 이하이거나 belly 이탈<EPS면
+    // 퇴화 → run 내 '최대 꺾임각' 샘플(코너)로 폴백. 서버 _detect_turns와 동일.
     int belly(int st, int la) {
       final ax = P[st][0], ay = P[st][1], dx = P[la][0] - ax, dy = P[la][1] - ay;
       final L = _hyp(dx, dy) == 0 ? 1e-9 : _hyp(dx, dy);
@@ -214,6 +217,18 @@ class RideTurnsOverlay {
           bd = dd;
           bk = k;
         }
+      }
+      if ((la - st) <= 1 || bd < _TURN_BELLY_EPS) {
+        int mk = st;
+        double ma = -1;
+        for (int k = st; k <= la; k++) {
+          final aa = angSign(k)[0];
+          if (aa > ma) {
+            ma = aa;
+            mk = k;
+          }
+        }
+        return mk;
       }
       return bk;
     }
