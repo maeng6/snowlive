@@ -3406,7 +3406,7 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                         ),
                                       ),
                                     ),
-                                    // 대기시간 — 슬로프현황과 같은 아이콘, 탭하면 리프트 대기시간 시트.
+                                    // 대기시간 — 탭하면 리프트 대기시간 시트.
                                     Expanded(
                                       child: GestureDetector(
                                         onTap: () {
@@ -3431,13 +3431,14 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                                 clipBehavior: Clip.none,
                                                 children: [
                                                   Image.asset(
-                                                    'assets/imgs/icons/icon_home_slope.png',
+                                                    'assets/imgs/icons/icon_home_liftwait.png',
                                                     width: 32,
                                                     height: 32,
                                                   ),
                                                   Positioned(
-                                                    top: -2,
-                                                    right: -2,
+                                                    // 곤돌라 줄 끝에 얹히는 자리.
+                                                    top: -1,
+                                                    right: 0,
                                                     child: ResortStatusWaitDot(
                                                       key: ValueKey(rid),
                                                       resortId: rid,

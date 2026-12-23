@@ -50,6 +50,29 @@ class ResortStatusAPI {
     );
   }
 
+  /// 대기시간 데이터가 있는 스키장 id 목록(스키장 선택 목록의 '대기시간 있음' 표시용).
+  /// resort_id 없이 호출하면 전 스키장이 한 번에 온다. 실패 시 빈 목록.
+  static Future<Set<int>> fetchResortIdsWithWait() async {
+    try {
+      final r = await http
+          .get(Uri.parse('$_base/lift-wait/'))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return {};
+      final body = jsonDecode(r.body);
+      final list = (body is Map) ? (body['resorts'] as List?) : null;
+      return {
+        for (final m in (list ?? const []).whereType<Map>())
+          if (m['resort_id'] is int &&
+              ((m['lifts'] as List?) ?? const [])
+                  .whereType<Map>()
+                  .any((l) => l['avg_min'] != null))
+            m['resort_id'] as int,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// [resortId]에 대기시간 데이터가 하나라도 있는지(홈 '슬로프 현황' 뱃지용).
   /// lift-wait만 단독 호출하는 가벼운 체크. 실패 시 false.
   static Future<bool> hasAnyWait(int resortId) async {
