@@ -2,6 +2,7 @@ import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_paymentInfo_popup_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
+import 'package:com.snowlive/web/util/social_oauth_popup.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
 import 'package:com.snowlive/web/viewmodel/seasonpass/vm_seasonPass_web.dart';
 import 'package:com.snowlive/web/widget/w_web_toast_web.dart';
@@ -27,6 +28,9 @@ class DataLabPaywallView extends StatefulWidget {
   @override
   State<DataLabPaywallView> createState() => _DataLabPaywallViewState();
 }
+
+/// 로그인 후 라이브로그 결제 화면으로 바로 돌아오게 하는 표시 키([markAfterLogin]).
+const String kDataLabResumePaywall = 'datalab_paywall';
 
 class _DataLabPaywallViewState extends State<DataLabPaywallView> {
   late final SeasonPassViewModelWeb _vm = Get.find<SeasonPassViewModelWeb>();
@@ -309,14 +313,25 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
 
   // ───────────────────────── 구매 ─────────────────────────
 
+  /// 로그인 화면으로 보낸다. 로그인 화면은 직전 경로(/season-pass)로 돌려보내고,
+  /// 돌아온 라이브로그 화면은 이 표시를 보고 체험 대시보드 대신 결제 화면을 띄운다.
+  void _goLoginForPurchase() {
+    markAfterLogin(kDataLabResumePaywall);
+    Get.toNamed(WebRoutes.login);
+  }
+
   Widget _purchaseButton() => DataLabStyle.block(
     width: DataLabStyle.paywallFormWidth,
     child: Obx(() {
-      final enabled = _vm.canPurchase;
+      // 비로그인은 동의 여부와 관계없이 눌러서 로그인으로 간다(로그인 후 이 화면으로 복귀).
+      final guest = _vm.isGuest;
+      final enabled = guest ? !_vm.isSubmitting.value : _vm.canPurchase;
       return SizedBox(
         height: 48,
         child: ElevatedButton(
-          onPressed: enabled ? () => _vm.purchase() : null,
+          onPressed: enabled
+              ? (guest ? _goLoginForPurchase : () => _vm.purchase())
+              : null,
           style:
               ElevatedButton.styleFrom(
                 backgroundColor: SDSColor.snowliveBlue,

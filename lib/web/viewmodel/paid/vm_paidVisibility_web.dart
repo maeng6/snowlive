@@ -74,6 +74,19 @@ class PaidVisibilityControllerWeb extends GetxController {
   /// 유료기능 진입점 노출 여부. 미등록 환경(테스트 등)에선 false.
   static bool get isVisible => _c?.showPaid.value ?? false;
 
+  /// 웹 GNB '라이브로그' 메뉴 노출 여부. 로그인 유저는 서버 판정([isVisible]),
+  /// 비로그인은 서버가 항상 show_paid=false를 주므로 설정 로드 후 그냥 보여 준다
+  /// (둘러보기·결제 화면은 누구나 보고, 결제하기를 누르면 로그인으로 보낸다).
+  static bool get seasonPassMenuVisible {
+    final c = _c;
+    if (c == null) return false;
+    if (c.showPaid.value) return true;
+    final guest = Get.isRegistered<AuthCheckViewModelWeb>() &&
+        Get.find<AuthCheckViewModelWeb>().statusRx.value ==
+            WebAuthStatus.unauthenticated;
+    return guest && c.ready.value;
+  }
+
   /// 웹 GNB 메뉴(route prefix) 노출 여부. 로드 전(!ready)엔 숨겨 깜빡임을 막고,
   /// 로드 후엔 맵에 키가 없으면 기본 노출(true).
   static bool menuVisible(String? routePrefix) {

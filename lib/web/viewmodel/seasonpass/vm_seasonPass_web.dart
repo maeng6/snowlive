@@ -36,6 +36,9 @@ class SeasonPassViewModelWeb extends GetxController {
 
   bool get canPurchase => agreeTerms.value && agreeRefund.value && !isSubmitting.value;
 
+  /// 비로그인(게스트) 여부. 결제 화면은 보여 주되 구매 버튼은 로그인으로 보낸다.
+  bool get isGuest => _uid == null;
+
   int? get _uid {
     if (!Get.isRegistered<UserViewModel>()) return null;
     final id = Get.find<UserViewModel>().user.user_id;

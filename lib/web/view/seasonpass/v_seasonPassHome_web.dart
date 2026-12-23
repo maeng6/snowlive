@@ -6,6 +6,7 @@ import 'package:com.snowlive/core/viewmodel/vm_user.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_detail_view.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_multi_track_painter.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
+import 'package:com.snowlive/web/util/social_oauth_popup.dart';
 import 'package:com.snowlive/web/viewmodel/auth/vm_authcheck_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabDashboard_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabPaywall_web.dart';
@@ -130,6 +131,8 @@ class _SeasonPassHomeViewWebState extends State<SeasonPassHomeViewWeb> {
   @override
   void initState() {
     super.initState();
+    // 결제 화면에서 '구매'를 눌러 로그인하고 돌아왔으면 체험 화면을 건너뛰고 결제 화면부터.
+    _showPaywall = takeAfterLogin(kDataLabResumePaywall);
     _loadTracks();
     // 뷰모델은 fenix로 살아있어 onInit이 재진입마다 돌지 않는다 → 진입할 때마다
     // 구독상태를 다시 불러와, 어드민의 정지/해제가 즉시 반영되게 한다.

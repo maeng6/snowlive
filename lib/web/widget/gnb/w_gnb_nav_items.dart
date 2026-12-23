@@ -129,12 +129,12 @@ const List<GnbNavItemData> kGnbSecondaryItems = [
 ];
 
 /// 2차(텍스트) 그룹 항목의 노출 여부. Rx를 읽으므로 **반드시 Obx 안에서** 호출한다.
-/// - 데이터랩(seasonPass): 유료기능 출시 전엔 테스트 대상에게만.
+/// - 데이터랩(seasonPass): 로그인 유저는 서버 판정, 비로그인은 항상 노출(결제 시 로그인).
 /// - 눈송이 상점(snowballMarket): 상점 공개 게이트(open+전체/크루/유저)를 통과한
 ///   계정에만. 어드민이 "테스트계정만"으로 켜두면 테스트계정에만 메뉴가 뜬다.
 bool gnbSecondaryVisible(GnbNavItemData item) {
   if (item.routePrefix == WebRoutes.seasonPass) {
-    return PaidVisibilityControllerWeb.isVisible;
+    return PaidVisibilityControllerWeb.seasonPassMenuVisible;
   }
   if (item.routePrefix == WebRoutes.snowballMarket) {
     return Get.isRegistered<SnowballGateWeb>() &&

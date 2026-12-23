@@ -109,6 +109,20 @@ String? takeReturnRoute() {
   return (v == null || v.isEmpty) ? null : v;
 }
 
+/// 로그인 뒤 이어서 할 동작 표시(예: 라이브로그 결제 화면으로 복귀). 복귀 경로와 같은
+/// 이유(소셜 리다이렉트로 Dart 상태가 날아감)로 세션 스토리지에 둔다.
+void markAfterLogin(String key) {
+  web.window.sessionStorage.setItem('sl_after_login_$key', '1');
+}
+
+/// [markAfterLogin]으로 남긴 표시가 있었는지 돌려주고 **지운다**.
+bool takeAfterLogin(String key) {
+  final k = 'sl_after_login_$key';
+  final v = web.window.sessionStorage.getItem(k);
+  web.window.sessionStorage.removeItem(k);
+  return v == '1';
+}
+
 // ─── 온보딩 미완료 이탈 시 Firebase 소셜 유저 정리(beforeunload/pagehide 비콘) ───
 web.EventListener? _unloadDiscard;
 

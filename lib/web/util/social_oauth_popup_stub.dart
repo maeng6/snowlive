@@ -12,6 +12,10 @@ void saveReturnRoute(String? route) {}
 
 String? takeReturnRoute() => null;
 
+void markAfterLogin(String key) {}
+
+bool takeAfterLogin(String key) => false;
+
 void registerUnloadDiscard(String discardUrl, String uid) {}
 
 void clearUnloadDiscard() {}
