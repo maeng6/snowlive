@@ -1775,20 +1775,65 @@
        padding-right:constant(safe-area-inset-right);padding-right:env(safe-area-inset-right);
        padding-bottom:constant(safe-area-inset-bottom);padding-bottom:env(safe-area-inset-bottom);
        padding-left:constant(safe-area-inset-left);padding-left:env(safe-area-inset-left);"></div>
+  <!-- WebGL/CanvasKit 미지원·부팅 실패 안내(일부 구형 안드로이드 WebView 대비).
+       기본은 숨김. 아래 부트스트랩이 상황에 따라 표시한다. -->
+  <div id="webgl-fallback" style="display:none;position:fixed;inset:0;z-index:100000;
+       background:#0f1115;color:#e6e8eb;flex-direction:column;align-items:center;justify-content:center;
+       text-align:center;padding:28px;font-family:'Pretendard',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+    <div style="font-size:17px;font-weight:800;line-height:1.5;">화면을 표시하지 못했어요</div>
+    <div style="font-size:14px;color:#aab0b8;line-height:1.7;margin-top:12px;max-width:340px;">
+      사용 중인 웹 브라우저 구성요소가 오래되어 화면이 그려지지 않습니다.<br>
+      <b>Android System WebView</b>와 <b>Chrome</b>을 최신으로 업데이트한 뒤 다시 열어 주세요.
+    </div>
+    <div style="display:flex;gap:10px;margin-top:22px;flex-wrap:wrap;justify-content:center;">
+      <a href="https://play.google.com/store/apps/details?id=com.google.android.webview"
+         style="background:#3D83ED;color:#fff;text-decoration:none;padding:11px 18px;border-radius:12px;font-size:14px;font-weight:700;">WebView 업데이트</a>
+      <button onclick="location.reload()"
+         style="background:#2a2e39;color:#fff;border:none;padding:11px 18px;border-radius:12px;font-size:14px;font-weight:700;">다시 시도</button>
+    </div>
+  </div>
   <script>
     // 표준 Flutter 부트스트랩(서비스워커 사용). 엔트리 파일(index.html·main.dart.js·
     // flutter_service_worker.js 등)은 호스팅 헤더에서 no-cache로 매번 재검증하고,
     // 해시 붙은 정적 에셋만 길게 캐시한다(firebase.json) → 새 배포가 바로 반영되면서도
     // 캐시 이점을 유지한다. (과거 QA의 SW 끄기/캐시 전삭제 '강제 초기화'는 제거)
-    window.addEventListener('load', function(ev) {
-      _flutter.loader.loadEntrypoint({
-        serviceWorker: { serviceWorkerVersion: serviceWorkerVersion },
-      }).then(function(engineInitializer) {
-        return engineInitializer.initializeEngine();
-      }).then(function(appRunner) {
-        return appRunner.runApp();
+    (function(){
+      function showFallback(){
+        var el = document.getElementById('webgl-fallback');
+        if (el) el.style.display = 'flex';
+      }
+      // ① WebGL 지원 점검 — CanvasKit는 WebGL로만 그리므로, WebGL이 없으면
+      //    흰 화면/깨진 렌더가 난다(일부 구형 안드로이드 WebView). 미지원이면 부팅 대신 안내.
+      function webglSupported(){
+        try {
+          var c = document.createElement('canvas');
+          return !!(window.WebGLRenderingContext &&
+                    (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+        } catch (e) { return false; }
+      }
+      window.addEventListener('load', function(ev) {
+        if (!webglSupported()) { showFallback(); return; }
+
+        // ② 부팅/첫 페인트 워치독 — 25초 안에 첫 프레임이 안 그려지면(엔진이
+        //    떴는데 페인트가 멈춘 경우: 깨진 스켈레톤 고착) 안내를 띄운다.
+        var painted = false;
+        window.addEventListener('flutter-first-frame', function(){ painted = true; }, { once: true });
+        var watchdog = setTimeout(function(){ if (!painted) showFallback(); }, 25000);
+
+        _flutter.loader.loadEntrypoint({
+          serviceWorker: { serviceWorkerVersion: serviceWorkerVersion },
+        }).then(function(engineInitializer) {
+          // ③ CanvasKit 에셋(wasm·폰트)을 외부 CDN(gstatic) 대신 동일 오리진에서
+          //    받도록 고정 → 인앱 웹뷰에서 CDN 차단/지연으로 로딩이 멈추던 변수 제거.
+          return engineInitializer.initializeEngine({ canvasKitBaseUrl: "canvaskit/" });
+        }).then(function(appRunner) {
+          return appRunner.runApp();
+        }).catch(function(err){
+          clearTimeout(watchdog);
+          showFallback();
+        });
       });
-    });
+    })();
   </script>
 
   <!-- 모바일 웹 접속 시 '앱으로 보기' 유도 바텀시트.

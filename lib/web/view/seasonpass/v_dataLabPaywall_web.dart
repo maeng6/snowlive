@@ -96,24 +96,16 @@ class _DataLabPaywallViewState extends State<DataLabPaywallView> {
               _subCopy(),
               const SizedBox(height: 40),
               _benefitsCard(),
-              // 앱 인앱 웹뷰(inapp=1)에서는 스토어 정책상 웹 안에 결제 UI를
-              // 절대 노출하지 않는다 — 동의·구매버튼·결제정보(환불 포함)를
-              // 모두 숨긴다. 결제는 앱이 '이용하기'로 외부 브라우저를 띄워
-              // 그쪽에서만 진행한다(그 창은 inapp 마커가 없어 UI가 보인다).
-              if (!webIsInApp()) ...[
-                const SizedBox(height: 40),
-                _consents(),
-                const SizedBox(height: 40),
-                _purchaseButton(),
-                const SizedBox(height: 12),
-                _exploreButton(),
-                const SizedBox(height: 20),
-                _paymentInfoButton(),
-              ] else ...[
-                // 앱 웹뷰는 결제 UI가 없어도 둘러보기는 보여 준다(결제가 아니다).
-                const SizedBox(height: 40),
-                _exploreButton(),
-              ],
+              // 동의·구매버튼·둘러보기·결제정보를 항상 노출한다
+              // (인앱 웹뷰에서 결제 UI를 숨기던 정책 제거).
+              const SizedBox(height: 40),
+              _consents(),
+              const SizedBox(height: 40),
+              _purchaseButton(),
+              const SizedBox(height: 12),
+              _exploreButton(),
+              const SizedBox(height: 20),
+              _paymentInfoButton(),
               const SizedBox(height: 120),
             ],
           ),

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 import 'package:com.snowlive/core/api/api_login.dart';
 import 'package:com.snowlive/core/api/ApiResponse.dart';
 import 'package:com.snowlive/core/viewmodel/vm_user.dart';
+import 'package:com.snowlive/web/util/web_in_app.dart';
 
 /// 웹 자동로그인 상태. UI(팀원)는 스플래시/가드에서 이 값으로 라우팅한다.
 enum WebAuthStatus { checking, authenticated, unauthenticated, needOnboarding }
@@ -31,12 +34,32 @@ class AuthCheckViewModelWeb extends GetxController {
 
   Future<void> checkAuth() async {
     _status.value = WebAuthStatus.checking;
+    // ⚠️ 앱 인앱 웹뷰(안드로이드 시스템 WebView) 대응 — 일부 기기에서 WebView의
+    // IndexedDB가 불안정해 Firebase Auth persistence 초기화가 막히면, 아래
+    // authStateChanges().first 가 첫 이벤트를 영영 못 받아 무한 대기한다(화면이
+    // 로딩 스켈레톤에 고착). 인앱에서는 세션을 메모리에만 두어 IndexedDB 의존을
+    // 없앤다(앱이 진입할 때마다 커스텀 토큰을 새로 넘겨주므로 영속이 불필요).
+    if (webIsInApp()) {
+      try {
+        await FirebaseAuth.instance.setPersistence(Persistence.NONE);
+      } catch (_) {}
+    }
     // 앱 인앱 웹뷰 로그인 핸드오프 — URL에 ?token=<customToken>이 있으면(앱이 자기
     // Firebase ID토큰을 백엔드에 넘겨 받아온 커스텀 토큰), authStateChanges 확인 전에
     // 먼저 로그인시켜 같은 계정으로 세션을 만든다. 일반 웹 접속엔 token이 없어 무시된다.
     await _consumeWebviewToken();
     // authStateChanges().first: Firebase가 저장된 세션을 복원할 때까지 대기 (currentUser는 초기에 null일 수 있음)
-    final User? fbUser = await FirebaseAuth.instance.authStateChanges().first;
+    // 안전망 — 웹뷰 저장소 문제 등으로 첫 이벤트가 안 오면 무한 대기하지 않게 타임아웃.
+    // (토큰 로그인에 성공했으면 currentUser로 폴백해 그대로 진행한다.)
+    User? fbUser;
+    try {
+      fbUser = await FirebaseAuth.instance
+          .authStateChanges()
+          .first
+          .timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      fbUser = FirebaseAuth.instance.currentUser;
+    }
     // 과거에 쓰던 익명 세션이 브라우저에 남아 있으면, 그 계정이 콘솔에서 삭제됐거나
     // 익명 공급자가 꺼진 경우 토큰 갱신이 identitytoolkit 400으로 계속 실패한다.
     // 더 이상 익명 로그인을 쓰지 않으므로, 남아 있으면 조용히 정리(로그아웃)한다.
