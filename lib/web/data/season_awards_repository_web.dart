@@ -23,51 +23,11 @@ abstract class SeasonAwardsRepository {
   });
 }
 
-/// 서버 없이 화면을 검토하기 위한 시연 상태. 목업의 '시연 상태' 패널과 같은 7가지.
+/// 목업 데이터의 진행 상태 7가지. 테스트에서 상태별로 골라 쓴다.
 enum AwardsDemoPreset { fresh, collecting, ready, partly, max, closed, drawn }
 
-extension AwardsDemoPresetX on AwardsDemoPreset {
-  String get label {
-    switch (this) {
-      case AwardsDemoPreset.fresh:
-        return '첫 방문';
-      case AwardsDemoPreset.collecting:
-        return '수집 중';
-      case AwardsDemoPreset.ready:
-        return '5회 완주 · 응모 대기';
-      case AwardsDemoPreset.partly:
-        return '일부 응모 완료';
-      case AwardsDemoPreset.max:
-        return '응모권 4장 소진';
-      case AwardsDemoPreset.closed:
-        return '마감 · 명단 공개';
-      case AwardsDemoPreset.drawn:
-        return '추첨 완료';
-    }
-  }
-
-  String get description {
-    switch (this) {
-      case AwardsDemoPreset.fresh:
-        return '완주 0회, 크루 시작 전';
-      case AwardsDemoPreset.collecting:
-        return '완주 진행 중, 5회 채운 슬로프 없음';
-      case AwardsDemoPreset.ready:
-        return '호크·펭귄 완성, 미응모';
-      case AwardsDemoPreset.partly:
-        return '2장 응모, 1개 응모 대기';
-      case AwardsDemoPreset.max:
-        return '5번째 슬로프는 응모 불가';
-      case AwardsDemoPreset.closed:
-        return '이의 신청 기간';
-      case AwardsDemoPreset.drawn:
-        return '당첨자 발표';
-    }
-  }
-}
-
 /// 목업 데이터 소스. 응모하면 메모리 상태가 바뀌어 다시 받아올 때 반영된다(새로고침하면
-/// 초기 상태로 돌아간다). [preset]·[isLeader]는 화면의 시연 패널이 바꾼다.
+/// 초기 상태로 돌아간다).
 class MockSeasonAwardsRepository implements SeasonAwardsRepository {
   MockSeasonAwardsRepository({
     AwardsDemoPreset preset = AwardsDemoPreset.ready,
@@ -83,13 +43,10 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
   /// 네트워크 흉내. 테스트에선 [Duration.zero].
   final Duration latency;
 
-  AwardsDemoPreset _preset;
-  bool _isLeader;
+  final AwardsDemoPreset _preset;
+  final bool _isLeader;
   bool _isGuest = false;
   final String _myNickname;
-
-  AwardsDemoPreset get preset => _preset;
-  bool get isLeader => _isLeader;
 
   /// 로그인하지 않은 응답을 흉내 낸다(내 정보가 빠진 회차 상세).
   void setGuest(bool v) => _isGuest = v;
@@ -98,19 +55,6 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
 
   static const String round1 = 'r2027-01';
   static const String round2 = 'r2027-02';
-
-  void setPreset(AwardsDemoPreset p) {
-    _preset = p;
-    _reset();
-  }
-
-  void setLeader(bool v) {
-    _isLeader = v;
-    _rounds = {
-      for (final e in _rounds.entries)
-        e.key: e.value.copyWith(crew: e.value.crew?.copyWith(isLeader: v)),
-    };
-  }
 
   Future<T> _delay<T>(T v) => Future.delayed(latency, () => v);
 

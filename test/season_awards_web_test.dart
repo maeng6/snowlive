@@ -241,15 +241,6 @@ void main() {
       await live.selectRound(MockSeasonAwardsRepository.round2);
       expect(awardsExcludeNote(live.round, live.home!.rounds), isNull);
     });
-
-    test('시연 프리셋 바꾸면 다시 로드', () async {
-      final vm = await _vm(AwardsDemoPreset.fresh);
-      expect(vm.detail!.completedCount, 0);
-      await vm.setDemoPreset(AwardsDemoPreset.max);
-      expect(vm.detail!.ticketCount, 4);
-      await vm.setDemoLeader(false);
-      expect(vm.detail!.crew!.isLeader, isFalse);
-    });
   });
 
   test('크루 이름 뒤 조사', () {

@@ -8,7 +8,6 @@ import 'package:com.snowlive/web/view/home/w_home_sections_web.dart' show HomeFo
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_apply_sheet_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_crew_web.dart';
-import 'package:com.snowlive/web/view/phoenixawards/w_awards_demo_controls_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_hero_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_list_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_skeleton_web.dart';
@@ -207,15 +206,6 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
                 _tabContent(tab, loading: loading, needsLogin: isGuest && !authPending),
             ],
             const AwardsFooterLogos(),
-            if (vm.hasDemoControls)
-              AwardsDemoControls(
-                preset: vm.demoPreset,
-                isLeader: vm.demoIsLeader,
-                onPreset: vm.setDemoPreset,
-                onLeader: vm.setDemoLeader,
-                isGuest: isGuest,
-                onGuest: vm.setDemoGuest,
-              ),
           ],
         );
       });

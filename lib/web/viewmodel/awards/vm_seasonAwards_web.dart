@@ -194,7 +194,8 @@ class SeasonAwardsViewModelWeb extends GetxController {
   Future<void> syncGuest(bool guest) async {
     _isGuest.value = guest;
     _seen.clear();
-    _mock?.setGuest(guest);
+    final repo = _repo;
+    if (repo is MockSeasonAwardsRepository) repo.setGuest(guest);
     await load();
   }
 
@@ -244,33 +245,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
 
   Future<void> applyCrew(AwardsApplyInfo info) async {
     _setDetail(await _repo.applyCrew(roundId: _roundId.value, info: info));
-  }
-
-  // ----------------------------------------------------------- 시연(목업) 전용
-
-  MockSeasonAwardsRepository? get _mock =>
-      _repo is MockSeasonAwardsRepository ? _repo : null;
-
-  /// 서버 연결 전 시연 패널이 보일지(목업 저장소일 때만).
-  bool get hasDemoControls => _mock != null;
-  AwardsDemoPreset? get demoPreset => _mock?.preset;
-  bool get demoIsLeader => _mock?.isLeader ?? false;
-
-  Future<void> setDemoPreset(AwardsDemoPreset p) async {
-    final m = _mock;
-    if (m == null) return;
-    m.setPreset(p);
-    _roundId.value = MockSeasonAwardsRepository.round1;
-    await load();
-  }
-
-  Future<void> setDemoGuest(bool v) => syncGuest(v);
-
-  Future<void> setDemoLeader(bool v) async {
-    final m = _mock;
-    if (m == null) return;
-    m.setLeader(v);
-    await load();
   }
 }
 

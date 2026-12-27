@@ -5,8 +5,7 @@
 
 서버보다 프론트를 먼저 만들었다. **지금은 목업 데이터**로 돌아가고, 서버가 생기면
 `WebSeasonAwardsBinding`에서 `MockSeasonAwardsRepository` → `ApiSeasonAwardsRepository`로
-바꿔 끼우면 화면·뷰모델은 그대로다. 화면 맨 아래 주황 **DEMO 패널**(시연 상태 7가지 ·
-크루장/크루원 · 로그인)은 목업 저장소일 때만 뜬다.
+바꿔 끼우면 화면·뷰모델은 그대로다.
 
 ## 파일
 
