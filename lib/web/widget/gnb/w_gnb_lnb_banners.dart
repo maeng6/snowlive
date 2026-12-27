@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// PC 좌측 LNB 하단 광고 배너 한 장.
+/// PC 좌측 LNB 메뉴 아래 광고 배너 한 장.
 class LnbBanner {
   final String imageUrl;
   final String linkUrl;
@@ -25,7 +25,7 @@ class LnbBanner {
   });
 }
 
-/// LNB에 노출할 배너 목록. 앞쪽이 위에 놓이고, 공간이 모자라면 뒤쪽부터 숨긴다.
+/// LNB에 노출할 배너 목록. 앞쪽이 위에 놓이고, 최대 [kLnbBannerMax]장까지 보인다.
 /// 데이터는 어드민 연동 쪽에서 채운다.
 final RxList<LnbBanner> lnbBanners = <LnbBanner>[].obs;
 
@@ -38,7 +38,7 @@ const int kLnbBannerMax = 3;
 double lnbBannersHeight(int count) =>
     count <= 0 ? 0 : count * kLnbBannerHeight + (count - 1) * kLnbBannerGap;
 
-/// 아래 정렬로 [kLnbBannerGap] 간격씩 쌓이는 배너 묶음.
+/// 위에서부터 [kLnbBannerGap] 간격씩 쌓이는 배너 묶음.
 class LnbBannerStack extends StatelessWidget {
   final List<LnbBanner> banners;
 
