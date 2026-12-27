@@ -29,14 +29,21 @@ import 'package:shimmer/shimmer.dart';
 /// 23/255 → 17/255로 줄여 **은은하게** 흐른다.
 class SkeletonShimmer extends StatelessWidget {
   final Widget child;
+  final Color baseColor;
+  final Color highlightColor;
 
-  const SkeletonShimmer({super.key, required this.child});
+  const SkeletonShimmer({
+    super.key,
+    required this.child,
+    this.baseColor = SDSColor.gray200,
+    this.highlightColor = SDSColor.gray100,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Shimmer.fromColors(
-      baseColor: SDSColor.gray200,
-      highlightColor: SDSColor.gray100,
+      baseColor: baseColor,
+      highlightColor: highlightColor,
       child: child,
     );
   }

@@ -85,10 +85,14 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
 
   AwardsDemoPreset _preset;
   bool _isLeader;
+  bool _isGuest = false;
   final String _myNickname;
 
   AwardsDemoPreset get preset => _preset;
   bool get isLeader => _isLeader;
+
+  /// 로그인하지 않은 응답을 흉내 낸다(내 정보가 빠진 회차 상세).
+  void setGuest(bool v) => _isGuest = v;
 
   late Map<String, AwardsRoundDetail> _rounds;
 
@@ -102,8 +106,10 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
 
   void setLeader(bool v) {
     _isLeader = v;
-    final r = _rounds[round1]!;
-    _rounds[round1] = r.copyWith(crew: r.crew?.copyWith(isLeader: v));
+    _rounds = {
+      for (final e in _rounds.entries)
+        e.key: e.value.copyWith(crew: e.value.crew?.copyWith(isLeader: v)),
+    };
   }
 
   Future<T> _delay<T>(T v) => Future.delayed(latency, () => v);
@@ -112,14 +118,15 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
   Future<SeasonAwardsHome> fetchHome() => _delay(SeasonAwardsHome(
         seasonLabel: '2027 SNOWLIVE',
         rounds: [_rounds[round1]!.round, _rounds[round2]!.round],
-        currentRoundId: round1,
+        // 1월 추첨(2/4)은 2월 회차가 열린 뒤라, 1월이 끝나면 기본 화면은 2월이다.
+        currentRoundId: _rounds[round2]!.isLive ? round2 : round1,
       ));
 
   @override
   Future<AwardsRoundDetail> fetchRound(String roundId) {
     final r = _rounds[roundId];
     if (r == null) return Future.error(Exception('없는 회차: $roundId'));
-    return _delay(r);
+    return _delay(_isGuest ? r.asGuest() : r);
   }
 
   @override
@@ -218,10 +225,10 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
   ];
 
   static const prizes = <AwardsPrize>[
-    AwardsPrize(scope: 'individual', rankLabel: '개인 1등', title: '휘닉스파크 숙박권 스카이 로얄 스위트'),
-    AwardsPrize(scope: 'individual', rankLabel: '개인 2등', title: '휘닉스파크 숙박권 스카이 로얄'),
-    AwardsPrize(scope: 'individual', rankLabel: '개인 3등', title: '휘닉스파크 숙박권 스카이 스위트'),
-    AwardsPrize(scope: 'individual', rankLabel: '개인 4·5등', title: '휘닉스파크 숙박권 스카이 스탠다드'),
+    AwardsPrize(scope: 'individual', rankLabel: '개인 1등', title: '스카이 로얄 스위트 숙박권'),
+    AwardsPrize(scope: 'individual', rankLabel: '개인 2등', title: '스카이 로얄 숙박권'),
+    AwardsPrize(scope: 'individual', rankLabel: '개인 3등', title: '스카이 스위트 숙박권'),
+    AwardsPrize(scope: 'individual', rankLabel: '개인 4·5등', title: '스카이 스탠다드 숙박권'),
     AwardsPrize(scope: 'crew', rankLabel: '크루 1팀', title: '200만원 상당 워크샵 지원 (객실 + 식사)'),
   ];
 
@@ -320,14 +327,14 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
       label: '2월 회차',
       startDate: DateTime(2027, 2, 1),
       endDate: DateTime(2027, 2, 28),
-      phase: AwardsPhase.upcoming,
+      phase: phase == AwardsPhase.live ? AwardsPhase.upcoming : AwardsPhase.live,
     );
 
     final base = AwardsRoundDetail(
       round: round1Info,
       myNickname: _myNickname,
       applyInfo: entered.isNotEmpty
-          ? const AwardsApplyInfo(name: '민윤동', phone: '010-1234-5678')
+          ? const AwardsApplyInfo(name: '홍길동', phone: '010-1234-5678')
           : null,
       prizes: prizes,
       resorts: resorts,
@@ -355,17 +362,57 @@ class MockSeasonAwardsRepository implements SeasonAwardsRepository {
       crewApplicants: _withMyCrew(base),
     );
 
+    // 회차가 바뀌면 완주 횟수는 0부터 다시 쌓인다.
+    const round2Counts = [2, 0, 0, 1, 0, 0, 0, 0];
     _rounds = {
       round1: detail1,
-      round2: AwardsRoundDetail(
-        round: round2Info,
-        myNickname: _myNickname,
-        prizes: prizes,
-        resorts: const [],
-        applicants: const [],
-        crewApplicants: const [],
-        nextRoundStartLabel: '2/1(월)',
-      ),
+      round2: round2Info.phase == AwardsPhase.live
+          ? AwardsRoundDetail(
+              round: round2Info,
+              myNickname: _myNickname,
+              applyInfo: base.applyInfo,
+              prizes: prizes,
+              resorts: [
+                AwardsResort(
+                  id: 'resort-0',
+                  name: _resortNames.first,
+                  slopes: [
+                    for (var i = 0; i < _slopeDefs.length; i++)
+                      AwardsSlope(
+                        id: 'phoenix-$i',
+                        name: _slopeDefs[i].$1,
+                        level: _slopeDefs[i].$2,
+                        collected: AwardsFlakeKind.values.take(round2Counts[i]).toList(),
+                      ),
+                  ],
+                ),
+              ],
+              crew: crew.copyWith(entered: false, members: [
+                for (var i = 0; i < crew.members.length; i++)
+                  AwardsCrewMember(
+                    uid: crew.members[i].uid,
+                    nickname: crew.members[i].nickname,
+                    isLeader: crew.members[i].isLeader,
+                    isMe: crew.members[i].isMe,
+                    count: i < 5 ? 3 : 0,
+                  ),
+              ]),
+              applicants: [
+                for (final (n, _) in _personalList.take(4)) AwardsApplicant(nickname: n, tickets: 1),
+              ],
+              crewApplicants: const [],
+              objectionPeriodLabel: '3/1~3/2',
+              drawDateLabel: '3/4',
+            )
+          : AwardsRoundDetail(
+              round: round2Info,
+              myNickname: _myNickname,
+              prizes: prizes,
+              resorts: const [],
+              applicants: const [],
+              crewApplicants: const [],
+              nextRoundStartLabel: '2/1(월)',
+            ),
     };
   }
 

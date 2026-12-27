@@ -10,6 +10,8 @@ class AwardsDemoControls extends StatelessWidget {
   final bool isLeader;
   final ValueChanged<AwardsDemoPreset> onPreset;
   final ValueChanged<bool> onLeader;
+  final bool isGuest;
+  final ValueChanged<bool> onGuest;
 
   const AwardsDemoControls({
     super.key,
@@ -17,6 +19,8 @@ class AwardsDemoControls extends StatelessWidget {
     required this.isLeader,
     required this.onPreset,
     required this.onLeader,
+    required this.isGuest,
+    required this.onGuest,
   });
 
   @override
@@ -33,7 +37,7 @@ class AwardsDemoControls extends StatelessWidget {
         children: [
           Row(
             children: [
-              const AwardsBadge('DEMO'),
+              const AwardsBadge('DEMO', accent: true),
               const SizedBox(width: 8),
               Text(
                 '시연 상태 · 서버 연결 전 임시',
@@ -67,6 +71,16 @@ class AwardsDemoControls extends StatelessWidget {
               _Pill(label: '크루장', on: isLeader, onTap: () => onLeader(true)),
               const SizedBox(width: 6),
               _Pill(label: '크루원', on: !isLeader, onTap: () => onLeader(false)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text('로그인', style: SDSTextStyle.bold.copyWith(fontSize: 13, color: SDSColor.gray700)),
+              const SizedBox(width: 10),
+              _Pill(label: '로그인함', on: !isGuest, onTap: () => onGuest(false)),
+              const SizedBox(width: 6),
+              _Pill(label: '로그인 안 함', on: isGuest, onTap: () => onGuest(true)),
             ],
           ),
         ],

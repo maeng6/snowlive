@@ -468,6 +468,31 @@ class AwardsRoundDetail {
   int get waitingCount => allSlopes.where((s) => s.isComplete && !s.entered).length;
   bool get ticketsFull => ticketCount >= maxTickets;
 
+  /// 보여 줄 당첨자가 있는지. 상태만 먼저 바뀌고 명단이 비어 있으면 false.
+  bool get hasWinners =>
+      phase == AwardsPhase.drawn && (winners.isNotEmpty || crewWinners.isNotEmpty);
+
+  /// 로그인하지 않은 사람에게 보이는 모양 — 회차·경품·명단·당첨자만 남기고 내 정보는 뺀다.
+  AwardsRoundDetail asGuest() => AwardsRoundDetail(
+        round: round,
+        maxTickets: maxTickets,
+        myNickname: '',
+        prizes: prizes,
+        resorts: const [],
+        applicants: [
+          for (final a in applicants) AwardsApplicant(nickname: a.nickname, tickets: a.tickets),
+        ],
+        crewApplicants: [
+          for (final a in crewApplicants)
+            AwardsCrewApplicant(name: a.name, memberCount: a.memberCount),
+        ],
+        winners: winners,
+        crewWinners: crewWinners,
+        objectionPeriodLabel: objectionPeriodLabel,
+        drawDateLabel: drawDateLabel,
+        nextRoundStartLabel: nextRoundStartLabel,
+      );
+
   AwardsRoundDetail copyWith({
     AwardsRound? round,
     AwardsApplyInfo? applyInfo,

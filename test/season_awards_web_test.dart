@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
 import 'package:com.snowlive/web/data/season_awards_repository_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_apply_sheet_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/w_awards_crew_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/w_awards_hero_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/w_awards_list_web.dart';
+import 'package:com.snowlive/web/view/phoenixawards/w_awards_skeleton_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_solo_web.dart';
 import 'package:com.snowlive/web/viewmodel/awards/vm_seasonAwards_web.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +20,18 @@ Future<SeasonAwardsViewModelWeb> _vm(AwardsDemoPreset p, {bool leader = true}) a
   final vm = SeasonAwardsViewModelWeb(_repo(p, leader: leader));
   await vm.load();
   return vm;
+}
+
+/// [slowId] 회차만 늦게 답하는 저장소.
+class _SlowFirstRepo extends MockSeasonAwardsRepository {
+  _SlowFirstRepo(AwardsDemoPreset p) : super(preset: p, latency: Duration.zero);
+  String? slowId;
+
+  @override
+  Future<AwardsRoundDetail> fetchRound(String roundId) async {
+    if (roundId == slowId) await Future<void>.delayed(const Duration(milliseconds: 60));
+    return super.fetchRound(roundId);
+  }
 }
 
 void main() {
@@ -99,6 +116,7 @@ void main() {
 
     test('마감 후 응모는 실패', () async {
       final vm = await _vm(AwardsDemoPreset.closed);
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
       expect(
         () => vm.applySlope('phoenix-1', const AwardsApplyInfo(name: '홍길동', phone: '010-1234-5678')),
         throwsException,
@@ -142,6 +160,88 @@ void main() {
       expect(vm.visibleCrewApplicants.map((a) => a.name), ['평창카빙클럽']);
     });
 
+    test('2월 회차가 기본 화면이어도 1월 당첨자를 함께 보여준다', () async {
+      final vm = await _vm(AwardsDemoPreset.drawn);
+      expect(vm.roundId, MockSeasonAwardsRepository.round2);
+      expect(vm.detail!.isLive, isTrue);
+      expect(vm.winnersDetail!.round.id, MockSeasonAwardsRepository.round1);
+      expect(vm.winnersDetail!.winners.length, 5);
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
+      expect(vm.winnersDetail!.round.id, MockSeasonAwardsRepository.round1);
+    });
+
+    test('회차를 빠르게 바꿔도 늦게 온 응답이 화면을 덮지 않는다', () async {
+      final repo = _SlowFirstRepo(AwardsDemoPreset.drawn);
+      final vm = SeasonAwardsViewModelWeb(repo);
+      await vm.load();
+      repo.slowId = MockSeasonAwardsRepository.round2;
+      final slow = vm.selectRound(MockSeasonAwardsRepository.round2);
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
+      await slow;
+      expect(vm.roundId, MockSeasonAwardsRepository.round1);
+      expect(vm.detail!.round.id, MockSeasonAwardsRepository.round1);
+      expect(vm.isLoading, isFalse);
+    });
+
+    test('추첨 전에는 당첨자 카드가 없다', () async {
+      for (final p in [AwardsDemoPreset.ready, AwardsDemoPreset.closed]) {
+        final vm = await _vm(p);
+        expect(vm.winnersDetail, isNull);
+        await vm.selectRound(MockSeasonAwardsRepository.round2);
+        expect(vm.winnersDetail, isNull);
+      }
+    });
+
+    test('상태만 추첨 완료이고 명단이 비면 당첨자 카드가 없다', () async {
+      final d = await _repo(AwardsDemoPreset.drawn).fetchRound(MockSeasonAwardsRepository.round1);
+      expect(d.hasWinners, isTrue);
+      final empty = AwardsRoundDetail.fromJson(
+          {...d.toJson(), 'winners': <Object>[], 'crew_winners': <Object>[]});
+      expect(empty.hasWinners, isFalse);
+    });
+
+    test('로그인하지 않으면 내 정보가 빠지고 명단·당첨자는 남는다', () async {
+      final vm = await _vm(AwardsDemoPreset.drawn);
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
+      expect(vm.detail!.applicants.first.isMe, isTrue);
+      await vm.syncGuest(true);
+      final d = vm.detail!;
+      expect(vm.isGuest, isTrue);
+      expect(d.crew, isNull);
+      expect(d.applyInfo, isNull);
+      expect(d.ticketCount, 0);
+      expect(d.applicants.any((a) => a.isMe), isFalse);
+      expect(d.applicants, isNotEmpty);
+      expect(vm.winnersDetail!.winners.length, 5);
+      await vm.syncGuest(false);
+      expect(vm.detail!.crew, isNotNull);
+    });
+
+    test('추첨 뒤 카운트다운: 다음 회차가 열렸으면 진행 중으로 알린다', () async {
+      final vm = await _vm(AwardsDemoPreset.drawn);
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
+      final c = awardsCountdown(
+        round: vm.round!,
+        detail: vm.detail,
+        now: DateTime(2027, 2, 5),
+        rounds: vm.home!.rounds,
+      );
+      expect(c.caption, '2월 회차');
+      expect(c.when, '응모 중');
+    });
+
+    test('당첨자 제외 안내는 앞선 회차가 있는 진행 중 회차에만', () async {
+      final vm = await _vm(AwardsDemoPreset.drawn);
+      expect(awardsMonth(vm.round!), '2월');
+      expect(awardsExcludeNote(vm.round, vm.home!.rounds), '1월 당첨자는 2월 추첨에서 제외돼요');
+      await vm.selectRound(MockSeasonAwardsRepository.round1);
+      expect(awardsExcludeNote(vm.round, vm.home!.rounds), isNull);
+      final live = await _vm(AwardsDemoPreset.ready);
+      expect(awardsExcludeNote(live.round, live.home!.rounds), isNull);
+      await live.selectRound(MockSeasonAwardsRepository.round2);
+      expect(awardsExcludeNote(live.round, live.home!.rounds), isNull);
+    });
+
     test('시연 프리셋 바꾸면 다시 로드', () async {
       final vm = await _vm(AwardsDemoPreset.fresh);
       expect(vm.detail!.completedCount, 0);
@@ -150,6 +250,12 @@ void main() {
       await vm.setDemoLeader(false);
       expect(vm.detail!.crew!.isLeader, isFalse);
     });
+  });
+
+  test('크루 이름 뒤 조사', () {
+    expect(awardsSubject('눈길크루'), '눈길크루가');
+    expect(awardsSubject('주말스키단'), '주말스키단이');
+    expect(awardsSubject('SNOW'), 'SNOW이(가)');
   });
 
   group('날짜·전화번호', () {
@@ -201,14 +307,92 @@ void main() {
       expect(g[2].slopes.map((x) => x.id), ['c']);
     });
 
-    test('마감된 회차면 미응모 완주도 진행 중으로', () {
+    test('마감된 회차면 미응모 완주도 응모하지 않은 슬로프로', () {
       final g = awardsSlopeGroups([s('b', 5)], isLive: false);
       expect(g[0].slopes, isEmpty);
       expect(g[1].slopes.length, 1);
+      expect(g[1].label, '응모하지 않은 슬로프');
       expect(awardsActionableCount([s('b', 5)], false), 0);
       expect(awardsActionableCount([s('b', 5), s('c', 5, entered: true)], true), 1);
     });
   });
+
+  // 테스트 글꼴은 실제보다 넓어 모바일 한 줄 글이 넘친다. 넓은 폭만 본다.
+  for (final width in [768.0, 1440.0]) {
+    for (final p in [AwardsDemoPreset.fresh, AwardsDemoPreset.partly, AwardsDemoPreset.closed]) {
+      testWidgets('불러오는 동안에도 카드 높이가 그대로다($width, ${p.name})', (t) async {
+        t.view.physicalSize = Size(width, 4000);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final d = (await t.runAsync(
+          () => _repo(p).fetchRound(MockSeasonAwardsRepository.round1),
+        ))!;
+        for (final card in <Widget>[
+          AwardsMySummary(detail: d, onTab: (_) {}),
+          AwardsSoloSection(detail: d, onApply: (_) {}),
+          AwardsCrewSection(detail: d, membersSorted: d.crew!.members, onApply: () {}),
+          AwardsListSection(
+            detail: d,
+            listTab: AwardsListTab.solo,
+            query: '',
+            applicants: d.applicants,
+            crewApplicants: d.crewApplicants,
+            totalTickets: 0,
+            onListTab: (_) {},
+            onQuery: (_) {},
+          ),
+        ]) {
+          Future<double> height(bool loading) async {
+            await t.pumpWidget(MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: AwardsLoading(loading: loading, child: card),
+                ),
+              ),
+            ));
+            expect(t.takeException(), isNull, reason: '${card.runtimeType}');
+            return t.getSize(find.byType(card.runtimeType)).height;
+          }
+
+          final loaded = await height(false);
+          expect(await height(true), loaded, reason: '${card.runtimeType}');
+        }
+      });
+    }
+  }
+
+  for (final width in [320.0, 375.0, 768.0, 1440.0]) {
+    testWidgets('지난 회차 당첨자 배너는 한 줄이고 누르면 이동한다($width)', (t) async {
+      t.view.physicalSize = Size(width, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      var taps = 0;
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: AwardsWinnersBanner(
+                round: AwardsRound(
+                  id: 'r',
+                  label: '1월 회차',
+                  startDate: DateTime(2027, 1, 1),
+                  endDate: DateTime(2027, 1, 31),
+                  phase: AwardsPhase.drawn,
+                ),
+                onTap: () => taps++,
+              ),
+            ),
+          ),
+        ),
+      ));
+      expect(t.takeException(), isNull);
+      expect(t.getSize(find.byType(AwardsWinnersBanner)).height, 48);
+      await t.tap(find.text('1월 당첨자 보러가기'));
+      expect(taps, 1);
+    });
+  }
 
   group('슬로프 카드 버튼', () {
     Future<void> pump(WidgetTester t, AwardsSlope s,
@@ -255,6 +439,9 @@ void main() {
       expect(find.text('응모권 소진'), findsOneWidget);
       await pump(t, slope(5), live: false);
       expect(find.text('응모 마감'), findsOneWidget);
+      await pump(t, slope(3), live: false);
+      expect(find.text('응모가 끝났어요'), findsOneWidget);
+      expect(find.textContaining('더 완주하면'), findsNothing);
     });
   });
 }

@@ -1,9 +1,11 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
+import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
 import 'package:flutter/material.dart';
 
 /// 크루전 탭: 크루 카드(완주 진행 + 조건 + CTA) → 내 기여 → 크루원별 기여.
+/// PC는 크루 카드를 왼쪽, 나머지를 오른쪽에 두는 2열이다.
 class AwardsCrewSection extends StatelessWidget {
   final AwardsRoundDetail detail;
   final List<AwardsCrewMember> membersSorted;
@@ -21,13 +23,13 @@ class AwardsCrewSection extends StatelessWidget {
     final crew = detail.crew;
     if (crew == null) {
       return AwardsCard(
-        padding: const EdgeInsets.all(30),
+        padding: EdgeInsets.symmetric(horizontal: 30, vertical: context.isDesktop ? 60 : 30),
         child: Column(
           children: [
             const AwardsH2('아직 크루가 없어요'),
             const SizedBox(height: 6),
             Text(
-              '크루에 가입하면 내 완주가\n크루 완주에도 함께 쌓여요.',
+              awardsKeepWords('크루에 가입하면 내 완주가${context.isDesktop ? ' ' : '\n'}크루 완주에도 함께 쌓여요.'),
               textAlign: TextAlign.center,
               style: awardsMuted(),
             ),
@@ -47,10 +49,10 @@ class AwardsCrewSection extends StatelessWidget {
       cta = const AwardsButton(
         label: '크루 응모 완료 · 응모권 1장',
         kind: AwardsButtonKind.secondary,
-        icon: Icons.check,
+        icon: Icons.check_rounded,
         block: true,
       );
-    } else if (done && !detail.isLive) {
+    } else if (!detail.isLive) {
       cta = const AwardsButton(
           label: '응모 마감', kind: AwardsButtonKind.disabled, block: true);
     } else if (done && crew.isLeader) {
@@ -71,87 +73,110 @@ class AwardsCrewSection extends StatelessWidget {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AwardsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final crewCard = AwardsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AwardsH2(crew.name),
+          Text(
+            '크루원 ${crew.memberCount}명 · ${crew.isLeader ? '내가 크루장' : '크루원'}',
+            style: awardsTiny(),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                crew.name,
-                style: SDSTextStyle.bold.copyWith(fontSize: 16, height: 24 / 16, color: SDSColor.gray900),
-              ),
-              Text(
-                '크루원 ${crew.memberCount}명 · ${crew.isLeader ? '내가 크루장' : '크루원'}',
-                style: awardsTiny(),
-              ),
-              const SizedBox(height: 16),
-              AwardsStat(label: '크루 완주', value: '$total', unit: '/ ${crew.goal}회'),
-              const SizedBox(height: 10),
-              AwardsProgressBar(value: total / crew.goal, height: 8),
-              const SizedBox(height: 12),
-              _Req(ok: people >= crew.minMembers, text: '참여 크루원 $people/${crew.minMembers}명'),
-              const SizedBox(height: 6),
-              _Req(ok: done, text: '크루 완주 ${crew.goal}회'),
-              const SizedBox(height: 16),
-              cta,
+              Expanded(child: Text('크루 완주', style: awardsMuted())),
+              Text('$total', style: awardsBold(20, 26)),
+              Text(' / ${crew.goal}회', style: awardsRegular(14, 23, color: SDSColor.gray500)),
             ],
           ),
-        ),
-        const SizedBox(height: 12),
-        AwardsCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 10),
+          AwardsProgressBar(value: total / crew.goal, height: 8),
+          const SizedBox(height: 12),
+          _Req(ok: people >= crew.minMembers, text: '참여 크루원 $people/${crew.minMembers}명'),
+          const SizedBox(height: 6),
+          _Req(ok: done, text: '크루 완주 ${crew.goal}회'),
+          const SizedBox(height: 30),
+          cta,
+        ],
+      ),
+    );
+
+    final myCard = AwardsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          _Head(title: '내 기여', sub: '1인 최대 ${crew.perMember}회'),
+          Row(
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Expanded(child: AwardsH2('내 기여')),
-                  Text('1인 최대 ${crew.perMember}회', style: awardsTiny()),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: AwardsProgressBar(value: mine / crew.perMember)),
-                  const SizedBox(width: 10),
-                  Text(
-                    '$mine/${crew.perMember}회',
-                    style: SDSTextStyle.bold.copyWith(fontSize: 13, color: SDSColor.gray900),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                mine >= crew.perMember
+              Expanded(child: AwardsProgressBar(value: mine / crew.perMember)),
+              const SizedBox(width: 10),
+              Text('$mine/${crew.perMember}회', style: awardsBold(13, 18)),
+            ],
+          ),
+          Text(
+            awardsKeepWords(!detail.isLive
+                ? '이번 회차 기여 집계가 끝났어요.'
+                : mine >= crew.perMember
                     ? '내 기여는 최대예요. 이제 다른 크루원의 완주가 필요해요.'
-                    : '내 완주는 개인 기록과 크루 기여에 함께 쌓여요. ${crew.perMember - mine}회 더 기여할 수 있어요.',
-                style: awardsTiny(),
-              ),
-            ],
+                    : '내 완주는 개인 기록과 크루 기여에 함께 쌓여요. ${crew.perMember - mine}회 더 기여할 수 있어요.'),
+            style: awardsTiny(),
           ),
-        ),
-        const SizedBox(height: 12),
-        AwardsCard(
+        ],
+      ),
+    );
+
+    final membersCard = AwardsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _Head(title: '크루원별 기여', sub: '$people명 참여'),
+          const SizedBox(height: 4),
+          _MemberList(members: membersSorted, perMember: crew.perMember),
+        ],
+      ),
+    );
+
+    if (!context.isDesktop) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: kAwardsGap,
+        children: [crewCard, myCard, membersCard],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: kAwardsGap,
+      children: [
+        Expanded(child: crewCard),
+        Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const Expanded(child: AwardsH2('크루원별 기여')),
-                  Text('$people명 참여', style: awardsTiny()),
-                ],
-              ),
-              const SizedBox(height: 4),
-              _MemberList(members: membersSorted, perMember: crew.perMember),
-            ],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: kAwardsGap,
+            children: [myCard, membersCard],
           ),
         ),
       ],
     );
   }
+}
+
+/// 카드 머리 — 왼쪽 제목, 오른쪽 보조 글(아래 정렬).
+class _Head extends StatelessWidget {
+  final String title;
+  final String sub;
+  const _Head({required this.title, required this.sub});
+
+  @override
+  Widget build(BuildContext context) => Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(child: AwardsH2(title)),
+          Text(sub, style: awardsTiny()),
+        ],
+      );
 }
 
 class _Req extends StatelessWidget {
@@ -162,15 +187,11 @@ class _Req extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          Icon(Icons.check, size: 16, color: ok ? SDSColor.gray900 : SDSColor.gray300),
+          Icon(Icons.check_rounded, size: 16, color: ok ? SDSColor.gray900 : SDSColor.gray300),
           const SizedBox(width: 7),
           Text(
             text,
-            style: SDSTextStyle.bold.copyWith(
-              fontSize: 13,
-              height: 16 / 13,
-              color: ok ? SDSColor.gray900 : SDSColor.gray500,
-            ),
+            style: awardsBold(13, 16, color: ok ? SDSColor.snowliveBlack : SDSColor.gray500),
           ),
         ],
       );
@@ -203,22 +224,17 @@ class _MemberListState extends State<_MemberList> {
           _MemberRow(
             member: shown[i],
             perMember: widget.perMember,
-            isLast: i == shown.length - 1 && !folded,
+            isLast: i == shown.length - 1,
           ),
         if (folded)
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            // 위 크루 카드의 비활성 버튼(회색 면)과 헷갈리지 않게 라인 버튼으로 둔다.
+            child: AwardsButton(
+              label: '크루원 ${all.length}명 모두 보기',
+              kind: AwardsButtonKind.secondary,
+              block: true,
               onTap: () => setState(() => _open = true),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 2),
-                child: Text(
-                  '크루원 ${all.length}명 모두 보기',
-                  textAlign: TextAlign.center,
-                  style: SDSTextStyle.bold.copyWith(fontSize: 13, height: 16 / 13, color: SDSColor.gray600),
-                ),
-              ),
             ),
           ),
       ],
@@ -226,6 +242,7 @@ class _MemberListState extends State<_MemberList> {
   }
 }
 
+/// 이름·배지 왼쪽, `10 /10` 오른쪽, 그 아래 진행바가 카드 폭을 꽉 채운다.
 class _MemberRow extends StatelessWidget {
   final AwardsCrewMember member;
   final int perMember;
@@ -235,61 +252,47 @@ class _MemberRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final v = member.count < perMember ? member.count : perMember;
-    final full = v >= perMember;
     return Container(
+      margin: EdgeInsets.only(bottom: isLast ? 0 : 4),
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         border: isLast ? null : const Border(bottom: BorderSide(color: SDSColor.gray100)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  spacing: 5,
                   children: [
                     Flexible(
                       child: Text(
                         member.nickname,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: SDSTextStyle.bold.copyWith(
-                          fontSize: 14,
-                          height: 20 / 14,
-                          color: member.isMe ? SDSColor.gray900 : SDSColor.gray700,
+                        style: awardsBold(
+                          14,
+                          20,
+                          color: member.isMe ? SDSColor.snowliveBlack : const Color(0xFF4D4D4D),
                         ),
                       ),
                     ),
-                    if (member.isMe) ...[
-                      const SizedBox(width: 5),
-                      const AwardsBadge('나'),
-                    ],
-                    if (member.isLeader) ...[
-                      const SizedBox(width: 5),
-                      const AwardsBadge('크루장', subtle: true),
-                    ],
-                    if (full) ...[
-                      const SizedBox(width: 5),
-                      const AwardsBadge('MAX', subtle: true),
-                    ],
+                    if (member.isMe) const AwardsBadge('나', accent: true),
+                    if (member.isLeader) const AwardsBadge('크루장'),
+                    if (v >= perMember) const AwardsBadge('MAX'),
                   ],
                 ),
-                const SizedBox(height: 6),
-                AwardsProgressBar(value: v / perMember, height: 4),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              Text('$v', style: awardsBold(13, 18)),
+              const SizedBox(width: 5),
+              Text('/$perMember', style: awardsBold(11, 18, color: SDSColor.gray500)),
+            ],
           ),
-          const SizedBox(width: 12),
-          Text.rich(TextSpan(children: [
-            TextSpan(
-              text: '$v',
-              style: SDSTextStyle.bold.copyWith(fontSize: 13, color: SDSColor.gray900),
-            ),
-            TextSpan(
-              text: '/$perMember',
-              style: SDSTextStyle.bold.copyWith(fontSize: 11, color: SDSColor.gray500),
-            ),
-          ])),
+          AwardsProgressBar(value: v / perMember, height: 4),
         ],
       ),
     );

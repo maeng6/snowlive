@@ -135,13 +135,15 @@ class _ApplySheetState extends State<_ApplySheet> {
   Widget build(BuildContext context) {
     return Material(
       color: SDSColor.snowliveWhite,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+            padding: _done
+                ? const EdgeInsets.fromLTRB(24, 32, 24, 24)
+                : const EdgeInsets.fromLTRB(24, 28, 24, 20),
             child: _done ? _doneView() : _formView(),
           ),
         ),
@@ -161,49 +163,49 @@ class _ApplySheetState extends State<_ApplySheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AwardsH2(isCrew ? '크루 응모하기' : '응모 정보 입력', size: 20),
-        const SizedBox(height: 4),
-        Text('당첨 시 본인 확인과 경품 전달에만 사용해요.', style: awardsMuted()),
+        Text(isCrew ? '크루 응모하기' : '응모 정보 입력', style: awardsBold(20, 28)),
+        Text(awardsKeepWords('당첨 시 본인 확인과 경품 전달에만 사용해요.'), style: awardsMuted()),
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           decoration: BoxDecoration(
-            color: SDSColor.gray50,
+            color: kAwardsBlueText.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
             children: [
               Text(
                 isCrew ? '${d.crew?.name ?? ''} · 크루 완주 100회 달성' : '$resortName $slopeName · 5회 완주',
-                style: SDSTextStyle.bold.copyWith(fontSize: 14, height: 20 / 14, color: SDSColor.gray900),
+                style: awardsBold(14, 20),
               ),
               Text(
                 isCrew
                     ? '크루 응모권 1장 · 대표자 정보 입력'
                     : '응모권 $nextTicket번째 장 · 1인 최대 ${d.maxTickets}장',
-                style: awardsTiny(color: SDSColor.gray700),
+                style: awardsTiny(color: SDSColor.gray600),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
+        _label(isCrew ? '대표자 이름' : '이름'),
         WebFormTextField(
-          label: isCrew ? '대표자 이름' : '이름',
+          label: '',
           controller: _name,
           hint: '실명을 입력해 주세요',
-          isRequired: true,
           errorText: _nameError,
           onChanged: (_) {
             if (_nameError != null) setState(() => _nameError = null);
           },
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
+        _label('휴대폰 번호'),
         WebFormTextField(
-          label: '휴대폰 번호',
+          label: '',
           controller: _phone,
           hint: '010-0000-0000',
-          isRequired: true,
           keyboardType: TextInputType.phone,
           inputFormatters: const [AwardsPhoneFormatter()],
           errorText: _phoneError,
@@ -212,17 +214,17 @@ class _ApplySheetState extends State<_ApplySheet> {
           },
         ),
         if (prefilled) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text('지난 응모 때 입력한 정보를 불러왔어요', style: awardsTiny()),
         ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _agree = !_agree),
             child: Container(
-              padding: const EdgeInsets.all(13),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: SDSColor.gray50,
                 borderRadius: BorderRadius.circular(8),
@@ -234,15 +236,13 @@ class _ApplySheetState extends State<_ApplySheet> {
                     width: 22,
                     height: 22,
                     decoration: BoxDecoration(
-                      color: _agree ? SDSColor.gray900 : SDSColor.snowliveWhite,
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        width: 1.5,
-                        color: _agree ? SDSColor.gray900 : SDSColor.gray300,
-                      ),
+                      color: SDSColor.snowliveWhite,
+                      gradient: _agree ? kAwardsButtonGradient : null,
+                      borderRadius: BorderRadius.circular(6),
+                      border: _agree ? null : Border.all(width: 1.5, color: SDSColor.gray300),
                     ),
                     child: _agree
-                        ? const Icon(Icons.check, size: 14, color: Colors.white)
+                        ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
                         : null,
                   ),
                   const SizedBox(width: 10),
@@ -252,12 +252,13 @@ class _ApplySheetState extends State<_ApplySheet> {
                       children: [
                         Text(
                           '[필수] 개인정보 수집·이용 동의',
-                          style: SDSTextStyle.bold.copyWith(fontSize: 14, height: 20 / 14, color: SDSColor.gray900),
+                          style: awardsBold(14, 20),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
-                          '수집 항목: 이름, 휴대폰 번호 · 목적: 당첨자 본인 확인 및 경품 전달 · 보유 기간: 경품 전달 완료 후 즉시 파기',
-                          style: SDSTextStyle.regular.copyWith(fontSize: 12, height: 16 / 12, color: SDSColor.gray600),
+                          awardsKeepWords(
+                              '수집 항목: 이름, 휴대폰 번호 · 목적: 당첨자 본인 확인 및 경품 전달 · 보유 기간: 경품 전달 완료 후 즉시 파기'),
+                          style: awardsTiny(),
                         ),
                       ],
                     ),
@@ -267,14 +268,14 @@ class _ApplySheetState extends State<_ApplySheet> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         AwardsButton(
           label: _submitting ? '응모 중…' : '제출하고 응모하기',
           kind: AwardsButtonKind.primary,
           block: true,
           onTap: _submitting ? null : _submit,
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         TextButton(
           onPressed: () => widget.onClose(),
           style: TextButton.styleFrom(
@@ -282,11 +283,16 @@ class _ApplySheetState extends State<_ApplySheet> {
             foregroundColor: SDSColor.gray700,
             splashFactory: NoSplash.splashFactory,
           ),
-          child: Text('취소', style: SDSTextStyle.bold.copyWith(fontSize: 15, color: SDSColor.gray700)),
+          child: Text('취소', style: awardsBold(15, 20, color: const Color(0xFF4D4D4D))),
         ),
       ],
     );
   }
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text, style: awardsBold(13, 18)),
+      );
 
   Widget _doneView() {
     final d = widget.vm.detail ?? widget.detail;
@@ -296,21 +302,25 @@ class _ApplySheetState extends State<_ApplySheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 10),
-        Center(child: AwardsH2(isCrew ? '크루 응모 완료' : '응모 완료', size: 20)),
-        const SizedBox(height: 6),
+        const Center(child: AwardsTicket(filled: true, width: 100)),
+        const SizedBox(height: 18),
         Text(
-          '${isCrew ? '$crewName가 ${d.round.label} 크루 추첨에 들어갔어요.' : '응모권 $t장으로 ${d.round.label} 추첨에 참여해요.'}\n${d.drawDateLabel.isEmpty ? '' : '${d.drawDateLabel} '}인스타그램 라이브로 추첨해요.',
+          isCrew ? '크루 응모 완료' : '응모 완료',
           textAlign: TextAlign.center,
-          style: awardsMuted(),
+          style: awardsBold(20, 28),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          awardsKeepWords(
+              '${isCrew ? '${awardsSubject(crewName)} ${d.round.label} 크루 추첨에 들어갔어요.' : '응모권 $t장으로 ${d.round.label} 추첨에 참여해요.'}\n${d.drawDateLabel.isEmpty ? '' : '${d.drawDateLabel} '}인스타그램 라이브로 추첨해요.'),
+          textAlign: TextAlign.center,
+          style: awardsRegular(14, 20, color: const Color(0xFF4D4D4D)),
         ),
         if (!isCrew) ...[
-          const SizedBox(height: 16),
-          Center(child: AwardsDots(count: t, max: d.maxTickets, size: 10)),
           const SizedBox(height: 6),
           Text('내 응모권 $t/${d.maxTickets}장', textAlign: TextAlign.center, style: awardsTiny()),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 22),
         Row(
           children: [
             Expanded(
