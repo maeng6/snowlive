@@ -13,6 +13,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
+import 'package:com.snowlive/mobile/service/ride_native_probe.dart';
 import 'package:get/get.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -53,6 +54,18 @@ class Setting_moreTabView extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: [
+                // [HL-4a 개발용] 네이티브 백그라운드 위치 '생존 프로브' — 실기기 검증 전용.
+                // 커밋/랭킹과 무관(파일 로깅만). 생존 입증 후 제거 또는 테스트계정 게이트로 전환.
+                ListTile(
+                  contentPadding: EdgeInsets.symmetric(horizontal: 16),
+                  minVerticalPadding: 20,
+                  onTap: () => _showNativeProbeDialog(context),
+                  title: Text(
+                    '[개발] 네이티브 기록 프로브',
+                    style: SDSTextStyle.bold.copyWith(fontSize: 15, color: SDSColor.gray900),
+                  ),
+                  trailing: Image.asset('assets/imgs/icons/icon_arrow_g.png', height: 24, width: 24),
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
                   minVerticalPadding: 20,
@@ -430,4 +443,56 @@ class Setting_moreTabView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [HL-4a] 네이티브 생존 프로브 제어 다이얼로그 — 시작/중지/로그보기/지우기.
+/// 네이티브(RideNativeProbe)가 디스크에 쌓은 FIX 로그를 그대로 읽어 보여준다(커밋·랭킹 무관).
+void _showNativeProbeDialog(BuildContext context) {
+  showDialog(
+    context: context,
+    builder: (ctx) {
+      String log = '';
+      bool running = false;
+      return StatefulBuilder(
+        builder: (ctx, setState) {
+          Future<void> refresh() async {
+            final r = await RideNativeProbe.running();
+            final l = await RideNativeProbe.read();
+            setState(() { running = r; log = l; });
+          }
+          return AlertDialog(
+            title: Text('네이티브 기록 프로브 ${running ? "● 작동중" : "○ 정지"}'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(spacing: 8, children: [
+                    ElevatedButton(onPressed: () async { await RideNativeProbe.start(); await refresh(); }, child: const Text('시작')),
+                    ElevatedButton(onPressed: () async { await RideNativeProbe.stop(); await refresh(); }, child: const Text('중지')),
+                    OutlinedButton(onPressed: refresh, child: const Text('로그 새로고침')),
+                    OutlinedButton(onPressed: () async { await RideNativeProbe.clear(); await refresh(); }, child: const Text('지우기')),
+                  ]),
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 320,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(8)),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        log.isEmpty ? '(로그 없음 — 시작 후 이동하며 쌓아보세요)' : log,
+                        style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('닫기'))],
+          );
+        },
+      );
+    },
+  );
 }
