@@ -15,6 +15,7 @@ class MainActivity: FlutterActivity() {
     private val CHANNEL = "detect_battery_saver"
     private val LIVE_ACTIVITY_CHANNEL = "live_activity"
     private val GEOFENCE_CHANNEL = "snowlive/geofence"
+    private val RIDE_NATIVE_CHANNEL = "snowlive/ride_native"
 
     // 자동 라이브온 '도착 알림' 탭 → Dart로 전달하기 위한 채널/대기 rid.
     private var geofenceChannel: MethodChannel? = null
@@ -273,6 +274,44 @@ class MainActivity: FlutterActivity() {
                         val rid = pendingArrivalRid
                         pendingArrivalRid = -1
                         result.success(rid)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // [HL-4a] MethodChannel 설정 - 네이티브 기록 생존 프로브(검증용 FG 위치 로깅)
+        // iOS RideNativeProbe와 동일한 리모컨 API. 기록 로직은 RideNativeProbeService(네이티브)에 있다.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RIDE_NATIVE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startProbe" -> {
+                        try {
+                            val i = Intent(this, RideNativeProbeService::class.java).apply {
+                                action = RideNativeProbeService.ACTION_START
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i)
+                            else startService(i)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("RIDE_NATIVE_START_ERROR", e.message, null)
+                        }
+                    }
+                    "stopProbe" -> {
+                        try {
+                            val i = Intent(this, RideNativeProbeService::class.java).apply {
+                                action = RideNativeProbeService.ACTION_STOP
+                            }
+                            startService(i)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("RIDE_NATIVE_STOP_ERROR", e.message, null)
+                        }
+                    }
+                    "probeRunning" -> result.success(RideNativeProbeService.isServiceRunning())
+                    "readProbe" -> result.success(RideNativeProbeService.readLog(applicationContext))
+                    "clearProbe" -> {
+                        RideNativeProbeService.clearLog(applicationContext)
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }

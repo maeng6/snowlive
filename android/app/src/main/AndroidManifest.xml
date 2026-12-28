@@ -159,6 +159,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- [HL-4a] 네이티브 기록 생존 프로브 (검증용 FG 위치 로깅, 평상시 미동작) -->
+        <service
+            android:name=".RideNativeProbeService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- 자동 라이브온(지오펜스) — ENTER 수신 리시버 + 처리 포그라운드 서비스 + 부팅 재등록 -->
         <receiver
             android:name=".GeofenceBroadcastReceiver"
