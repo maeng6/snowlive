@@ -13,7 +13,9 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -62,16 +64,30 @@ class RideNativeProbeService : Service(), LocationListener {
                 stopUpdates()
                 isRunning = false
                 append("STOP")
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                try { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
                 stopSelf()
             }
             else -> {
                 // START (또는 START_STICKY로 OS가 null intent 재시작 → 종료 후 자동재개)
-                isRunning = true
-                startForeground(NOTIFICATION_ID, buildNotification())
-                append(if (intent?.action == ACTION_START) "START pid=${android.os.Process.myPid()}"
-                       else "RESUME(sticky) pid=${android.os.Process.myPid()}")
-                startUpdates()
+                // ⚠️ startForeground가 OEM/안드로이드14 FGS 규칙으로 던질 수 있어 반드시 try/catch.
+                //    실패하면 앱을 죽이지 말고(=유실 원인), 사유를 로그에 남기고 조용히 종료한다.
+                try {
+                    isRunning = true
+                    ServiceCompat.startForeground(
+                        this,
+                        NOTIFICATION_ID,
+                        buildNotification(),
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+                    )
+                    append(if (intent?.action == ACTION_START) "START pid=${android.os.Process.myPid()}"
+                           else "RESUME(sticky) pid=${android.os.Process.myPid()}")
+                    startUpdates()
+                } catch (e: Exception) {
+                    isRunning = false
+                    append("ERR foreground ${e.javaClass.simpleName}: ${e.message}")
+                    try { stopSelf() } catch (_: Exception) {}
+                }
             }
         }
         return START_STICKY

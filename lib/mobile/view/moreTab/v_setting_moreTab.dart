@@ -14,8 +14,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 import 'package:com.snowlive/mobile/service/ride_native_probe.dart';
+import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:get/get.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:http/http.dart' as http;
 
 class Setting_moreTabView extends StatelessWidget {
 
@@ -54,18 +59,24 @@ class Setting_moreTabView extends StatelessWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                // [HL-4a 개발용] 네이티브 백그라운드 위치 '생존 프로브' — 실기기 검증 전용.
-                // 커밋/랭킹과 무관(파일 로깅만). 생존 입증 후 제거 또는 테스트계정 게이트로 전환.
-                ListTile(
-                  contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                  minVerticalPadding: 20,
-                  onTap: () => _showNativeProbeDialog(context),
-                  title: Text(
-                    '[개발] 네이티브 기록 프로브',
-                    style: SDSTextStyle.bold.copyWith(fontSize: 15, color: SDSColor.gray900),
-                  ),
-                  trailing: Image.asset('assets/imgs/icons/icon_arrow_g.png', height: 24, width: 24),
-                ),
+                // [HL-4a] 네이티브 백그라운드 위치 '생존 프로브' 로그 보기 — 테스트계정 전용.
+                //  프로브는 라이브온 시 자동 시작/라이브오프 시 자동 중지된다. 여기선 쌓인 로그를
+                //  확인·어드민 전송·지우기만 한다. 커밋/랭킹과 무관(파일 로깅만). 일반계정엔 숨김.
+                Obx(() {
+                  final show = Get.isRegistered<AutoLiveOnService>() &&
+                      AutoLiveOnService.to.isTester.value == true;
+                  if (!show) return const SizedBox.shrink();
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    minVerticalPadding: 20,
+                    onTap: () => _showNativeProbeDialog(context),
+                    title: Text(
+                      '프로브 로그 보기',
+                      style: SDSTextStyle.bold.copyWith(fontSize: 15, color: SDSColor.gray900),
+                    ),
+                    trailing: Image.asset('assets/imgs/icons/icon_arrow_g.png', height: 24, width: 24),
+                  );
+                }),
                 ListTile(
                   contentPadding: EdgeInsets.symmetric(horizontal: 16),
                   minVerticalPadding: 20,
@@ -445,7 +456,8 @@ class Setting_moreTabView extends StatelessWidget {
   }
 }
 
-/// [HL-4a] 네이티브 생존 프로브 제어 다이얼로그 — 시작/중지/로그보기/지우기.
+/// [HL-4a] 네이티브 생존 프로브 '로그 보기' 다이얼로그 — 로그 확인/어드민 전송/지우기.
+/// 프로브는 라이브온 시(테스트계정) 자동 시작/라이브오프 시 자동 중지되므로 여기엔 시작·중지 버튼이 없다.
 /// 네이티브(RideNativeProbe)가 디스크에 쌓은 FIX 로그를 그대로 읽어 보여준다(커밋·랭킹 무관).
 void _showNativeProbeDialog(BuildContext context) {
   showDialog(
@@ -453,6 +465,8 @@ void _showNativeProbeDialog(BuildContext context) {
     builder: (ctx) {
       String log = '';
       bool running = false;
+      bool sending = false;
+      String? note;
       return StatefulBuilder(
         builder: (ctx, setState) {
           Future<void> refresh() async {
@@ -460,8 +474,36 @@ void _showNativeProbeDialog(BuildContext context) {
             final l = await RideNativeProbe.read();
             setState(() { running = r; log = l; });
           }
+          // 프로브 로그를 기존 디버그로그 엔드포인트로 전송 → 어드민 '업로드 로그'에 노출.
+          Future<void> sendToAdmin() async {
+            if (sending) return;
+            final text = log.isEmpty ? await RideNativeProbe.read() : log;
+            if (text.trim().isEmpty) {
+              setState(() => note = '보낼 로그가 없습니다. 라이브온 후 이동하며 쌓아주세요.');
+              return;
+            }
+            setState(() { sending = true; note = '전송 중…'; });
+            int uid = 0;
+            try { uid = Get.find<UserViewModel>().user.user_id; } catch (_) {}
+            bool ok = false;
+            try {
+              final resp = await http.post(
+                Uri.parse('${RankingAPI.baseUrl}/debug/ride-log/'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'user_id': uid,
+                  'display_name': '',
+                  'started_at': null,
+                  'app_info': '${Platform.operatingSystem} ${Platform.operatingSystemVersion} [native_probe]',
+                  'log': text,
+                }),
+              ).timeout(const Duration(seconds: 60));
+              ok = resp.statusCode == 200 || resp.statusCode == 201;
+            } catch (_) {}
+            setState(() { sending = false; note = ok ? '✅ 어드민으로 전송 완료' : '❌ 전송 실패 (네트워크 확인)'; });
+          }
           return AlertDialog(
-            title: Text('네이티브 기록 프로브 ${running ? "● 작동중" : "○ 정지"}'),
+            title: Text('네이티브 프로브 로그 ${running ? "● 작동중" : "○ 정지"}'),
             content: SizedBox(
               width: double.maxFinite,
               child: Column(
@@ -469,11 +511,14 @@ void _showNativeProbeDialog(BuildContext context) {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Wrap(spacing: 8, children: [
-                    ElevatedButton(onPressed: () async { await RideNativeProbe.start(); await refresh(); }, child: const Text('시작')),
-                    ElevatedButton(onPressed: () async { await RideNativeProbe.stop(); await refresh(); }, child: const Text('중지')),
                     OutlinedButton(onPressed: refresh, child: const Text('로그 새로고침')),
+                    ElevatedButton(onPressed: sending ? null : sendToAdmin, child: const Text('어드민 전송')),
                     OutlinedButton(onPressed: () async { await RideNativeProbe.clear(); await refresh(); }, child: const Text('지우기')),
                   ]),
+                  if (note != null) Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(note!, style: const TextStyle(fontSize: 12, color: Color(0xFF3D83ED))),
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     height: 320,
@@ -481,7 +526,7 @@ void _showNativeProbeDialog(BuildContext context) {
                     decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(8)),
                     child: SingleChildScrollView(
                       child: SelectableText(
-                        log.isEmpty ? '(로그 없음 — 시작 후 이동하며 쌓아보세요)' : log,
+                        log.isEmpty ? '(로그 없음 — 테스트계정으로 라이브온 후 이동하며 쌓입니다)' : log,
                         style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
                       ),
                     ),

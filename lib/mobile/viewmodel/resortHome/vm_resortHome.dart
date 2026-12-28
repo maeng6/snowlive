@@ -25,6 +25,7 @@ import 'package:com.snowlive/core/util/util_1.dart';
 import 'package:com.snowlive/mobile/viewmodel/ranking/vm_snowball.dart';
 import 'package:com.snowlive/mobile/viewmodel/resortHome/vm_liveOnAlarm.dart';
 import 'package:com.snowlive/mobile/service/auto_liveon_service.dart';
+import 'package:com.snowlive/mobile/service/ride_native_probe.dart';
 import 'package:com.snowlive/mobile/service/ride_guard_monitor.dart';
 import 'package:com.snowlive/mobile/service/auto_ride_task.dart' show AutoRideOwnership;
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
@@ -1005,7 +1006,26 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     return now.add(const Duration(minutes: 5));
   }
 
+  /// 🧪 [HL-4a] 테스트계정이면 네이티브 생존 프로브를 시작한다(그 외엔 no-op).
+  ///   isTester는 서버 is_test_user로만 판정. 서비스 미등록/채널없음 등 어떤 실패도
+  ///   삼켜 라이브온을 방해하지 않는다.
+  void _maybeStartNativeProbe() {
+    try {
+      if (!Get.isRegistered<AutoLiveOnService>()) return;
+      if (AutoLiveOnService.to.isTester.value != true) return;
+      RideNativeProbe.start();
+    } catch (_) {}
+  }
+
+  /// 🧪 [HL-4a] 네이티브 생존 프로브 중지(라이브오프 시). 켜져있지 않으면 no-op.
+  void _stopNativeProbe() {
+    try {
+      RideNativeProbe.stop();
+    } catch (_) {}
+  }
+
   Future<void> _endLiveActivity(String reason) async {
+    _stopNativeProbe();
     try {
       // 종료 호출 위치/사유를 남긴다
       _dlog('🛑 [LA] end requested ($reason), id=$_liveActivityId');
@@ -1253,6 +1273,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
       if (response.success) {
         _sendLiveLog(userId: user_id, requestType: 'liveOn_success', lat: _latitude.value, lon: _longitude.value);
+        // 🧪 [HL-4a] 테스트계정 한정: 라이브온과 함께 네이티브 기록 '생존' 프로브 자동 시작.
+        //    기록 로직을 무거운 Flutter 엔진 밖(네이티브 FG 위치 서비스)에 두고, 백그라운드/
+        //    화면꺼짐/프로세스 종료에도 위치가 끊김없이 디스크에 쌓이는지 검증한다(순수 로깅).
+        //    실패해도 네이티브가 조용히 삼키므로 라이브온에 무영향. 일반유저엔 아무 동작 없음.
+        _maybeStartNativeProbe();
         // 라이브온 성공 시 친구들에게 알림 등록
         // 🛡️ 단, '복구(restoreLiveOn)' 경로에서는 친구 재알림을 보내지 않는다.
         //    삼성 등 백그라운드 kill→재시작이 반복되면 매 복구마다 친구 N명에게 라이브온
