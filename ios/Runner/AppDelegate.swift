@@ -66,6 +66,11 @@ import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 get
     startSignificantChangeIfPossible()
     geofenceNativeLog("launch: delegate 연결(monitored=\(geofenceManager.monitoredRegions.count))")
 
+    // [HL-4a 생존 프로브] 위치이벤트로 앱이 (완전종료/jetsam 후) 재실행된 거면 네이티브 기록 프로브 자동재개.
+    if launchOptions?[.location] != nil {
+      RideNativeProbe.shared.resumeIfWasRunning(reason: "launch.location")
+    }
+
     // ⚠️ iOS 26 UIScene 생명주기에선 이 시점에 window가 아직 없다(Scene 연결 시 생성).
     // 그래서 FlutterViewController가 필요한 채널 등록은 SceneDelegate가 Scene 연결 후
     // registerFlutterChannels(with:)를 호출해 처리한다.
@@ -122,6 +127,25 @@ import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 get
       }
     }
     print("🪦 ios_exit_reasons channel registered")
+
+    // ============================
+    // 1-c) [HL-4a] 네이티브 라이딩 기록 생존 프로브 채널 (디버그/검증 전용)
+    // ============================
+    let rideNativeChannel = FlutterMethodChannel(
+      name: "snowlive/ride_native",
+      binaryMessenger: controller.binaryMessenger
+    )
+    rideNativeChannel.setMethodCallHandler { (call, result) in
+      switch call.method {
+      case "startProbe": RideNativeProbe.shared.start(); result(true)
+      case "stopProbe": RideNativeProbe.shared.stop(); result(true)
+      case "readProbe": result(RideNativeProbe.shared.readLog())
+      case "clearProbe": RideNativeProbe.shared.clear(); result(true)
+      case "probeRunning": result(RideNativeProbe.shared.running)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+    print("🛰 ride_native probe channel registered")
 
     // ============================
     // 1-b) 자동 라이브온 네이티브 지오펜스 채널

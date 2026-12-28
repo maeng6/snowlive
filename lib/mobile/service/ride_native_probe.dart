@@ -1,0 +1,31 @@
+import 'package:flutter/services.dart';
+
+/// [HL-4a 생존 프로토타입] 네이티브 단독 백그라운드 위치 기록기 '생존' 검증 Dart 트리거.
+///
+/// 네이티브(iOS Swift `RideNativeProbe`, 이후 Android FG서비스)가 연속 위치를 디스크에 쌓는다.
+/// 이 Dart 클래스는 그걸 start/stop/read 하는 얇은 리모컨일 뿐 — 기록 로직은 전부 네이티브에 있다.
+///
+/// 검증 절차(실기기):
+///  1) startProbe() 로 켜고 라이딩 시작
+///  2) 화면 끄고/앱 백그라운드로/한참 타다가 (메모리압박 유도) 돌아와서
+///  3) readProbe() 로그에 **백그라운드 구간에도 FIX[BG] 줄이 끊김 없이** 쌓였는지 확인
+///  → 지금 Flutter 세션머신이 죽는 상황에서 이 로그가 살아 있으면 '네이티브 생존' 입증.
+class RideNativeProbe {
+  static const _ch = MethodChannel('snowlive/ride_native');
+
+  static Future<bool> start() async =>
+      (await _ch.invokeMethod<bool>('startProbe')) ?? false;
+
+  static Future<bool> stop() async =>
+      (await _ch.invokeMethod<bool>('stopProbe')) ?? false;
+
+  static Future<bool> running() async =>
+      (await _ch.invokeMethod<bool>('probeRunning')) ?? false;
+
+  /// 누적된 생존 로그 전체(텍스트). FIX[BG]/FIX[FG]/START/RESUME/STOP 줄이 시간순으로 쌓인다.
+  static Future<String> read() async =>
+      (await _ch.invokeMethod<String>('readProbe')) ?? '';
+
+  static Future<bool> clear() async =>
+      (await _ch.invokeMethod<bool>('clearProbe')) ?? false;
+}
