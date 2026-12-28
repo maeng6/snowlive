@@ -13,19 +13,27 @@ import 'package:flutter/services.dart';
 class RideNativeProbe {
   static const _ch = MethodChannel('snowlive/ride_native');
 
-  static Future<bool> start() async =>
-      (await _ch.invokeMethod<bool>('startProbe')) ?? false;
+  // 아직 네이티브 채널이 없는 플랫폼(예: 안드로이드 프로브 미구현)에서 호출해도
+  // MissingPluginException으로 크래시 나지 않게 전부 안전하게 감싼다.
+  static Future<T?> _safe<T>(String m) async {
+    try {
+      return await _ch.invokeMethod<T>(m);
+    } catch (_) {
+      return null;
+    }
+  }
 
-  static Future<bool> stop() async =>
-      (await _ch.invokeMethod<bool>('stopProbe')) ?? false;
+  static Future<bool> start() async => (await _safe<bool>('startProbe')) ?? false;
 
-  static Future<bool> running() async =>
-      (await _ch.invokeMethod<bool>('probeRunning')) ?? false;
+  static Future<bool> stop() async => (await _safe<bool>('stopProbe')) ?? false;
+
+  static Future<bool> running() async => (await _safe<bool>('probeRunning')) ?? false;
 
   /// 누적된 생존 로그 전체(텍스트). FIX[BG]/FIX[FG]/START/RESUME/STOP 줄이 시간순으로 쌓인다.
-  static Future<String> read() async =>
-      (await _ch.invokeMethod<String>('readProbe')) ?? '';
+  static Future<String> read() async {
+    final s = await _safe<String>('readProbe');
+    return s ?? '(이 플랫폼엔 네이티브 프로브 미구현)';
+  }
 
-  static Future<bool> clear() async =>
-      (await _ch.invokeMethod<bool>('clearProbe')) ?? false;
+  static Future<bool> clear() async => (await _safe<bool>('clearProbe')) ?? false;
 }
