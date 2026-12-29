@@ -2,8 +2,8 @@ import 'package:com.snowlive/core/model/m_season_awards.dart';
 import 'package:com.snowlive/web/data/season_awards_repository_web.dart';
 import 'package:get/get.dart';
 
-/// 시즌 어워즈 상단 탭.
-enum AwardsTab { solo, crew, list }
+/// 시즌 어워즈 상단 탭. 개인전·크루전 두 탭에 각자의 완주 현황과 응모자 명단이 함께 들어간다.
+enum AwardsTab { solo, crew }
 
 extension AwardsTabX on AwardsTab {
   String get label {
@@ -12,13 +12,11 @@ extension AwardsTabX on AwardsTab {
         return '개인전';
       case AwardsTab.crew:
         return '크루전';
-      case AwardsTab.list:
-        return '응모자 명단';
     }
   }
 }
 
-/// 응모자 명단의 개인/크루 구분.
+/// 응모자 명단·당첨자 카드의 개인/크루 구분.
 enum AwardsListTab { solo, crew }
 
 /// 시즌 어워즈 화면 뷰모델.
@@ -50,7 +48,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
   final RxBool _hasError = false.obs;
   final RxString _roundId = ''.obs;
   final Rx<AwardsTab> _tab = AwardsTab.solo.obs;
-  final Rx<AwardsListTab> _listTab = AwardsListTab.solo.obs;
   final RxString _query = ''.obs;
 
   SeasonAwardsHome? get home => _home.value;
@@ -68,7 +65,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
   bool get hasError => _hasError.value;
   String get roundId => _roundId.value;
   AwardsTab get tab => _tab.value;
-  AwardsListTab get listTab => _listTab.value;
   String get query => _query.value;
 
   AwardsRound? get round {
@@ -222,12 +218,6 @@ class SeasonAwardsViewModelWeb extends GetxController {
 
   void selectTab(AwardsTab t) {
     _tab.value = t;
-    _query.value = '';
-  }
-
-
-  void selectListTab(AwardsListTab t) {
-    _listTab.value = t;
     _query.value = '';
   }
 

@@ -18,7 +18,8 @@ class AwardsSoloSection extends StatelessWidget {
   Widget build(BuildContext context) {
     // 시즌 어워즈는 휘닉스파크 한 곳 — 서버가 준 첫 스키장(휘닉스파크)만 쓴다.
     final slopes = detail.resorts.isEmpty ? const <AwardsSlope>[] : detail.resorts.first.slopes;
-    final groups = awardsSlopeGroups(slopes, isLive: detail.isLive);
+    // 아직 안 열린 회차도 '완주 진행 중'으로 보여준다(마감·추첨 끝난 회차만 '응모하지 않은 슬로프').
+    final groups = awardsSlopeGroups(slopes, isLive: detail.showsProgress);
 
     if (slopes.isEmpty) {
       return AwardsCard(
@@ -38,7 +39,7 @@ class AwardsSoloSection extends StatelessWidget {
                 if (i > 0) const Divider(height: 1, thickness: 1, color: SDSColor.gray100),
                 AwardsSlopeCard(
                   slope: g.slopes[i],
-                  isLive: detail.isLive,
+                  isLive: detail.showsProgress,
                   isDrawn: detail.phase == AwardsPhase.drawn,
                   ticketsFull: detail.ticketsFull,
                   maxTickets: detail.maxTickets,
@@ -46,6 +47,14 @@ class AwardsSoloSection extends StatelessWidget {
                 ),
               ],
             ],
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+                awardsCardSide(context), 14, awardsCardSide(context), 16),
+            child: Text(
+              '※ 파크(휘)·파이프·크로스는 완주 집계에서 제외돼요.',
+              style: awardsRegular(12, 18, color: SDSColor.gray500),
+            ),
+          ),
         ],
       ),
     );

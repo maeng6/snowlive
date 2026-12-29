@@ -100,4 +100,6 @@ dependencies {
     implementation 'androidx.window:window:1.1.0'
     implementation 'androidx.window:window-java:1.1.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
+    // [HL-4b] 판별 JS 코어(ride_core.js) 네이티브 실행용 QuickJS(JNI). iOS는 시스템 JSCore라 무의존.
+    implementation 'wang.harlon.quickjs:wrapper-android:3.2.3'
 }

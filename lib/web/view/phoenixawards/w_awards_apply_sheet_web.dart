@@ -330,8 +330,7 @@ class _ApplySheetState extends State<_ApplySheet> {
                 block: true,
                 onTap: () {
                   widget.onClose();
-                  widget.vm.selectTab(AwardsTab.list);
-                  widget.vm.selectListTab(isCrew ? AwardsListTab.crew : AwardsListTab.solo);
+                  widget.vm.selectTab(isCrew ? AwardsTab.crew : AwardsTab.solo);
                 },
               ),
             ),

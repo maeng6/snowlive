@@ -5,27 +5,28 @@ import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
 import 'package:com.snowlive/web/viewmodel/awards/vm_seasonAwards_web.dart';
 import 'package:flutter/material.dart';
 
-/// 명단 탭: 이의 신청 안내(마감 중) → 명단 카드 한 장
-/// (개인/크루 칩 · 요약 두 칸 · 검색 · 목록 · 개인정보 안내).
+/// 응모자 명단(개인전·크루전 탭 안에 들어가는 카드): 이의 신청 안내(마감 중) → 명단 카드 한 장
+/// (요약 두 칸 · 검색 · 목록 · 개인정보 안내). [side]로 개인/크루 한쪽만 그린다 — 개인/크루
+/// 구분은 바깥 상단 탭이 대신하므로 카드 안 칩은 두지 않는다.
 class AwardsListSection extends StatefulWidget {
   final AwardsRoundDetail detail;
-  final AwardsListTab listTab;
+
+  /// 이 명단이 개인전(solo)인지 크루전(crew)인지.
+  final AwardsListTab side;
   final String query;
   final List<AwardsApplicant> applicants;
   final List<AwardsCrewApplicant> crewApplicants;
   final int totalTickets;
-  final ValueChanged<AwardsListTab> onListTab;
   final ValueChanged<String> onQuery;
 
   const AwardsListSection({
     super.key,
     required this.detail,
-    required this.listTab,
+    required this.side,
     required this.query,
     required this.applicants,
     required this.crewApplicants,
     required this.totalTickets,
-    required this.onListTab,
     required this.onQuery,
   });
 
@@ -63,7 +64,7 @@ class _AwardsListSectionState extends State<AwardsListSection> {
   @override
   Widget build(BuildContext context) {
     final d = widget.detail;
-    final solo = widget.listTab == AwardsListTab.solo;
+    final solo = widget.side == AwardsListTab.solo;
     final soloCount = d.applicants.length;
     final crewCount = d.crewApplicants.length;
     final shownCount = solo ? widget.applicants.length : widget.crewApplicants.length;
@@ -136,13 +137,7 @@ class _AwardsListSectionState extends State<AwardsListSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AwardsChips<AwardsListTab>(
-                values: AwardsListTab.values,
-                selected: widget.listTab,
-                labelOf: (t) => t == AwardsListTab.solo ? '개인 $soloCount' : '크루 $crewCount',
-                onSelected: widget.onListTab,
-                size: AwardsChipSize.small,
-              ),
+              Text(solo ? '개인 응모자 명단' : '크루 응모자 명단', style: awardsBold(16, 24)),
               const SizedBox(height: 16),
               Row(
                 children: [

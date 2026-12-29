@@ -52,7 +52,7 @@ class AwardsCrewSection extends StatelessWidget {
         icon: Icons.check_rounded,
         block: true,
       );
-    } else if (!detail.isLive) {
+    } else if (!detail.showsProgress) {
       cta = const AwardsButton(
           label: '응모 마감', kind: AwardsButtonKind.disabled, block: true);
     } else if (done && crew.isLeader) {
@@ -117,7 +117,7 @@ class AwardsCrewSection extends StatelessWidget {
             ],
           ),
           Text(
-            awardsKeepWords(!detail.isLive
+            awardsKeepWords(!detail.showsProgress
                 ? '이번 회차 기여 집계가 끝났어요.'
                 : mine >= crew.perMember
                     ? '내 기여는 최대예요. 이제 다른 크루원의 완주가 필요해요.'

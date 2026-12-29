@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:com.snowlive/mobile/service/ride_core_source.dart';
 
 /// [HL-4a 생존 프로토타입] 네이티브 단독 백그라운드 위치 기록기 '생존' 검증 Dart 트리거.
 ///
@@ -36,4 +37,22 @@ class RideNativeProbe {
   }
 
   static Future<bool> clear() async => (await _safe<bool>('clearProbe')) ?? false;
+
+  /// [HL-4b] 판별 JS 코어가 네이티브(iOS JSCore / AOS QuickJS)에서 실제로 돌아가는지 기기 self-test.
+  /// RideCoreSource로 코어 파일을 보장(다운로드/캐시/번들)한 뒤 그 경로를 네이티브에 넘겨 judge 1회.
+  /// 성공 시 "selfTest ok ver=... commits=1" 류 문자열. (프로브처럼 기기에서만 확인 가능)
+  static Future<String> rideCoreSelfTest(int userId) async {
+    try {
+      final r = await RideCoreSource.ensure(userId: userId, serverVersion: null);
+      String? out;
+      try {
+        out = await _ch.invokeMethod<String>('rideCoreSelfTest', {'jsPath': r.jsPath});
+      } catch (_) {
+        out = null;
+      }
+      return 'source=${r.source} ver=${r.version}\n${out ?? "(네이티브 미응답/미구현 플랫폼)"}';
+    } catch (e) {
+      return 'rideCoreSelfTest Dart EXC: $e';
+    }
+  }
 }

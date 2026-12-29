@@ -269,7 +269,13 @@ class PolygonSessionMachine {
           //    (S자 카빙의 순간 역행은 피크 근처라 25m 미만 → 안 끊김, 기존 의도 유지)
           c.lastPr = pr;
           c.retreatM = (c.maxProgress - pr) * s.axisLen;
-          if (c.retreatM >= bandM) {
+          // 🆕 짧은 슬로프 카빙 과분할 방지: bandM(25m 절대값)은 긴 슬로프 기준이라, 144m 짧은
+          //  축(예: 뉴오렌127)에선 17%밖에 안 돼 넓은 슬로프를 카빙으로 가로지르는 정상 주행이
+          //  축투영상 26~33m 후퇴로 보여(측면이동) 세션이 5조각으로 끊겨 전건 드롭(풀미스)됐다.
+          //  밴드를 축길이 0.3×에 비례시키되 [bandM, 60m]로 클램프 — 짧은 슬로프는 밴드를 키워
+          //  카빙을 안 끊고, 긴 슬로프는 기존 25m 유지. 리프트 상행(수백 m 후퇴)은 어떤 경우든 걸린다.
+          final effBand = math.min(60.0, math.max(bandM, 0.30 * s.axisLen));
+          if (c.retreatM >= effBand) {
             _end(c, t, '연속후퇴');
           }
         } else {
@@ -428,24 +434,11 @@ class PolygonSessionMachine {
   /// '거의 일정한 느린 속도(~10km/h)'로 내려온다. 슬로프 폴리곤이 곤돌라 라인과 겹치면
   /// 고도↓+진행률↑이라 하강으로 오인 커밋됨(예: 델타2 33186/33189). 실제 스키는 턴 때문에
   /// 곡률>1.1이고 속도 변동이 크다 → (완전직선 + 저속 + 속도 거의 무변동)이면 곤돌라로 드롭.
-  bool _isGondola(_Cand c) {
-    final n = c.track.length;
-    if (n < 15) return false;                 // 너무 짧으면 판단 보류(짧은 직활강 보호)
-    if (_curvature(c) > 1.12) return false;   // 조금이라도 휘면(턴) 스키로 본다
-    // 점간 속도(km/h) 평균·표준편차
-    final sp = <double>[];
-    for (int i = 1; i < n; i++) {
-      final dt = c.trackT[i].difference(c.trackT[i - 1]).inMilliseconds / 1000.0;
-      if (dt > 0) sp.add(metersBetween(c.track[i - 1], c.track[i]) / dt * 3.6);
-    }
-    if (sp.length < 10) return false;
-    final mean = sp.reduce((a, b) => a + b) / sp.length;
-    if (mean <= 0 || mean >= 18.0) return false;   // 곤돌라 속도대(~5~15km/h) 밖이면 스키
-    double v = 0;
-    for (final x in sp) v += (x - mean) * (x - mean);
-    final cov = math.sqrt(v / sp.length) / mean;   // 변동계수(=std/mean)
-    return cov < 0.22;                              // 속도가 거의 일정 → 곤돌라
-  }
+  // 곤돌라 판정은 '곤돌라 폴리곤' 없이 모양(곡률·속도)만으로 하면 곧은 정설사면 실주행을
+  // 곤돌라로 오탐해 라이브 기록을 통째 드롭한다(곤지암 익시오·비발디 발라드 등 실제 유실 다발).
+  // 클라는 곤돌라 폴리곤을 모르므로 여기선 절대 곤돌라로 판정하지 않는다(항상 false).
+  // 진짜 곤돌라는 서버 커밋경로 _is_gondola_descent(실제 곤돌라 폴리곤 경로 기반)가 잡아 드롭한다.
+  bool _isGondola(_Cand c) => false;
 
   /// 종료된 후보 그룹을 시간포함(nesting) 기반으로 dedup → 커밋
   void _finalizeGroup() {

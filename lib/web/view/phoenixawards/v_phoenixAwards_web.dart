@@ -64,23 +64,10 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
 
   Future<void> _apply(AwardsRoundDetail detail, AwardsSlope? slope) async {
     if (!detail.isLive) {
-      showWebToast(context, '응모 기간이 끝났어요');
+      showWebToast(context, detail.notStarted ? '아직 응모 기간이 아니에요' : '응모 기간이 끝났어요');
       return;
     }
     await showAwardsApplySheet(context, vm: vm, detail: detail, slope: slope);
-  }
-
-  /// 내 현황에서 탭으로 보낼 때 — 탭 내용이 화면 아래에 있어 탭 줄까지 함께 내려간다.
-  void _goToTab(AwardsTab tab) {
-    vm.selectTab(tab);
-    final target = _tabsKey.currentContext;
-    if (target == null) return;
-    Scrollable.ensureVisible(
-      target,
-      alignment: 0.05,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
-    );
   }
 
   @override
@@ -174,6 +161,8 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
                     onTap: () => vm.selectRound(winnersDetail.round.id),
                   );
 
+        final needsLogin = isGuest && !authPending;
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: kAwardsGap,
@@ -187,24 +176,21 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
               mobileAbovePrize: isMobile ? winners : null,
             ),
             if (!isMobile) ?winners,
-            if (!isUpcoming && !hasError) _summary(loading: loading, needsLogin: isGuest && !authPending),
-            AwardsHowTo(
-              need: AwardsFlakeKind.values.length,
-              maxTickets: detail?.maxTickets ?? 4,
-              note: awardsExcludeNote(round, home.rounds),
-            ),
-            if (isUpcoming)
+            // 개인전·크루전 탭을 맨 위로. 내 현황·참여방법·경품은 각 탭 안으로 분기해 넣는다.
+            _tabs(tab),
+            // 아직 안 열린 회차(진행 중 회차를 보다가 다음 회차 칩을 누른 경우)에는 안내 카드를 탭 아래에 덧댄다.
+            if (isUpcoming && !hasError && roundId != home.currentRoundId)
               _UpcomingCard(
                 round: round,
                 onBack: () => vm.selectRound(home.currentRoundId),
-              )
-            else ...[
-              _tabs(tab),
-              if (hasError)
-                _ErrorCard(onRetry: vm.load)
-              else
-                _tabContent(tab, loading: loading, needsLogin: isGuest && !authPending),
-            ],
+              ),
+            if (hasError)
+              _ErrorCard(onRetry: vm.load)
+            else
+              _tabContent(tab,
+                  loading: loading,
+                  needsLogin: needsLogin,
+                  note: awardsExcludeNote(round, home.rounds)),
             const AwardsFooterLogos(),
           ],
         );
@@ -219,8 +205,6 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
           spacing: kAwardsGap,
           children: [
             AwardsHeroSkeleton(mainWidth: mainWidth),
-            _summary(loading: true, needsLogin: needsLogin),
-            AwardsHowTo(need: AwardsFlakeKind.values.length, maxTickets: 4),
             _tabs(tab),
             _tabContent(tab, loading: true, needsLogin: needsLogin),
             const AwardsFooterLogos(),
@@ -247,56 +231,72 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
   AwardsRoundDetail _detailFor(bool loading) =>
       (loading ? vm.layoutDetail : vm.detail) ?? kAwardsSkeletonDetail;
 
-  /// 내 현황 자리. 로그인 안내는 서버와 상관없어 불러오는 중에도 그대로 둔다.
-  Widget _summary({required bool loading, required bool needsLogin}) {
-    if (needsLogin) {
-      return AwardsLoginCard(
-        title: '로그인하면 내 응모권을 볼 수 있어요',
-        body: '완주 횟수와 응모할 수 있는 슬로프, 우리 크루 기록까지 한눈에 볼 수 있어요.',
-        onLogin: _goLogin,
-        inline: true,
-      );
-    }
-    return AwardsLoading(
-      loading: loading,
-      child: AwardsMySummary(detail: _detailFor(loading), onTab: _goToTab),
-    );
-  }
-
-  Widget _tabContent(AwardsTab tab, {required bool loading, required bool needsLogin}) {
-    if (needsLogin && tab != AwardsTab.list) {
-      final solo = tab == AwardsTab.solo;
-      return AwardsLoginCard(
-        title: solo ? '로그인하면 슬로프별 완주 횟수를 볼 수 있어요' : '로그인하면 우리 크루 기록을 볼 수 있어요',
-        body: solo
-            ? '한 슬로프를 ${AwardsFlakeKind.values.length}회 완주하면 여기에서 바로 응모해요.'
-            : '크루원들의 완주를 모아 크루 응모권에 도전해요.',
-        onLogin: _goLogin,
-      );
-    }
+  /// 탭 내용. 개인전 = 내 응모권 + 참여방법(개인) + 개인 경품 + 슬로프 완주현황 + 개인 명단.
+  /// 크루전 = 크루 완주현황 + 참여방법(크루) + 크루 경품 + 크루 명단.
+  /// 비로그인은 내 현황(응모권·슬로프·크루 카드)을 빼고 참여방법(로그인 CTA)·경품·명단만 둔다.
+  Widget _tabContent(AwardsTab tab,
+      {required bool loading, required bool needsLogin, String? note}) {
     final detail = _detailFor(loading);
+    final prizes = detail.prizes;
+    final maxTickets = detail.maxTickets;
+    bool hasScopePrize(bool crew) => prizes.any((p) => (p.scope == 'crew') == crew);
+
+    AwardsListSection roster(AwardsListTab side) => AwardsListSection(
+          detail: detail,
+          side: side,
+          query: vm.query,
+          applicants: loading
+              ? filterByName(detail.applicants, vm.query, (a) => a.nickname)
+              : vm.visibleApplicants,
+          crewApplicants: loading
+              ? filterByName(detail.crewApplicants, vm.query, (a) => a.name)
+              : vm.visibleCrewApplicants,
+          totalTickets: vm.totalTickets,
+          onQuery: vm.setQuery,
+        );
+
+    AwardsHowTo howTo(String scope) => AwardsHowTo(
+          need: AwardsFlakeKind.values.length,
+          maxTickets: maxTickets,
+          scope: scope,
+          note: note,
+          needsLogin: needsLogin,
+          onLogin: _goLogin,
+        );
+
     return AwardsLoading(
       loading: loading,
       child: switch (tab) {
-        AwardsTab.solo => AwardsSoloSection(detail: detail, onApply: (s) => _apply(detail, s)),
-        AwardsTab.crew => AwardsCrewSection(
-            detail: detail,
-            membersSorted: loading ? detail.crew?.members ?? const [] : vm.crewMembersSorted,
-            onApply: () => _apply(detail, null),
+        AwardsTab.solo => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: kAwardsGap,
+            children: [
+              // 참여방법·경품을 맨 위로. 그 아래 내 응모권·완주 현황.
+              howTo('individual'),
+              if (hasScopePrize(false))
+                AwardsPrizeCard(scope: 'individual', title: '개인 경품', prizes: prizes),
+              if (!needsLogin) AwardsTicketCard(detail: detail),
+              if (!needsLogin)
+                AwardsSoloSection(detail: detail, onApply: (s) => _apply(detail, s)),
+              roster(AwardsListTab.solo),
+            ],
           ),
-        AwardsTab.list => AwardsListSection(
-            detail: detail,
-            listTab: vm.listTab,
-            query: vm.query,
-            applicants: loading
-                ? filterByName(detail.applicants, vm.query, (a) => a.nickname)
-                : vm.visibleApplicants,
-            crewApplicants: loading
-                ? filterByName(detail.crewApplicants, vm.query, (a) => a.name)
-                : vm.visibleCrewApplicants,
-            totalTickets: vm.totalTickets,
-            onListTab: vm.selectListTab,
-            onQuery: vm.setQuery,
+        AwardsTab.crew => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: kAwardsGap,
+            children: [
+              // 참여방법·경품을 맨 위로. 그 아래 크루 완주 현황.
+              howTo('crew'),
+              if (hasScopePrize(true))
+                AwardsPrizeCard(scope: 'crew', title: '크루 경품', prizes: prizes),
+              if (!needsLogin)
+                AwardsCrewSection(
+                  detail: detail,
+                  membersSorted: loading ? detail.crew?.members ?? const [] : vm.crewMembersSorted,
+                  onApply: () => _apply(detail, null),
+                ),
+              roster(AwardsListTab.crew),
+            ],
           ),
       },
     );

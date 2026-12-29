@@ -458,6 +458,13 @@ class AwardsRoundDetail {
   AwardsPhase get phase => round.phase;
   bool get isLive => phase == AwardsPhase.live;
 
+  /// 아직 안 열린 회차(완주 0부터 시작 예정). 집계/응모 전이라 '끝났어요'가 아니라 '시작 전'으로 다뤄야 한다.
+  bool get notStarted => phase == AwardsPhase.upcoming;
+
+  /// 완주 현황을 진행형(완주하면 응모) 문구로 보여줄지 — 진행 중이거나 아직 시작 전이면 true,
+  /// 마감·추첨 끝난 회차만 false(그때만 '끝났어요'로 말한다).
+  bool get showsProgress => isLive || notStarted;
+
   List<AwardsSlope> get allSlopes => [for (final r in resorts) ...r.slopes];
 
   /// 응모를 **마친** 도감 수 = 내 응모권. (완성만 하고 응모 안 한 건 세지 않는다.)

@@ -142,6 +142,12 @@ import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 get
       case "readProbe": result(RideNativeProbe.shared.readLog())
       case "clearProbe": RideNativeProbe.shared.clear(); result(true)
       case "probeRunning": result(RideNativeProbe.shared.running)
+      // [HL-4b] 판별 JS 코어 네이티브 self-test: Dart가 넘긴 jsPath(캐시/번들)를 JSCore에 로드→judge.
+      case "rideCoreSelfTest":
+        let args = call.arguments as? [String: Any]
+        let jsPath = (args?["jsPath"] as? String) ?? ""
+        let ok = RideCoreJS.shared.loadFile(path: jsPath)
+        result(ok ? RideCoreJS.shared.selfTest() : "load FAIL: \(RideCoreJS.shared.lastError)")
       default: result(FlutterMethodNotImplemented)
       }
     }

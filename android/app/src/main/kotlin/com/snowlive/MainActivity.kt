@@ -313,6 +313,17 @@ class MainActivity: FlutterActivity() {
                         RideNativeProbeService.clearLog(applicationContext)
                         result.success(true)
                     }
+                    // [HL-4b] 판별 JS 코어 네이티브 self-test: Dart가 넘긴 jsPath(캐시/번들)를 QuickJS에 로드→judge.
+                    "rideCoreSelfTest" -> {
+                        try {
+                            val jsPath = call.argument<String>("jsPath") ?: ""
+                            val ok = RideCoreJS.loadFile(jsPath)
+                            val msg = if (ok) RideCoreJS.selfTest() else "load FAIL: ${RideCoreJS.lastError}"
+                            result.success(msg)
+                        } catch (e: Exception) {
+                            result.success("rideCoreSelfTest EXC: ${e.message}")
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

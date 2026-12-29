@@ -186,10 +186,8 @@ class AwardsHeroWeb extends StatelessWidget {
       now: now ?? DateTime.now(),
       rounds: home.rounds,
     );
-    // 경품은 회차 상세와 함께 온다. 못 받았으면 빈 카드를 두지 않는다.
-    final prizes = detail?.prizes ?? const <AwardsPrize>[];
-    final prize = prizes.isEmpty ? const SizedBox.shrink() : _PrizeCard(title: '${awardsMonth(round)} 경품', prizes: prizes);
-    final season = home.rounds.isEmpty ? '' : ' · ${home.rounds.first.endDate.year} 시즌';
+    // 경품은 탭(개인전·크루전) 안으로 옮겼다. 히어로는 제목·회차·카운트다운만 둔다.
+    final season = home.seasonLabel.isEmpty ? '' : ' · ${home.seasonLabel} 시즌';
     final labelOf = {for (final r in home.rounds) r.id: r.label};
 
     Widget chips(AwardsChipSize size) => AwardsChips<String>(
@@ -222,12 +220,10 @@ class AwardsHeroWeb extends StatelessWidget {
             ),
           ),
           _Countdown(data: countdown, spread: true),
-          const SizedBox(height: 20),
           if (mobileAbovePrize != null) ...[
+            const SizedBox(height: 20),
             SizedBox(width: double.infinity, child: mobileAbovePrize),
-            const SizedBox(height: kAwardsGap),
           ],
-          prize,
         ],
       );
     }
@@ -265,12 +261,6 @@ class AwardsHeroWeb extends StatelessWidget {
             top: wide ? 488 : 352,
             child: _Countdown(data: countdown, spread: false),
           ),
-          Positioned(
-            right: 0,
-            top: wide ? 0 : 16,
-            width: wide ? 324 : 300,
-            child: prize,
-          ),
         ],
       ),
     );
@@ -302,11 +292,6 @@ class AwardsHeroSkeleton extends StatelessWidget {
         children: [for (var i = 0; i < 2; i++) _onSnow(84, height, height / 2)],
       );
 
-  static final Widget _prize = AwardsLoading(
-    loading: true,
-    child: _PrizeCard(title: '', prizes: kAwardsSkeletonDetail.prizes),
-  );
-
   @override
   Widget build(BuildContext context) {
     final layout = AwardsHeroLayout.of(context, mainWidth);
@@ -334,8 +319,6 @@ class AwardsHeroSkeleton extends StatelessWidget {
             height: 90,
             child: Align(alignment: Alignment.centerLeft, child: _onSnow(130, 76, 8)),
           ),
-          const SizedBox(height: 20),
-          _prize,
         ],
       );
     }
@@ -368,12 +351,6 @@ class AwardsHeroSkeleton extends StatelessWidget {
             ),
           ),
           Positioned(left: 0, top: wide ? 488 : 352, child: _onSnow(150, 88, 8)),
-          Positioned(
-            right: 0,
-            top: wide ? 0 : 16,
-            width: wide ? 324 : 300,
-            child: _prize,
-          ),
         ],
       ),
     );
@@ -381,7 +358,14 @@ class AwardsHeroSkeleton extends StatelessWidget {
 }
 
 /// 카운트다운에 넣을 글자. [big]이 비면 숫자를 그리지 않는다.
-typedef AwardsCountdownData = ({String label, String big, String caption, String when});
+typedef AwardsCountdownData = ({
+  String label,
+  String big,
+  String caption,
+  String when,
+  String caption2,
+  String when2,
+});
 
 /// 회차 상태별 카운트다운 — 진행 중은 마감까지, 오픈 전은 시작까지, 마감 후는 추첨까지.
 AwardsCountdownData awardsCountdown({
@@ -400,6 +384,8 @@ AwardsCountdownData awardsCountdown({
         big: dday(awardsDaysLeft(round, now)),
         caption: '마감',
         when: '${awardsShortDate(round.endDate)} 24:00',
+        caption2: '',
+        when2: '',
       );
     case AwardsPhase.upcoming:
       return (
@@ -407,6 +393,8 @@ AwardsCountdownData awardsCountdown({
         big: dday(awardsDaysUntil(round.startDate, now)),
         caption: '시작',
         when: '${awardsShortDate(round.startDate)} 00:00',
+        caption2: '종료',
+        when2: '${awardsShortDate(round.endDate)} 24:00',
       );
     case AwardsPhase.closed:
       final draw = d?.drawDateLabel ?? '';
@@ -416,6 +404,8 @@ AwardsCountdownData awardsCountdown({
         big: drawDate == null ? '' : dday(awardsDaysUntil(drawDate, now)),
         caption: '이의 신청',
         when: d?.objectionPeriodLabel ?? '',
+        caption2: '',
+        when2: '',
       );
     case AwardsPhase.drawn:
       // 추첨일은 다음 회차가 열린 뒤일 수 있다. 이미 열렸으면 시작일 대신 진행 중으로 알린다.
@@ -424,7 +414,7 @@ AwardsCountdownData awardsCountdown({
           .where((r) => r.phase == AwardsPhase.live && r.startDate.isAfter(round.startDate))
           .firstOrNull;
       if (open != null) {
-        return (label: label, big: 'WINNERS', caption: open.label, when: '응모 중');
+        return (label: label, big: 'WINNERS', caption: open.label, when: '응모 중', caption2: '', when2: '');
       }
       final waiting = rounds.isEmpty || rounds.any((r) => r.phase == AwardsPhase.upcoming);
       final next = waiting ? d?.nextRoundStartLabel ?? '' : '';
@@ -433,6 +423,8 @@ AwardsCountdownData awardsCountdown({
         big: 'WINNERS',
         caption: next.isEmpty ? '' : '다음 회차',
         when: next.isEmpty ? '' : '$next부터',
+        caption2: '',
+        when2: '',
       );
   }
 }
@@ -476,6 +468,12 @@ class _Countdown extends StatelessWidget {
           Text(data.caption, style: awardsRegular(12, 16, color: const Color(0xFF4A5D80))),
           const SizedBox(height: 2),
           Text(data.when, style: awardsBold(15, 20)),
+          if (data.when2.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(data.caption2, style: awardsRegular(12, 16, color: const Color(0xFF4A5D80))),
+            const SizedBox(height: 2),
+            Text(data.when2, style: awardsBold(15, 20)),
+          ],
         ],
       ),
     );
@@ -511,11 +509,21 @@ class _Countdown extends StatelessWidget {
   }
 }
 
-/// 경품 카드. 1등과 크루는 색 칸으로 띄우고 나머지 등수는 얇은 줄로 쌓는다.
-class _PrizeCard extends StatelessWidget {
+/// 경품 카드(종목별). [scope]가 `crew`면 크루 경품만, 아니면 개인 경품만 그린다.
+/// 개인전·크루전 탭 각각에 해당 종목 경품만 들어간다.
+/// 개인은 1등을 색 칸으로 띄우고 나머지 등수는 얇은 줄로 쌓고, 크루는 색 칸으로 띄운다.
+class AwardsPrizeCard extends StatelessWidget {
   final String title;
+
+  /// `individual` | `crew`.
+  final String scope;
   final List<AwardsPrize> prizes;
-  const _PrizeCard({required this.title, required this.prizes});
+  const AwardsPrizeCard({
+    super.key,
+    required this.title,
+    required this.scope,
+    required this.prizes,
+  });
 
   static const Color _navy = Color(0xFF22355C);
 
@@ -530,11 +538,11 @@ class _PrizeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final solo = [for (final p in prizes) if (p.scope != 'crew') p];
-    final crew = [for (final p in prizes) if (p.scope == 'crew') p];
-    final people = solo.fold<int>(0, (n, p) => n + _count(p));
-    final teams = crew.fold<int>(0, (n, p) => n + _count(p));
-    final rest = solo.skip(1).toList();
+    final isCrew = scope == 'crew';
+    final items = [for (final p in prizes) if ((p.scope == 'crew') == isCrew) p];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final count = items.fold<int>(0, (n, p) => n + _count(p));
+    final rest = isCrew ? const <AwardsPrize>[] : items.skip(1).toList();
     final side = context.screenType == WebScreenType.mobile ? 16.0 : 20.0;
 
     return Container(
@@ -553,17 +561,17 @@ class _PrizeCard extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(title, style: awardsBold(14, 20))),
-              Text('개인 $people명 · 크루 $teams팀 추첨',
+              Text(isCrew ? '크루 $count팀 추첨' : '개인 $count명 추첨',
                   style: awardsTiny(color: const Color(0xFF48556D))),
             ],
           ),
-          if (solo.isNotEmpty)
+          if (!isCrew)
             _cell(
               color: kAwardsPrizeTile,
               medal: Text('1', style: awardsBold(18, 20, color: Colors.white)),
-              label: solo.first.rankLabel,
+              label: items.first.rankLabel,
               labelColor: const Color(0xFF2564C4),
-              title: solo.first.title,
+              title: items.first.title,
             ),
           if (rest.isNotEmpty)
             Padding(
@@ -598,26 +606,28 @@ class _PrizeCard extends StatelessWidget {
                 ],
               ),
             ),
-          for (final p in crew)
-            _cell(
-              color: const Color(0xFFECF1FB),
-              navyMedal: true,
-              medal: Text(
-                '크루',
-                style: SDSTextStyle.extraBold
-                    .copyWith(fontSize: 11, height: 20 / 11, color: Colors.white),
+          if (isCrew)
+            for (final p in items)
+              _cell(
+                color: const Color(0xFFECF1FB),
+                navyMedal: true,
+                medal: Text(
+                  '크루',
+                  style: SDSTextStyle.extraBold
+                      .copyWith(fontSize: 11, height: 20 / 11, color: Colors.white),
+                ),
+                label: p.rankLabel,
+                labelColor: _navy,
+                // `200만원 상당 워크샵 지원 (객실 + 식사)` — 괄호 안은 아랫줄로 내린다.
+                title: p.title.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), ''),
+                sub: RegExp(r'\(([^)]*)\)\s*$').firstMatch(p.title)?.group(1),
               ),
-              label: p.rankLabel,
-              labelColor: _navy,
-              // `200만원 상당 워크샵 지원 (객실 + 식사)` — 괄호 안은 아랫줄로 내린다.
-              title: p.title.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), ''),
-              sub: RegExp(r'\(([^)]*)\)\s*$').firstMatch(p.title)?.group(1),
+          if (!isCrew)
+            Text(
+              awardsKeepWords('1~5등은 기록 순위가 아니라 추첨 순서예요'),
+              textAlign: TextAlign.center,
+              style: awardsBold(11, 16),
             ),
-          Text(
-            awardsKeepWords('1~5등은 기록 순위가 아니라 추첨 순서예요'),
-            textAlign: TextAlign.center,
-            style: awardsBold(11, 16),
-          ),
         ],
       )),
     );
@@ -775,7 +785,7 @@ class AwardsMySummary extends StatelessWidget {
     const blue = TextStyle(color: kAwardsBlueText);
     TextSpan t(String s) => TextSpan(text: awardsKeepWords(s));
     TextSpan b(String s) => TextSpan(text: awardsKeepWords('$s\u2060'), style: blue);
-    if (!detail.isLive) {
+    if (!detail.showsProgress) {
       final head = '${detail.round.label} 집계와 응모가 끝났어요. ';
       if (tickets == 0) return t('$head이번 회차에는 응모하지 않았어요.');
       return TextSpan(children: [t('$head내 응모권 '), b('$tickets장'), t(detail.phase == AwardsPhase.drawn ? '으로 추첨에 참여했어요.' : '으로 추첨에 참여해요.')]);
@@ -1033,21 +1043,126 @@ class _Tap extends StatelessWidget {
 }
 
 /// 참여 방법 3줄. 모든 탭에서 보이므로 한 줄씩만 적는다.
+/// 내 응모권 카드(개인전 탭 전용). 티켓 수 + 티켓 칸 + 안내 문구.
+/// AwardsMySummary의 응모권 부분만 떼어낸 것 — 크루 완주는 크루전 탭(AwardsCrewSection)에 있다.
+class AwardsTicketCard extends StatelessWidget {
+  final AwardsRoundDetail detail;
+  const AwardsTicketCard({super.key, required this.detail});
+
+  InlineSpan _status() {
+    final need = AwardsFlakeKind.values.length;
+    final waiting = detail.waitingCount;
+    final tickets = detail.ticketCount;
+    const blue = TextStyle(color: kAwardsBlueText);
+    TextSpan t(String s) => TextSpan(text: awardsKeepWords(s));
+    TextSpan b(String s) => TextSpan(text: awardsKeepWords('$s⁠'), style: blue);
+    if (!detail.showsProgress) {
+      final head = '${detail.round.label} 집계와 응모가 끝났어요. ';
+      if (tickets == 0) return t('$head이번 회차에는 응모하지 않았어요.');
+      return TextSpan(children: [
+        t('$head내 응모권 '),
+        b('$tickets장'),
+        t(detail.phase == AwardsPhase.drawn ? '으로 추첨에 참여했어요.' : '으로 추첨에 참여해요.'),
+      ]);
+    }
+    if (detail.ticketsFull) {
+      return TextSpan(children: [
+        t('응모권 '),
+        b('${detail.maxTickets}장'),
+        t('을 모두 썼어요.${waiting > 0 ? ' $need회 완주한 슬로프 $waiting개는 더 응모할 수 없어요.' : ''}'),
+      ]);
+    }
+    if (waiting > 0) {
+      return TextSpan(children: [t('$need회 완주한 슬로프 '), b('$waiting'), t('개가 응모를 기다려요')]);
+    }
+    return t('한 슬로프를 $need회 완주하면 응모할 수 있어요');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = context.screenType == WebScreenType.mobile;
+    return AwardsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 14,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('내 응모권', style: awardsBold(16, 24)),
+              const SizedBox(width: 8),
+              Text('${detail.ticketCount}', style: awardsBold(14, 24, color: kAwardsBlueText)),
+              const SizedBox(width: 4),
+              Text('/ ${detail.maxTickets}장', style: awardsRegular(14, 24)),
+              const SizedBox(width: 8),
+              Text('1인 최대 ${detail.maxTickets}장', style: awardsTiny()),
+            ],
+          ),
+          Row(
+            mainAxisSize: isMobile ? MainAxisSize.max : MainAxisSize.min,
+            spacing: isMobile ? 8 : 12,
+            children: [
+              for (var i = 0; i < detail.maxTickets; i++)
+                if (isMobile)
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (_, c) => Align(
+                        alignment: Alignment(
+                            detail.maxTickets < 2 ? -1 : -1 + 2 * i / (detail.maxTickets - 1), 0),
+                        heightFactor: 1,
+                        child: AwardsTicket(
+                          filled: i < detail.ticketCount,
+                          width: c.maxWidth < 68 ? c.maxWidth : 68,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  AwardsTicket(filled: i < detail.ticketCount),
+            ],
+          ),
+          Text.rich(_status(), style: awardsBold(14, 20)),
+        ],
+      ),
+    );
+  }
+}
+
 class AwardsHowTo extends StatelessWidget {
   final int need;
   final int maxTickets;
 
   /// 번호 없이 아래에 덧붙이는 안내(지난 회차 당첨자 제외 등). 없으면 두지 않는다.
   final String? note;
-  const AwardsHowTo({super.key, required this.need, required this.maxTickets, this.note});
+
+  /// 로그인 안내·버튼을 이 박스 맨 아래에 붙일지(비로그인일 때만). 흩어져 있던 로그인 CTA를 여기로 모은다.
+  final bool needsLogin;
+  final VoidCallback? onLogin;
+  /// 'individual' = 완주·응모권 2줄, 'crew' = 크루 100회 1줄, 'all' = 3줄 전부.
+  final String scope;
+  const AwardsHowTo({
+    super.key,
+    required this.need,
+    required this.maxTickets,
+    this.scope = 'all',
+    this.note,
+    this.needsLogin = false,
+    this.onLogin,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final rows = [
+    final baseRows = [
       '라이브온을 켜고 휘닉스파크 슬로프를 끝까지 내려오면 완주 1회',
       '한 슬로프를 $need회 완주하면 응모권 1장, 1인\u00a0최대\u00a0$maxTickets장',
       '크루는 1인 최대 10회씩 기여해 100회를 채우면 크루 응모권 1장',
     ];
+    // 개인전=완주·응모권. 크루전=완주방법(개인 1번 복사)+크루 목표+크루장 응모.
+    final rows = switch (scope) {
+      'individual' => baseRows.sublist(0, 2),
+      'crew' => [baseRows[0], baseRows[2], '응모는 크루장이 할 수 있어요'],
+      _ => baseRows,
+    };
     return Container(
       padding: awardsCardPadding(context),
       decoration: BoxDecoration(
@@ -1058,7 +1173,14 @@ class AwardsHowTo extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 6,
         children: [
-          Text('시즌 어워즈 참여 방법', style: awardsBold(14, 20)),
+          Text(
+            switch (scope) {
+              'individual' => '시즌 어워즈 개인전 참여 방법',
+              'crew' => '시즌 어워즈 크루전 참여 방법',
+              _ => '시즌 어워즈 참여 방법',
+            },
+            style: awardsBold(14, 20),
+          ),
           for (var i = 0; i < rows.length; i++)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1081,6 +1203,28 @@ class AwardsHowTo extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(awardsKeepWords(note!), style: awardsBold(13, 18, color: kAwardsBlueText)),
+            ),
+          if (needsLogin && onLogin != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(height: 1, color: SDSColor.snowliveBlack.withValues(alpha: 0.06)),
+                  const SizedBox(height: 16),
+                  Text(
+                    awardsKeepWords('로그인하면 내 완주 현황과 응모권,\n우리 크루 기록을 볼 수 있어요'),
+                    style: awardsBold(14, 20),
+                  ),
+                  const SizedBox(height: 12),
+                  AwardsButton(
+                    label: '로그인하기',
+                    kind: AwardsButtonKind.primary,
+                    block: true,
+                    onTap: onLogin,
+                  ),
+                ],
+              ),
             ),
         ],
       ),

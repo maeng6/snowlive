@@ -514,6 +514,17 @@ void _showNativeProbeDialog(BuildContext context) {
                     OutlinedButton(onPressed: refresh, child: const Text('로그 새로고침')),
                     ElevatedButton(onPressed: sending ? null : sendToAdmin, child: const Text('어드민 전송')),
                     OutlinedButton(onPressed: () async { await RideNativeProbe.clear(); await refresh(); }, child: const Text('지우기')),
+                    // [HL-4b] 판별 JS 코어가 네이티브(JSCore/QuickJS)에서 실제로 도는지 기기 self-test.
+                    ElevatedButton(
+                      onPressed: sending ? null : () async {
+                        setState(() { sending = true; note = '코어 셀프테스트 중…'; });
+                        int uid = 0;
+                        try { uid = Get.find<UserViewModel>().user.user_id; } catch (_) {}
+                        final r = await RideNativeProbe.rideCoreSelfTest(uid);
+                        setState(() { sending = false; note = r; });
+                      },
+                      child: const Text('코어 셀프테스트'),
+                    ),
                   ]),
                   if (note != null) Padding(
                     padding: const EdgeInsets.only(top: 8),
