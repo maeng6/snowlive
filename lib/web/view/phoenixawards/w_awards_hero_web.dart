@@ -518,11 +518,15 @@ class AwardsPrizeCard extends StatelessWidget {
   /// `individual` | `crew`.
   final String scope;
   final List<AwardsPrize> prizes;
+
+  /// 옆 카드(참여 방법)와 높이를 맞춰 늘어날 때 true — 크루 경품 칸이 남는 높이를 채운다.
+  final bool fill;
   const AwardsPrizeCard({
     super.key,
     required this.title,
     required this.scope,
     required this.prizes,
+    this.fill = false,
   });
 
   static const Color _navy = Color(0xFF22355C);
@@ -608,20 +612,29 @@ class AwardsPrizeCard extends StatelessWidget {
             ),
           if (isCrew)
             for (final p in items)
-              _cell(
-                color: const Color(0xFFECF1FB),
-                navyMedal: true,
-                medal: Text(
-                  '크루',
-                  style: SDSTextStyle.extraBold
-                      .copyWith(fontSize: 11, height: 20 / 11, color: Colors.white),
+              if (fill)
+                Expanded(
+                  child: _showcaseCell(
+                    label: p.rankLabel,
+                    title: p.title.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), ''),
+                    sub: RegExp(r'\(([^)]*)\)\s*$').firstMatch(p.title)?.group(1),
+                  ),
+                )
+              else
+                _cell(
+                  color: const Color(0xFFECF1FB),
+                  navyMedal: true,
+                  medal: Text(
+                    '크루',
+                    style: SDSTextStyle.extraBold
+                        .copyWith(fontSize: 11, height: 20 / 11, color: Colors.white),
+                  ),
+                  label: p.rankLabel,
+                  labelColor: _navy,
+                  // `200만원 상당 워크샵 지원 (객실 + 식사)` — 괄호 안은 아랫줄로 내린다.
+                  title: p.title.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), ''),
+                  sub: RegExp(r'\(([^)]*)\)\s*$').firstMatch(p.title)?.group(1),
                 ),
-                label: p.rankLabel,
-                labelColor: _navy,
-                // `200만원 상당 워크샵 지원 (객실 + 식사)` — 괄호 안은 아랫줄로 내린다.
-                title: p.title.replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), ''),
-                sub: RegExp(r'\(([^)]*)\)\s*$').firstMatch(p.title)?.group(1),
-              ),
           if (!isCrew)
             Text(
               awardsKeepWords('1~5등은 기록 순위가 아니라 추첨 순서예요'),
@@ -632,6 +645,44 @@ class AwardsPrizeCard extends StatelessWidget {
       )),
     );
   }
+
+  /// [fill](옆 참여 방법 카드에 높이를 맞춰 늘어날 때)용 크루 경품 칸 — 한 줄짜리 칸을
+  /// 그대로 늘리면 큰 빈 칸 왼쪽에 작은 글자만 남았다. 가운데에 크게 세워 보여 준다.
+  Widget _showcaseCell({required String label, required String title, String? sub}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        decoration: BoxDecoration(
+          color: const Color(0xFFECF1FB),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: _navy),
+              child: Text(
+                '크루',
+                style: SDSTextStyle.extraBold
+                    .copyWith(fontSize: 15, height: 20 / 15, color: Colors.white),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(label, style: awardsBold(14, 20, color: _navy)),
+            const SizedBox(height: 4),
+            Text(awardsKeepWords(title),
+                textAlign: TextAlign.center, style: awardsBold(22, 30)),
+            if (sub != null) ...[
+              const SizedBox(height: 6),
+              Text(sub,
+                  textAlign: TextAlign.center,
+                  style: awardsRegular(14, 20, color: const Color(0xFF4A5D80))),
+            ],
+          ],
+        ),
+      );
 
   Widget _covered(BuildContext context, Widget content) => !AwardsLoading.of(context)
       ? content
@@ -683,6 +734,8 @@ class AwardsPrizeCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(
+                // [fill]로 칸이 늘어나도 글자가 배지와 같은 세로 가운데에 오게.
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 2,
                 children: [
@@ -1140,6 +1193,10 @@ class AwardsHowTo extends StatelessWidget {
   final VoidCallback? onLogin;
   /// 'individual' = 완주·응모권 2줄, 'crew' = 크루 100회 1줄, 'all' = 3줄 전부.
   final String scope;
+
+  /// 옆 경품 카드와 높이를 맞춰 늘어날 때(태블릿·PC) true — 단계마다 흰 칸으로 나눠
+  /// 남는 높이를 고르게 채운다. 짧은 단계 두 줄 아래가 텅 비어 어색하던 자리.
+  final bool fill;
   const AwardsHowTo({
     super.key,
     required this.need,
@@ -1148,7 +1205,34 @@ class AwardsHowTo extends StatelessWidget {
     this.note,
     this.needsLogin = false,
     this.onLogin,
+    this.fill = false,
   });
+
+  Widget _badge(int n, double size) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: kAwardsButtonGradient),
+        child: Text('$n', style: awardsBold(size >= 24 ? 13 : 11, 14, color: Colors.white)),
+      );
+
+  /// [fill]용 단계 칸 — 흰 바탕 · 라운드 10, 번호와 문구를 세로 가운데에.
+  Widget _stepTile(int i, String text) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: SDSColor.snowliveWhite,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              _badge(i + 1, 26),
+              const SizedBox(width: 12),
+              Expanded(child: Text(awardsKeepWords(text), style: awardsBold(14, 21))),
+            ],
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1170,10 +1254,12 @@ class AwardsHowTo extends StatelessWidget {
         borderRadius: BorderRadius.circular(kAwardsRadius),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 6,
+        crossAxisAlignment: fill ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
+        spacing: fill ? 8 : 6,
         children: [
-          Text(
+          Padding(
+            padding: EdgeInsets.only(bottom: fill ? 4 : 0),
+            child: Text(
             switch (scope) {
               'individual' => '시즌 어워즈 개인전 참여 방법',
               'crew' => '시즌 어워즈 크루전 참여 방법',
@@ -1181,24 +1267,19 @@ class AwardsHowTo extends StatelessWidget {
             },
             style: awardsBold(14, 20),
           ),
+          ),
           for (var i = 0; i < rows.length; i++)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 20,
-                  height: 20,
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: kAwardsButtonGradient,
-                  ),
-                  child: Text('${i + 1}', style: awardsBold(11, 14, color: Colors.white)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: Text(awardsKeepWords(rows[i]), style: awardsRegular(14, 20))),
-              ],
-            ),
+            if (fill)
+              _stepTile(i, rows[i])
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _badge(i + 1, 20),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(awardsKeepWords(rows[i]), style: awardsRegular(14, 20))),
+                ],
+              ),
           if (note != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -1212,11 +1293,14 @@ class AwardsHowTo extends StatelessWidget {
                 children: [
                   Container(height: 1, color: SDSColor.snowliveBlack.withValues(alpha: 0.06)),
                   const SizedBox(height: 16),
+                  // 전체 폭 버튼 위에 왼쪽 정렬 두 줄이 붙어 한쪽으로 쏠려 보였다 →
+                  // 버튼과 같은 축(가운데)에 맞추고, 버튼보다 한 단계 가볍게.
                   Text(
                     awardsKeepWords('로그인하면 내 완주 현황과 응모권,\n우리 크루 기록을 볼 수 있어요'),
-                    style: awardsBold(14, 20),
+                    textAlign: TextAlign.center,
+                    style: awardsRegular(14, 21, color: const Color(0xFF48556D)),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   AwardsButton(
                     label: '로그인하기',
                     kind: AwardsButtonKind.primary,

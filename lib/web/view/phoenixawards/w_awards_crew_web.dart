@@ -1,8 +1,10 @@
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_season_awards.dart';
+import 'package:com.snowlive/web/routes/routes_web.dart';
 import 'package:com.snowlive/web/util/responsive_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/w_awards_common_web.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 /// 크루전 탭: 크루 카드(완주 진행 + 조건 + CTA) → 내 기여 → 크루원별 기여.
 /// PC는 크루 카드를 왼쪽, 나머지를 오른쪽에 두는 2열이다.
@@ -32,6 +34,33 @@ class AwardsCrewSection extends StatelessWidget {
               awardsKeepWords('크루에 가입하면 내 완주가${context.isDesktop ? ' ' : '\n'}크루 완주에도 함께 쌓여요.'),
               textAlign: TextAlign.center,
               style: awardsMuted(),
+            ),
+            const SizedBox(height: 20),
+            // 라이브크루 홈의 '크루 없음' 버튼과 같은 짝 — 왼쪽 회색 가입, 오른쪽 파란 만들기.
+            // 이 카드는 로그인한 사람에게만 보이므로 로그인 확인 없이 바로 보낸다.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Row(
+                spacing: 10,
+                children: [
+                  Expanded(
+                    child: AwardsButton(
+                      label: '크루 가입하기',
+                      kind: AwardsButtonKind.secondary,
+                      block: true,
+                      onTap: () => Get.toNamed(WebRoutes.crewJoin),
+                    ),
+                  ),
+                  Expanded(
+                    child: AwardsButton(
+                      label: '크루 만들기',
+                      kind: AwardsButtonKind.primary,
+                      block: true,
+                      onTap: () => Get.toNamed(WebRoutes.crewCreate),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

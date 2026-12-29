@@ -231,6 +231,9 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
   AwardsRoundDetail _detailFor(bool loading) =>
       (loading ? vm.layoutDetail : vm.detail) ?? kAwardsSkeletonDetail;
 
+  /// 이 폭 이상(태블릿·PC)이면 참여 방법과 경품 카드를 나란히 둔다.
+  static const double _kSideBySideMinWidth = 640;
+
   /// 탭 내용. 개인전 = 내 응모권 + 참여방법(개인) + 개인 경품 + 슬로프 완주현황 + 개인 명단.
   /// 크루전 = 크루 완주현황 + 참여방법(크루) + 크루 경품 + 크루 명단.
   /// 비로그인은 내 현황(응모권·슬로프·크루 카드)을 빼고 참여방법(로그인 CTA)·경품·명단만 둔다.
@@ -255,14 +258,46 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
           onQuery: vm.setQuery,
         );
 
-    AwardsHowTo howTo(String scope) => AwardsHowTo(
+    AwardsHowTo howTo(String scope, {bool fill = false}) => AwardsHowTo(
           need: AwardsFlakeKind.values.length,
           maxTickets: maxTickets,
           scope: scope,
           note: note,
           needsLogin: needsLogin,
           onLogin: _goLogin,
+          fill: fill,
         );
+
+    // 참여 방법 + 경품. 휴대폰 폭은 위아래로, 태블릿·PC는 나란히 두고 높이를 맞춘다
+    // (한 줄씩 늘이면 두 카드 모두 오른쪽이 텅 비었다). 나란히 둘 때 참여 방법은 단계 칸으로
+    // 남는 높이를 채운다.
+    Widget howToWithPrize(String scope) {
+      final crew = scope == 'crew';
+      AwardsPrizeCard prize({bool fill = false}) => AwardsPrizeCard(
+          scope: scope, title: crew ? '크루 경품' : '개인 경품', prizes: prizes, fill: fill);
+      if (!hasScopePrize(crew)) return howTo(scope);
+      return LayoutBuilder(
+        builder: (context, c) {
+          if (c.maxWidth < _kSideBySideMinWidth) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: kAwardsGap,
+              children: [howTo(scope), prize()],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: kAwardsGap,
+              children: [
+                Expanded(child: howTo(scope, fill: true)),
+                Expanded(child: prize(fill: true)),
+              ],
+            ),
+          );
+        },
+      );
+    }
 
     return AwardsLoading(
       loading: loading,
@@ -272,9 +307,7 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
             spacing: kAwardsGap,
             children: [
               // 참여방법·경품을 맨 위로. 그 아래 내 응모권·완주 현황.
-              howTo('individual'),
-              if (hasScopePrize(false))
-                AwardsPrizeCard(scope: 'individual', title: '개인 경품', prizes: prizes),
+              howToWithPrize('individual'),
               if (!needsLogin) AwardsTicketCard(detail: detail),
               if (!needsLogin)
                 AwardsSoloSection(detail: detail, onApply: (s) => _apply(detail, s)),
@@ -286,9 +319,7 @@ class _PhoenixAwardsViewWebState extends State<PhoenixAwardsViewWeb> {
             spacing: kAwardsGap,
             children: [
               // 참여방법·경품을 맨 위로. 그 아래 크루 완주 현황.
-              howTo('crew'),
-              if (hasScopePrize(true))
-                AwardsPrizeCard(scope: 'crew', title: '크루 경품', prizes: prizes),
+              howToWithPrize('crew'),
               if (!needsLogin)
                 AwardsCrewSection(
                   detail: detail,
