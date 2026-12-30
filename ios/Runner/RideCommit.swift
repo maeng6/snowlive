@@ -1,4 +1,5 @@
 import Foundation
+import ActivityKit
 
 /// [HL-4c] 네이티브 라이딩 커밋 + 오프라인 큐 + 공유상태 계약 — iOS.
 ///
@@ -51,16 +52,20 @@ final class RideCommit {
         func i(_ k: String) -> Int { (snap[k] as? NSNumber)?.intValue ?? 0 }
         let slope = (snap["last_slope_name"] as? String) ?? "—"
         if #available(iOS 16.1, *) {
-            Task {
-                try? await LiveActivityManager.shared.update(
-                    activityId: aid,
-                    todayRideCount: i("today_ride_count"),
-                    sessionRideCount: i("session_ride_count"),
-                    lastSlopeName: slope.isEmpty ? "—" : slope,
-                    liveFriendCount: i("live_friend_count"),
-                    snowballCount: white,
-                    goldSnowballCount: gold)
-            }
+            // LiveActivityManager.swift 는 Runner 타깃에 포함되지 않는다(LA 는 AppDelegate 가 직접 관리).
+            // → ActivityKit 에서 id 로 직접 찾아 갱신. 마지막 라이딩 시각은 현재 상태값을 유지한다.
+            guard let activity = Activity<LiveOnActivityAttributes>.activities.first(where: { $0.id == aid }) else { return }
+            let current: LiveOnActivityAttributes.ContentState
+            if #available(iOS 16.2, *) { current = activity.content.state } else { current = activity.contentState }
+            let state = LiveOnActivityAttributes.ContentState(
+                todayRideCount: i("today_ride_count"),
+                sessionRideCount: i("session_ride_count"),
+                lastSlopeName: slope.isEmpty ? "—" : slope,
+                lastRideAt: current.lastRideAt,
+                liveFriendCount: i("live_friend_count"),
+                snowballCount: white,
+                goldSnowballCount: gold)
+            Task { await activity.update(using: state) }
         }
     }
     private func runKey(_ c: [String: Any]) -> String {
