@@ -1,6 +1,7 @@
 package com.snowlive
 
 import com.whl.quickjs.wrapper.QuickJSContext
+import com.whl.quickjs.android.QuickJSLoader
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
@@ -23,6 +24,15 @@ object RideCoreJS {
     @Volatile var loaded = false; private set
     @Volatile var version = ""; private set
     @Volatile var lastError = ""; private set
+    @Volatile private var soInited = false
+
+    /** QuickJS 네이티브 .so 1회 초기화 — create() 전에 필수(없으면 "so library must be
+     *  initialized" 실패). 멱등. iOS JSCore는 시스템 내장이라 이런 단계가 없다. */
+    private fun ensureSo() {
+        if (soInited) return
+        QuickJSLoader.init()
+        soInited = true
+    }
 
     /** JS 소스 로드 → globalThis.RideCore 세움. 재로드 시 기존 컨텍스트 폐기. */
     @Synchronized
@@ -34,6 +44,7 @@ object RideCoreJS {
         ctx = null
         loaded = false
         try {
+            ensureSo()
             val c = QuickJSContext.create()
             c.evaluate(source)
             val probe = c.evaluate("(typeof RideCore !== 'undefined' && RideCore && RideCore.VERSION) ? RideCore.VERSION : ''")

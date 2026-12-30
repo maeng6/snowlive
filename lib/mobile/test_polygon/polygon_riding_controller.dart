@@ -7,6 +7,8 @@ import 'package:com.snowlive/mobile/service/gyro_turn_detector.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
 import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 import 'package:com.snowlive/mobile/util/ride_log_recorder.dart';
+import 'package:com.snowlive/mobile/service/ride_native_probe.dart';
+import 'package:com.snowlive/mobile/service/ride_core_source.dart';
 
 /// 폴리곤 라이딩 통합 컨트롤러 (Phase 3).
 /// check-wb 응답으로 폴리곤/노브를 초기화하고, GPS 점을 세션머신에 흘려
@@ -28,6 +30,16 @@ class PolygonRidingController {
   /// 병행전환 플래그 (check-wb의 riding_config에서 수신)
   bool writePolygon = true;
   bool writeLegacy = true;
+
+  /// [HL-5 섀도우] 네이티브 기록기 게이트(서버 native_recorder_mode 해석값).
+  ///   네이티브가 라이브오프 때 judge→commit을 '실제 발사'하는지.
+  bool nativeRecorder = false;
+
+  /// [HL-5 섀도우] Dart 병행 커밋 플래그(서버 dart_parallel_commit).
+  ///   true  = 섀도우: Dart는 실데이터로 그대로 커밋(네이티브는 서버가 is_test 강제) → 둘 다 기록.
+  ///   false = 컷오버: 네이티브가 유일 기록자 → Dart 커밋은 억제(유실 0, 네이티브가 올림).
+  /// ⚠️ nativeRecorder=false면 이 값과 무관하게 Dart가 항상 기록(기본 라이브 = Dart).
+  bool dartParallel = false;
 
   void Function(String message)? onLog;
 
@@ -57,6 +69,8 @@ class PolygonRidingController {
     _machine!.swapGeometry(slopes);
     final pv = (data['polygon_version'] as num?)?.toInt();
     if (pv != null) polygonVersion = pv;
+    // [HL-4c] 폴리곤 교체분을 네이티브 공유상태에도 반영.
+    unawaited(RideNativeProbe.saveSharedState(userId: userId, data: data));
     onLog?.call('폴리곤 핫스왑: 슬로프 ${slopes.length}개 교체 (v=$polygonVersion)');
   }
 
@@ -66,6 +80,9 @@ class PolygonRidingController {
   int polygonVersion = 0;
 
   void configureFromCheckWb(Map<String, dynamic> data) {
+    // [HL-4c] 네이티브 공유상태 계약 영속화 — 헤드리스 네이티브 커밋이 쓸 user/device/base/슬로프/노브
+    // 스냅샷을 매 조회마다 갱신(fire-and-forget). 네이티브 전환(#459) 전에도 안전(발사는 아직 Dart).
+    unawaited(RideNativeProbe.saveSharedState(userId: userId, data: data));
     final rawSlopes = (data['slope_info_2627'] as List?) ?? const [];
     final slopes = rawSlopes
         .map((j) => SlopePoly.fromJson(j as Map<String, dynamic>))
@@ -77,6 +94,19 @@ class PolygonRidingController {
     final cfg = (data['riding_config'] as Map<String, dynamic>?) ?? const {};
     writePolygon = (cfg['write_polygon'] ?? true) == true;
     writeLegacy = (cfg['write_legacy'] ?? true) == true;
+    // [HL-5 섀도우] 네이티브 기록기/병행 커밋 게이트 — _handleCommit 억제 판단에 사용.
+    nativeRecorder = (cfg['native_recorder'] ?? false) == true;
+    dartParallel = (cfg['dart_parallel'] ?? false) == true;
+    // [HL-5 구멍수정] 네이티브 기록기가 켜지면, 네이티브 judge/commit 가 읽는 core.js 를 반드시
+    //   디바이스에 materialize 한다(서버 ride_core_version 과 동기화). 과거엔 설정화면 자가진단
+    //   버튼에서만 ensure 가 불려, 평상시 라이브온 땐 core.js 가 없어 "core load 실패"로 네이티브
+    //   커밋이 0건이 되는 구멍이 있었다. 네이티브 OFF면 불필요하므로 호출 안 함.
+    if (nativeRecorder) {
+      unawaited(RideCoreSource.ensure(
+        userId: userId,
+        serverVersion: data['ride_core_version'] as String?,
+      ));
+    }
     final exitTol = (cfg['exit_tolerance'] as num?)?.toInt() ?? 3;
     final band = (cfg['band_meters'] as num?)?.toDouble() ?? 25.0;
     // 재진입 유예(초) — 짧은 이탈로 한 라이딩이 두 세션으로 쪼개지는 중복 방지.
@@ -184,6 +214,19 @@ class PolygonRidingController {
 
   Future<void> _handleCommit(CommitEvent ev) async {
     if (!writePolygon) return;
+    // [HL-5 컷오버] 네이티브가 유일 기록자인 상태(native_recorder ON + dart_parallel OFF)면
+    //   Dart 커밋을 억제한다 — 네이티브가 라이브오프 때 같은 세션을 올리므로 이중기록 방지.
+    //   (섀도우: dart_parallel ON → 아래로 진행해 Dart는 실데이터 그대로 커밋, 네이티브는 서버가 is_test 강제)
+    if (nativeRecorder && !dartParallel) {
+      try {
+        RideLogRecorder.instance.log(
+            '[Session] commit SUPPRESSED(네이티브 단독 기록) slope=${ev.slopeId} '
+            'dist=${ev.distanceM.toStringAsFixed(0)}m');
+      } catch (_) {}
+      onLog?.call('commit 억제: 네이티브 기록기 단독(dart_parallel off)');
+      onCommitted?.call(ev, null); // UI 흐름(세션 종료) 유지
+      return;
+    }
     // 🧾 세션 신원을 업로드 로그에 남긴다(중복/겹침 커밋 원인추적용). 세션당 1줄·배열덤프 없음.
     //   예) [Session] commit slope=48 dist=143m prog=0.793→0.995 at=14:32:17→14:58:33
     try {

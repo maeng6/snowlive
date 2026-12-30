@@ -315,15 +315,43 @@ class MainActivity: FlutterActivity() {
                     }
                     // [HL-4b] 판별 JS 코어 네이티브 self-test: Dart가 넘긴 jsPath(캐시/번들)를 QuickJS에 로드→judge.
                     "rideCoreSelfTest" -> {
+                        // ⚠️ Throwable로 잡는다 — QuickJS 네이티브 로드 실패는 UnsatisfiedLinkError/
+                        //  NoClassDefFoundError(=Error, Exception 아님)라 catch(Exception)이면 핸들러가
+                        //  그대로 터져 채널이 null을 돌려준다(화면=“네이티브 미응답”). 실제 원인을 문자열로.
                         try {
                             val jsPath = call.argument<String>("jsPath") ?: ""
                             val ok = RideCoreJS.loadFile(jsPath)
                             val msg = if (ok) RideCoreJS.selfTest() else "load FAIL: ${RideCoreJS.lastError}"
-                            result.success(msg)
-                        } catch (e: Exception) {
-                            result.success("rideCoreSelfTest EXC: ${e.message}")
+                            // 결과를 프로브 로그에 남겨 '어드민 전송'으로 함께 올라가게.
+                            RideNativeProbeService.appendLine(applicationContext, "SELFTEST(AOS) $msg")
+                            result.success(msg ?: "selfTest NULL(msg)")
+                        } catch (e: Throwable) {
+                            val m = "rideCoreSelfTest EXC: ${e.javaClass.simpleName}: ${e.message}"
+                            RideNativeProbeService.appendLine(applicationContext, "SELFTEST(AOS) $m")
+                            result.success(m)
                         }
                     }
+                    // [HL-4c] 공유상태 계약: Dart가 configureFromCheckWb 때마다 user/device/base/slopes/config를 저장.
+                    "saveRideState" -> {
+                        val json = call.argument<String>("json") ?: ""
+                        result.success(RideCommit.saveState(applicationContext, json))
+                    }
+                    // [HL-4c] 밀린 커밋 큐 재전송(네트워크 → 워커 스레드). 헤드리스 커밋 유실분 회수.
+                    "drainCommitQueue" -> {
+                        Thread {
+                            val msg = try { RideCommit.drainQueue(applicationContext) }
+                                      catch (e: Throwable) { "drain EXC: ${e.javaClass.simpleName}: ${e.message}" }
+                            RideNativeProbeService.appendLine(applicationContext, "COMMIT(AOS) $msg")
+                            runOnUiThread { result.success(msg) }
+                        }.start()
+                    }
+                    // [HL-4c] 공유상태/큐 가시성 self-test(네트워크 없음 → 동기).
+                    "rideCommitStateSelfTest" -> {
+                        val msg = RideCommit.selfTestState(applicationContext)
+                        RideNativeProbeService.appendLine(applicationContext, "COMMIT(AOS) $msg")
+                        result.success(msg)
+                    }
+                    "rideCommitQueueCount" -> result.success(RideCommit.queueCount(applicationContext))
                     else -> result.notImplemented()
                 }
             }

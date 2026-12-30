@@ -29,7 +29,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '4b.2.0'; // 4b.2.0: 후퇴밴드 축길이 비례(짧은슬로프 카빙 과분할 방지). 4b.1.0: 클라 곤돌라 가드 제거
+  var VERSION = '0.0.2'; // 세션판별 코어. 변경 시 0.0.1→0.0.2…로 올림(서버에서 수정·배포).
   var EARTH_R = 6371000.0;
   var DEG = Math.PI / 180;
 
@@ -48,6 +48,11 @@
     jitterExemptDescentM: 20.0, // 고도 이만큼 떨어지면 곡률 높아도 지터 아님
     entryGainRatio: 0.05,     // 누적 진입게이트: 앵커 대비 순 진행률 증가 하한
     entryRetreatRatio: 0.03,  // 앵커보다 이 비율 뒤로가면 재앵커(리프트 상행 배제)
+    // [HL-5 스무딩 패리티] 입력 좌표 최소 간격(m). Dart 라이브 위치스트림의 distanceFilter=2m 과
+    //   동일하게, 직전 '채택' 좌표에서 이 거리 미만이면 그 fix 를 버린다(정지 지터·거리뻥튀기 제거).
+    //   네이티브 프로브는 distanceFilterNone(모든 fix) 로 버퍼하므로 여기서 Dart 와 같은 밀도로 솎아
+    //   커밋 트랙/거리/속도가 Dart 와 수렴한다. 0 이면 비활성(모든 fix 사용).
+    minFixSpacingM: 2.0,
     relaxGates: false         // 테스트 리조트: 순하강/고도/커버리지 게이트 면제(지터·곤돌라만)
   };
 
@@ -198,6 +203,8 @@
     this._lastPr = {};      // slopeId -> double
     this._entryBuf = {};    // slopeId -> [{pt,t,alt,pr}]
     this._prevAlt = null;
+    this._lastAcceptedPt = null; // [HL-5] distanceFilter 패리티 — 직전 채택 좌표 {lat,lng}
+    this._liveInsideId = null;   // [HL-5 라이브위치] 최근 점이 든 슬로프 id(is_riding/slope_id 산출용)
     this._cluster = [];     // [Cand]
     this.commits = [];      // [커밋 이벤트 object]
     this.logs = [];
@@ -216,11 +223,23 @@
   Machine.prototype.onPoint = function (lat, lng, t, alt) {
     if (alt === undefined) alt = null;
     var cfg = this.cfg;
+    // [HL-5 스무딩 패리티] Dart distanceFilter=2m 와 동일하게 직전 채택 좌표에서 너무 가까운
+    //   fix 는 버린다(정지 지터·거리뻥튀기 제거). 모든 slope 판별 전에 한 번만 적용 → 트랙 밀도가
+    //   Dart 라이브와 수렴. minFixSpacingM<=0 이면 비활성.
+    var minSp = cfg.minFixSpacingM;
+    if (minSp && minSp > 0 && this._lastAcceptedPt != null) {
+      if (metersBetween(this._lastAcceptedPt.lat, this._lastAcceptedPt.lng, lat, lng) < minSp) {
+        return; // 너무 가까움 → drop (last-good 유지)
+      }
+    }
+    this._lastAcceptedPt = { lat: lat, lng: lng };
+    var _insideId = null; // [HL-5 라이브위치] 이번 점이 든 슬로프(여럿이면 마지막)
     for (var si = 0; si < this.slopes.length; si++) {
       var s = this.slopes[si];
       if (!s.hasPolygon()) continue;
       var ins = s.inBbox(lat, lng) && s.contains(lat, lng);
       var pr = ins ? s.progress(lat, lng) : -1.0;
+      if (ins && pr >= 0) _insideId = s.slopeId;
 
       var c = this._active[s.slopeId];
       if (c == null) {
@@ -302,6 +321,7 @@
         }
       }
     }
+    this._liveInsideId = _insideId;
     if (alt != null) this._prevAlt = alt;
 
     // 그룹이 모두 종료되면 확정
@@ -317,6 +337,23 @@
       if (c) this._end(c, t, '세션종료');
     }
     if (this._cluster.length) this._finalizeGroup();
+  };
+
+  // [HL-5 라이브위치] flush 전(= '지금 이 순간')의 라이딩 상태를 돌려준다.
+  //   is_riding = 활성(진행 중) 하강세션 존재(= Dart activeSummary != 'IDLE'),
+  //   slope_id  = 활성 슬로프(여럿이면 첫 활성), 없으면 현재 점이 든 슬로프(_liveInsideId).
+  //   어드민 라이브유저/친구 파란불/User_live_position upsert용. 판정(commits)과 무관한 부가 출력.
+  Machine.prototype.liveState = function () {
+    var ids = keys(this._active);
+    var riding = ids.length > 0;
+    var sid = null;
+    if (riding) {
+      var c = this._active[ids[0]];
+      sid = c ? c.s.slopeId : null;
+    } else if (this._liveInsideId != null) {
+      sid = this._liveInsideId;
+    }
+    return { is_riding: riding, slope_id: sid };
   };
 
   Machine.prototype._end = function (c, t, reason) {
@@ -533,8 +570,9 @@
       m.onPoint(p.lat, p.lng, p.t, p.alt == null ? null : p.alt);
     }
     var lastT = pts.length ? pts[pts.length - 1].t : 0;
+    var live = m.liveState();   // flush 전 '지금' 상태(라이브위치용) — commits 판정엔 영향 없음
     m.flush(lastT);
-    return { version: VERSION, commits: m.commits, logs: m.logs };
+    return { version: VERSION, commits: m.commits, logs: m.logs, live: live };
   }
 
   // ── 헬퍼 ─────────────────────────────────────────────────────────────────

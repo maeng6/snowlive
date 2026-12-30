@@ -7,7 +7,6 @@ import 'package:com.snowlive/web/view/event/v_eventHome_web.dart';
 import 'package:com.snowlive/web/view/fleamarket/v_fleamarketAlert_web.dart';
 import 'package:com.snowlive/web/view/friend/v_friendBlockList_web.dart';
 import 'package:com.snowlive/web/view/friend/v_friendsHub_web.dart';
-import 'package:com.snowlive/web/view/friend/v_friendLocationShare_web.dart';
 import 'package:com.snowlive/web/view/friend/v_friendRequests_web.dart';
 import 'package:com.snowlive/web/view/friend/v_friendSettings_web.dart';
 import 'package:com.snowlive/web/view/fleamarket/v_fleamarketDetail_web.dart';
@@ -54,7 +53,6 @@ import 'package:com.snowlive/web/view/seasonpass/v_dataLabRouteFull_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_dataLabDemo_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideDetail_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/v_rideListWeb.dart';
-import 'package:com.snowlive/web/view/location/v_liveMap_web.dart';
 import 'package:com.snowlive/web/view/campaign/v_phoenixLanding_web.dart';
 import 'package:com.snowlive/web/view/phoenixawards/v_phoenixAwards_web.dart';
 import 'package:com.snowlive/web/view/campaign/v_phoenixClaim_web.dart';
@@ -150,7 +148,6 @@ class WebRoutes {
   static const friendSettings = '/friend-settings';
   static const friendRequests = '/friend-requests';
   static const friendBlockList = '/friend-blocklist';
-  static const friendLocationShare = '/friend-location-share';
   // 시즌권(유료화). 결제 리다이렉트 복귀 경로는 토스 successUrl/failUrl과 일치해야 한다
   // (toss_payment_web.dart에서 '$origin/#/season-pass-success' 사용).
   static const seasonPass = '/season-pass';
@@ -171,8 +168,6 @@ class WebRoutes {
   // 데이터랩 여러 경로 한 번에 보기 전체화면(모바일).
   // 대시보드가 보고 있던 **필터 조건만** 싣는다: '/ride-multi?from=…&to=…&resort=…&slope=…'.
   static const rideMulti = '/ride-multi';
-  // 친구 실시간 위치 지도(유료).
-  static const liveMap = '/live-map';
 
   // 개장빵 이벤트(전국 스키장 개장빵). URL은 season-open-event.
   static const seasonOpenEvent = '/season-open-event';
@@ -278,11 +273,6 @@ class WebRoutes {
       binding: WebFriendBinding(),
     ),
     GetPage(
-      name: friendLocationShare,
-      page: () => const FriendLocationShareViewWeb(),
-      binding: WebFriendBinding(),
-    ),
-    GetPage(
       name: seasonPass,
       page: () => const SeasonPassHomeViewWeb(),
       binding: WebSeasonPassBinding(),
@@ -311,11 +301,6 @@ class WebRoutes {
     GetPage(name: rideDetail, page: () => const RideDetailViewWeb()),
     GetPage(name: rideRoute, page: () => const DataLabRouteFullViewWeb()),
     GetPage(name: rideMulti, page: () => const DataLabMultiRouteFullViewWeb()),
-    GetPage(
-      name: liveMap,
-      page: () => const LiveMapViewWeb(),
-      binding: WebLiveMapBinding(),
-    ),
     GetPage(
       name: event,
       page: () => const EventHomeViewWeb(),

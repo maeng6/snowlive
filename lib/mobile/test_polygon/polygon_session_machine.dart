@@ -121,13 +121,19 @@ class PolygonSessionMachine {
   // 평탄한 QA 위치(예: 삼송)에서도 짧은 세션이 커밋되게. 서버가 check-wb riding_config의
   // relax_ride_gate(=Resort_info.is_test)로 내려준다. 실데이터는 서버에서 is_test 격리.
   final bool relaxGates;
+  // [HL-5 스무딩 패리티] 입력 좌표 최소 간격(m). 라이브는 geolocator distanceFilter=2m 로 이미
+  // 솎여 들어오므로 여기선 대개 무해(idempotent)하지만, ride_core.js(네이티브, 원시 fix 버퍼)와
+  // '같은 전처리 1벌'을 공유해 섀도우 A/B가 정확히 일치하도록 동일 데시메이션을 머신에도 둔다.
+  // 0이면 비활성. ride_core.js minFixSpacingM 기본값과 동일(2.0).
+  final double minFixSpacingM;
 
   PolygonSessionMachine(this.slopes,
       {this.entryConfirm = 2, this.exitConfirm = 2, this.bandM = 25, this.noiseFloorM = 5,
       this.minDescentM = 15, this.minDescentRatio = 0.05, this.reentryGraceMs = 8000,
       this.altRiseTolM = 1.0, this.minNetDescentM = 3.0, this.skiSpeedKmh = 15.0,
       this.jitterExemptDescentM = 20.0,
-      this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03, this.relaxGates = false});
+      this.entryGainRatio = 0.05, this.entryRetreatRatio = 0.03, this.relaxGates = false,
+      this.minFixSpacingM = 2.0});
 
   final Map<int, _Cand> _active = {};
   final Map<int, int> _entryStreak = {};
@@ -135,6 +141,7 @@ class PolygonSessionMachine {
   // 진입 확정 전 연속-하강 점 버퍼(슬로프별) — 세션 확정 시 track 앞에 소급 포함.
   final Map<int, List<_EntryPt>> _entryBuf = {};
   double? _prevAlt; // 직전 점의 고도(기기 단일 스트림) — 진입 시 '고도 상승 여부' 판별용
+  GeoPt? _lastAcceptedPt; // [HL-5] distanceFilter 패리티 — 직전 '채택' 좌표
   final List<_Cand> _cluster = []; // 시간상 겹치는 후보 그룹 (dedup용)
 
   final List<CommitEvent> commits = [];
@@ -162,6 +169,12 @@ class PolygonSessionMachine {
       _entryBuf.values.any((b) => b.isNotEmpty);
 
   void onPoint(GeoPt p, DateTime t, {double? alt}) {
+    // [HL-5 스무딩 패리티] ride_core.js 와 동일: 직전 채택 좌표에서 minFixSpacingM 미만이면 drop.
+    //   (정지 지터·거리뻥튀기 제거. 라이브는 이미 2m 필터돼 들어와 대개 무해 = idempotent.)
+    if (minFixSpacingM > 0 && _lastAcceptedPt != null) {
+      if (metersBetween(_lastAcceptedPt!, p) < minFixSpacingM) return;
+    }
+    _lastAcceptedPt = p;
     // [임시/디버그] 포인트별 상세 로그용 — 이 점에서 '폴리곤 안'에 든 슬로프 수집
     final List<String> insNames = [];
     for (final s in slopes) {

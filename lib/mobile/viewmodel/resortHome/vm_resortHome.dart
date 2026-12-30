@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:com.snowlive/core/service/live_publish_service.dart';
 import 'package:com.snowlive/core/api/ApiResponse.dart';
 import 'package:com.snowlive/core/api/api_friend.dart';
 import 'package:com.snowlive/core/api/api_ranking.dart';
@@ -604,6 +603,21 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         ? 'POINT($lon $lat)'
         : null;
 
+    // 🔀 [HL-5 듀얼] 네이티브 단독기록(native_recorder && !dart_parallel) 모드에선 현재위치
+    //    (User_live_position 을 움직이는 좌표 로그)를 네이티브가 전송한다 → Dart 는 좌표 로그를
+    //    보내지 않아 이중 upsert(라이딩중/대기 깜빡임)를 막는다. 어드민 토글을 되돌리면(섀도우·OFF)
+    //    nativeSole=false 가 되어 Dart 가 즉시 다시 전송 → 리빌드 없이 라이브 전환. 좌표 없는
+    //    진단/에러 로그는 모드와 무관하게 계속 보낸다.
+    final bool _nativeSole = (_polygonRiding?.nativeRecorder ?? false) &&
+        !(_polygonRiding?.dartParallel ?? false);
+    // 네이티브 단독기록이라도 '세션 경계 이벤트'(라이브온/오프/복구)는 Dart 버튼이 계속 보낸다 —
+    // 서버 라이브세션 등록·친구 라이브온 알림·어드민 라이브 표시가 이 이벤트에 의존하기 때문.
+    // 네이티브가 대체하는 건 '연속 위치 스트림'(fg_position_stream)과 좌표성 진단/하트비트뿐이다.
+    const _sessionEventTypes = {
+      'liveOn_success', 'liveOff_success', 'liveOn_restored', 'liveOn_restart',
+    };
+    if (_nativeSole && coordinates != null && !_sessionEventTypes.contains(requestType)) return;
+
     // 현재 로그가 fg_position_stream이면서, 직전 로그도 fg_position_stream일 때만 속도 기록
     // 추가: 정확도가 10m 이상이면 속도 기록 안 함 (GPS 신호 불안정 시 속도 데이터 신뢰도 낮음)
     final shouldRecordSpeed = requestType == 'fg_position_stream'
@@ -672,6 +686,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     final coordinates = (lat != null && lon != null)
         ? 'POINT($lon $lat)'
         : null;
+
+    // 🔀 [HL-5 듀얼] 네이티브 단독기록(native_recorder && !dart_parallel) 모드에선 현재위치
+    //    (User_live_position 을 움직이는 좌표 로그)를 네이티브가 전송한다 → Dart 는 좌표 로그를
+    //    보내지 않아 이중 upsert(라이딩중/대기 깜빡임)를 막는다. 어드민 토글을 되돌리면(섀도우·OFF)
+    //    nativeSole=false 가 되어 Dart 가 즉시 다시 전송 → 리빌드 없이 라이브 전환. 좌표 없는
+    //    진단/에러 로그는 모드와 무관하게 계속 보낸다.
+    final bool _nativeSole = (_polygonRiding?.nativeRecorder ?? false) &&
+        !(_polygonRiding?.dartParallel ?? false);
+    if (_nativeSole && coordinates != null) return;
 
     final logEntry = {
       'user_id': userId,
@@ -968,6 +991,20 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       snowballCount: _snowballCountForLA(),
       goldSnowballCount: _goldSnowballCountForLA(),
     );
+
+    // 🔀 [HL-5 듀얼/HL-6] 네이티브 단독기록 때, 앱이 죽어 Dart가 못 돌아도 네이티브가
+    //   이 LA의 '눈송이 수'만 덮어써 갱신할 수 있도록 현재 LA 상태 스냅샷을 네이티브에 남긴다.
+    //   (네이티브는 스냅샷의 라이딩/친구 수는 그대로 보존 → 부분갱신으로 다른 값이 지워지지 않음.
+    //    스냅샷이 없으면 네이티브는 LA 갱신을 건너뛴다 = 안전.)
+    RideNativeProbe.saveLaSnapshot(
+      activityId: _liveActivityId!,
+      todayRideCount: today,
+      sessionRideCount: session,
+      lastSlopeName: last.isEmpty ? '—' : last,
+      liveFriendCount: liveFriends,
+      snowballCount: _snowballCountForLA(),
+      goldSnowballCount: _goldSnowballCountForLA(),
+    );
   }
 
   /// 라이브액티비티에 눈송이를 표시할지 판정.
@@ -1006,13 +1043,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     return now.add(const Duration(minutes: 5));
   }
 
-  /// 🧪 [HL-4a] 테스트계정이면 네이티브 생존 프로브를 시작한다(그 외엔 no-op).
-  ///   isTester는 서버 is_test_user로만 판정. 서비스 미등록/채널없음 등 어떤 실패도
-  ///   삼켜 라이브온을 방해하지 않는다.
+  /// 🧪 [HL-5] 네이티브 기록기가 이 유저에게 켜져 있으면 프로브를 시작한다(그 외엔 no-op).
+  ///   게이트 = 서버가 per-user로 해석한 nativeRecorder(섀도우=dart_parallel, 단독=sole 모두 포함).
+  ///   ⚠️ 과거엔 isTester로만 켰다 → native_recorder '전체 ON'일 때 비테스터는 Dart 기록이
+  ///      억제된 채 네이티브도 안 돌아 라이딩이 통째 누락됐다. nativeRecorder 게이트로 교체해
+  ///      테스터만/전체 ON 두 경우 모두 커버한다. 서비스 실패는 삼켜 라이브온을 방해하지 않는다.
   void _maybeStartNativeProbe() {
     try {
-      if (!Get.isRegistered<AutoLiveOnService>()) return;
-      if (AutoLiveOnService.to.isTester.value != true) return;
+      if (_polygonRiding?.nativeRecorder != true) return;
       RideNativeProbe.start();
     } catch (_) {}
   }
@@ -1407,14 +1445,6 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
                   locationType: locationType,
                   speedKmh: position.speed >= 0 ? position.speed * 3.6 : 0,
                 );
-
-                // 🟢 유료 실시간 위치 공유: **라이딩(하강 세션) 중에만** 5초 주기로 publish.
-                // 세션이 아니면(리프트·대기 등) 전송하지 않아 친구 지도에서 사라진다.
-                if (user_id is int && _polygonRiding?.isRiding == true) {
-                  LivePublishService.instance.onPosition(
-                      user_id, position.latitude, position.longitude,
-                      slopeId: _polygonRiding?.currentSlopeId, isRiding: true);
-                }
 
                 // 눈송이 수집(레거시 체크포인트/리스폰/리셋 제거). write_legacy와 무관하게 항상 스캔.
                 List<Map<String, dynamic>> passPointInfos = _snowballAreas(position);
@@ -2167,6 +2197,11 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   /// 눈송이 수집 영역 스캔(레거시 체크포인트/리스폰/리셋 제거 후 눈송이 전용).
   /// 현재 위치가 활성 눈송이 반경에 드는 것만 반환한다. write_legacy와 무관.
   List<Map<String, dynamic>> _snowballAreas(Position position) {
+    // 🔀 [HL-5 듀얼] 네이티브 단독기록 모드면 눈송이 수집도 네이티브가 한다 → Dart 스캔 중단
+    //    (서버 쿨다운이 이중지급을 막지만, 소스단에서 끊어 불필요한 요청·혼선 방지).
+    final bool _nativeSole = (_polygonRiding?.nativeRecorder ?? false) &&
+        !(_polygonRiding?.dartParallel ?? false);
+    if (_nativeSole) return const [];
     final List<Map<String, dynamic>> hits = [];
     for (var sb in _snowball_info) {
       final coords = sb['coordinates'];

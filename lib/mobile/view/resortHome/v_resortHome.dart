@@ -41,8 +41,6 @@ import 'package:com.snowlive/core/model/m_dailyRidingCard.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/material.dart';
-import 'package:com.snowlive/mobile/view/location/v_liveMapPage.dart'
-    show LiveMapPanel;
 import 'package:com.snowlive/core/api/api_seasonPass.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -2515,45 +2513,7 @@ class _ResortHomeViewState extends State<ResortHomeView>
                                       ],
                                     );
 
-                                    // ── 테스트 대상 전용 바텀시트: '라이브중인 친구' + '실시간 위치' 탭 ──
-                                    if (_showPaidLive) {
-                                      return DefaultTabController(
-                                        length: 2,
-                                        child: Column(
-                                          children: [
-                                            handle,
-                                            TabBar(
-                                              labelColor: SDSColor.gray900,
-                                              unselectedLabelColor:
-                                                  SDSColor.gray500,
-                                              indicatorColor:
-                                                  SDSColor.snowliveBlue,
-                                              indicatorSize:
-                                                  TabBarIndicatorSize.label,
-                                              labelStyle: SDSTextStyle.bold
-                                                  .copyWith(fontSize: 15),
-                                              unselectedLabelStyle: SDSTextStyle
-                                                  .bold
-                                                  .copyWith(fontSize: 15),
-                                              tabs: const [
-                                                Tab(text: '라이브중인 친구'),
-                                                Tab(text: '실시간 위치'),
-                                              ],
-                                            ),
-                                            Expanded(
-                                              child: TabBarView(
-                                                children: [
-                                                  liveFriends,
-                                                  const LiveMapPanel(),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
-
-                                    // ── 일반 유저 바텀시트: 탭 없이 기존 '라이브중인 친구' 그대로 ──
+                                    // 바텀시트: 탭 없이 '라이브중인 친구' 그대로 ──
                                     return Column(
                                       children: [
                                         handle,

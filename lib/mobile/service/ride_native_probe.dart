@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:com.snowlive/mobile/service/ride_core_source.dart';
+import 'package:com.snowlive/core/api/api_ranking.dart';
+import 'package:com.snowlive/mobile/util/secure_storage_helper.dart';
 
 /// [HL-4a 생존 프로토타입] 네이티브 단독 백그라운드 위치 기록기 '생존' 검증 Dart 트리거.
 ///
@@ -47,12 +50,94 @@ class RideNativeProbe {
       String? out;
       try {
         out = await _ch.invokeMethod<String>('rideCoreSelfTest', {'jsPath': r.jsPath});
-      } catch (_) {
-        out = null;
+      } catch (e) {
+        // 삼키지 말 것 — 네이티브가 던진 실제 예외(MissingPlugin/PlatformException 등)를 노출해야
+        // 원인(핸들러 미등록 vs QuickJS 로드실패 등)을 기기에서 바로 판별할 수 있다.
+        out = 'invoke EXC: $e';
       }
       return 'source=${r.source} ver=${r.version}\n${out ?? "(네이티브 미응답/미구현 플랫폼)"}';
     } catch (e) {
       return 'rideCoreSelfTest Dart EXC: $e';
     }
   }
+
+  /// [HL-4c] 공유상태 계약 — 네이티브가 Flutter 엔진 없이 judge+commit 할 수 있도록
+  /// user/device/base_url/슬로프/노브 스냅샷을 네이티브 파일에 영속화한다.
+  /// configureFromCheckWb 때마다 check-wb 응답(data) 그대로 넘겨 호출.
+  ///   data: check-wb 응답(slope_info_2627, riding_config, polygon_version 포함)
+  static Future<bool> saveSharedState({
+    required int userId,
+    required Map<String, dynamic> data,
+  }) async {
+    try {
+      String? deviceId;
+      try {
+        deviceId = await getSecureStorage().read(key: 'device_id');
+      } catch (_) {
+        deviceId = null;
+      }
+      final cfg = (data['riding_config'] as Map?)?.cast<String, dynamic>() ?? const {};
+      final state = <String, dynamic>{
+        'user_id': userId,
+        if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
+        'base_url': RankingAPI.baseUrl,
+        'slopes': (data['slope_info_2627'] as List?) ?? const [],
+        'config': cfg,
+        'write_polygon': (cfg['write_polygon'] ?? true) == true,
+        // [HL-4d] 네이티브가 라이브오프 때 judge→commit을 '실제 발사'할지 게이트.
+        //   기본 false = Dart 라이브 세션머신이 여전히 유일 기록자(이중커밋 방지).
+        //   서버 riding_config.native_recorder(테스터 채널)로 켠다 → 점진 롤아웃.
+        'native_recorder': (cfg['native_recorder'] ?? false) == true,
+        // [HL-5 섀도우] Dart 병행 커밋 여부(가시성용). 커밋 payload의 recorder=native +
+        //   이 플래그로 서버가 is_test를 강제한다(네이티브는 별도 판단 불필요).
+        'dart_parallel': (cfg['dart_parallel'] ?? false) == true,
+        'polygon_version': (data['polygon_version'] as num?)?.toInt() ?? 0,
+        // [HL-5 눈송이] 네이티브 단독기록 때 네이티브가 눈송이를 수집(반경판정+쿨다운+POST)하도록
+        //   check-wb 의 눈송이 좌표셋을 그대로 실어준다. 수집 게이트/쿨다운은 네이티브가,
+        //   이벤트 시간창·최종 지급판정은 서버가 통제(event_date 불필요). set_num>=91=황금.
+        'snowball_enabled': ((data['resort_info'] as Map?)?['snowball'] ?? false) == true,
+        'snowball_info': (data['snowball_info'] as List?) ?? const [],
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      };
+      final ok = await _ch.invokeMethod<bool>('saveRideState', {'json': jsonEncode(state)});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [HL-5/HL-6] 현재 라이브액티비티 상태 스냅샷을 네이티브에 영속화한다.
+  /// 네이티브 단독기록 때, 앱이 죽어 Dart가 못 돌아도 네이티브가 이 스냅샷의 라이딩/친구 수는
+  /// 보존한 채 '눈송이 수'만 덮어써 LA를 갱신한다. (스냅샷/ activityId 없으면 네이티브는 갱신 스킵)
+  static Future<void> saveLaSnapshot({
+    required String activityId,
+    required int todayRideCount,
+    required int sessionRideCount,
+    required String lastSlopeName,
+    required int liveFriendCount,
+    required int snowballCount,
+    required int goldSnowballCount,
+  }) async {
+    try {
+      final snap = <String, dynamic>{
+        'activity_id': activityId,
+        'today_ride_count': todayRideCount,
+        'session_ride_count': sessionRideCount,
+        'last_slope_name': lastSlopeName,
+        'live_friend_count': liveFriendCount,
+        'snowball_count': snowballCount,
+        'gold_snowball_count': goldSnowballCount,
+      };
+      await _ch.invokeMethod('saveLaSnapshot', {'json': jsonEncode(snap)});
+    } catch (_) {}
+  }
+
+  /// [HL-4c] 네이티브 오프라인 커밋 큐 재전송(네트워크). 결과 문자열(또는 null).
+  static Future<String?> drainCommitQueue() => _safe<String>('drainCommitQueue');
+
+  /// [HL-4c] 공유상태/큐 가시성 self-test(네트워크 없음) — '어드민 전송' 로그에 함께 실림.
+  static Future<String?> commitStateSelfTest() => _safe<String>('rideCommitStateSelfTest');
+
+  /// [HL-4c] 네이티브 큐에 남은 미전송 커밋 건수.
+  static Future<int> commitQueueCount() async => (await _safe<int>('rideCommitQueueCount')) ?? 0;
 }

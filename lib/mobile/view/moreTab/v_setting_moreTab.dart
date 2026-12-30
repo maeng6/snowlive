@@ -521,9 +521,21 @@ void _showNativeProbeDialog(BuildContext context) {
                         int uid = 0;
                         try { uid = Get.find<UserViewModel>().user.user_id; } catch (_) {}
                         final r = await RideNativeProbe.rideCoreSelfTest(uid);
+                        // 결과는 네이티브가 프로브 로그에 남겼으니 새로고침 → '어드민 전송'에 포함.
+                        await refresh();
                         setState(() { sending = false; note = r; });
                       },
                       child: const Text('코어 셀프테스트'),
+                    ),
+                    // [HL-4c] 네이티브 공유상태 계약 + 오프라인 커밋 큐 가시성 점검(결과는 프로브 로그 → 어드민 전송).
+                    ElevatedButton(
+                      onPressed: sending ? null : () async {
+                        setState(() { sending = true; note = '커밋 상태 점검 중…'; });
+                        final s = await RideNativeProbe.commitStateSelfTest();
+                        await refresh();
+                        setState(() { sending = false; note = s ?? '(네이티브 미응답)'; });
+                      },
+                      child: const Text('커밋 상태 점검'),
                     ),
                   ]),
                   if (note != null) Padding(

@@ -147,7 +147,34 @@ import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 get
         let args = call.arguments as? [String: Any]
         let jsPath = (args?["jsPath"] as? String) ?? ""
         let ok = RideCoreJS.shared.loadFile(path: jsPath)
-        result(ok ? RideCoreJS.shared.selfTest() : "load FAIL: \(RideCoreJS.shared.lastError)")
+        let msg = ok ? RideCoreJS.shared.selfTest() : "load FAIL: \(RideCoreJS.shared.lastError)"
+        // 결과를 프로브 로그에 남겨 '어드민 전송'으로 함께 올라가게.
+        RideNativeProbe.shared.logLine("SELFTEST(iOS) \(msg)")
+        result(msg)
+      // [HL-4c] 공유상태 계약: Dart가 configureFromCheckWb 때마다 user/device/base/slopes/config 저장.
+      case "saveRideState":
+        let args = call.arguments as? [String: Any]
+        let json = (args?["json"] as? String) ?? ""
+        result(RideCommit.shared.saveState(json))
+      // [HL-6] 현재 LA 상태 스냅샷 저장(네이티브가 눈송이 수만 덮어써 LA 갱신할 때 나머지 보존용).
+      case "saveLaSnapshot":
+        let args = call.arguments as? [String: Any]
+        let json = (args?["json"] as? String) ?? ""
+        result(RideCommit.shared.saveLaSnapshot(json))
+      // [HL-4c] 밀린 커밋 큐 재전송(네트워크 → 백그라운드 큐에서 대기).
+      case "drainCommitQueue":
+        DispatchQueue.global(qos: .utility).async {
+          let msg = RideCommit.shared.drainQueue()
+          RideNativeProbe.shared.logLine("COMMIT(iOS) \(msg)")
+          DispatchQueue.main.async { result(msg) }
+        }
+      // [HL-4c] 공유상태/큐 가시성 self-test(네트워크 없음).
+      case "rideCommitStateSelfTest":
+        let msg = RideCommit.shared.selfTestState()
+        RideNativeProbe.shared.logLine("COMMIT(iOS) \(msg)")
+        result(msg)
+      case "rideCommitQueueCount":
+        result(RideCommit.shared.queueCount())
       default: result(FlutterMethodNotImplemented)
       }
     }
