@@ -2889,9 +2889,14 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       // 0. 직전(크래시) 세션 로그 업로드 — 자동복구는 liveOff(showSummary:false)라
       //    recorder.stop()을 안 타서 크래시 직전 로그가 안 올라간다. 끊김 원인 진단용으로
       //    새 세션 시작 전에 남은 로그를 올린다(현재 세션 파일 제외, 성공 시 삭제).
+      // ⚠️ 타임아웃 필수 — 이 업로드는 아래 25초 가드 '밖'이다. 죽은 세션의 큰 로그를 느린 망에
+      //   올리다 멈추면 그 위의 전체화면 스피너(CustomFullScreenDialog)가 영영 안 닫혀 앱이
+      //   스플래시처럼 멈춘다(라이브 중 강제종료→재실행 시 재현). 복구 자체는 로그 업로드와
+      //   무관하므로 8초 안에 못 끝내면 포기하고 복구를 계속 진행한다.
       try {
         await RideLogRecorder.instance
-            .uploadOrphanLogs('liveOn_restored', userId: userId);
+            .uploadOrphanLogs('liveOn_restored', userId: userId)
+            .timeout(const Duration(seconds: 8));
       } catch (_) {}
 
       // 1~3단계는 GPS 획득/서버 응답 지연으로 멈출 수 있다. 통째로 타임아웃을 걸어
