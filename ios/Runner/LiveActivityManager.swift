@@ -27,9 +27,6 @@ final class LiveActivityManager {
 
         let startDate = Date(timeIntervalSince1970: TimeInterval(liveOnStartAtMs) / 1000.0)
 
-        // 고정 속성
-        let attributes = LiveOnActivityAttributes(liveOnStartAt: startDate, resortName: resortName)
-
         // 가변 상태
         let state = LiveOnActivityAttributes.ContentState(
             todayRideCount: todayRideCount,
@@ -40,7 +37,22 @@ final class LiveActivityManager {
             goldSnowballCount: goldSnowballCount
         )
 
-        // 요청
+        // [LA 중복방지] 라이브 액티비티는 '한 번에 하나'만. 이미 떠 있는 게 있으면 새로 만들지 않고
+        //   그걸 갱신해 재사용하고, 2개 이상 떠 있으면(과거 버그로 쌓인 것) 첫 개만 남기고 종료한다.
+        //   Dart live-on 재호출 / push-to-start / 핫스왑 등으로 start가 여러 번 불려도 3개씩 뜨지 않게.
+        let existing = Activity<LiveOnActivityAttributes>.activities
+        if let keep = existing.first {
+            for extra in existing.dropFirst() {
+                await extra.end(dismissalPolicy: .immediate)
+                activities.removeValue(forKey: extra.id)
+            }
+            try await keep.update(using: state)
+            activities[keep.id] = keep
+            return keep.id
+        }
+
+        // 고정 속성 — 떠 있는 LA가 없을 때만 신규 생성.
+        let attributes = LiveOnActivityAttributes(liveOnStartAt: startDate, resortName: resortName)
         let activity = try Activity.request(attributes: attributes, contentState: state)
 
         let id = activity.id

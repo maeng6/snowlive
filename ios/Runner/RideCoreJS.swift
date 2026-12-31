@@ -65,6 +65,26 @@ final class RideCoreJS {
         return res.toObject() as? [String: Any]
     }
 
+    // [HL-5] 라이브 상태형 API — Dart와 동일 메커니즘(영속 Machine에 점 1개씩).
+    //   ⚠️ JSContext는 스레드 바인딩 → liveReset/liveStep/liveEnd는 같은 serial 큐에서만 호출.
+    func liveReset(slopes: [Any], config: [String: Any]) -> Bool {
+        guard loaded, let rc = ctx.objectForKeyedSubscript("RideCore") else { lastError = "core not loaded"; return false }
+        rc.invokeMethod("liveReset", withArguments: [["slopes": slopes, "config": config]])
+        return true
+    }
+    /// 점 1개 투입 → {commits, live}. 이번 점으로 자연 종료된 활주만.
+    func liveStep(_ point: [String: Any]) -> [String: Any]? {
+        guard loaded, let rc = ctx.objectForKeyedSubscript("RideCore"),
+              let res = rc.invokeMethod("liveStep", withArguments: [point]) else { return nil }
+        return res.toObject() as? [String: Any]
+    }
+    /// 라이브오프 — flush로 마지막 run 닫고 남은 커밋 반환 후 머신 폐기.
+    func liveEnd(_ tMs: Double) -> [String: Any]? {
+        guard loaded, let rc = ctx.objectForKeyedSubscript("RideCore"),
+              let res = rc.invokeMethod("liveEnd", withArguments: [tMs]) else { return nil }
+        return res.toObject() as? [String: Any]
+    }
+
     /// JSON 문자열 입출력 래퍼(채널 브리지용).
     func judgeJson(_ inputJson: String) -> String? {
         guard let data = inputJson.data(using: .utf8),

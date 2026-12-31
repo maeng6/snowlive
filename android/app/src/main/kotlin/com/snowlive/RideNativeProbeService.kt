@@ -64,10 +64,14 @@ class RideNativeProbeService : Service(), LocationListener {
     // [HL-4d] 세션 구조화 버퍼 — 라이브오프 때 코어 judge로 넘길 {lat,lng,t(ms),alt} 점들.
     // 생존 로그(FIX 텍스트)와 별개. 라이브오프 flush에서 비운다.
     private val buf = java.util.Collections.synchronizedList(ArrayList<JSONObject>())
-    // [HL-5 온라인] 라이브 중 per-run 커밋용 스로틀/동시성 가드.
-    @Volatile private var lastJudgeMs = 0L
-    private val judging = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val LIVE_JUDGE_MIN_GAP_MS = 2000L  // 매 fix마다 재judge하되 최소 간격
+    // [HL-5] 코어(QuickJS) 영속 Machine은 상태가 있고 스레드 바인딩 → 모든 코어 호출을 '단일 스레드'로
+    //   직렬화한다(liveStart→liveFeed*→liveFinish 순서·동시성 보장). 라이브위치/눈송이 등 다른 코어
+    //   접근도 이 실행자를 거친다(동시 접근=컨텍스트 손상).
+    private val coreExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // [HL-5 입력게이트] 코어에 '채택'된 직전 점(거리·시간 점프 필터용). Dart _validatePosition 패리티.
+    private var lastAcceptLat: Double? = null
+    private var lastAcceptLng: Double? = null
+    private var lastAcceptMs = 0L
     // [HL-5 라이브위치] 현재위치(error-log-bulk) 주기 전송 스로틀/가드 + 최근 raw fix.
     @Volatile private var lastLiveMs = 0L
     private val LIVE_POST_MIN_GAP_MS = 15000L
@@ -103,8 +107,11 @@ class RideNativeProbeService : Service(), LocationListener {
                     isRunning = true
                     // [HL-5 온라인] 새 라이브 세션 시작 → 지난 세션 'sent-set' 초기화(STICKY 재개는 보존 위해 ACTION_START만).
                     if (intent?.action == ACTION_START) {
-                        try { RideCommit.resetLiveSession(); lastJudgeMs = 0L; lastLiveMs = 0L; lastFix = null; synchronized(buf) { buf.clear() } } catch (_: Exception) {}
+                        try { RideCommit.resetLiveSession(); lastLiveMs = 0L; lastFix = null; lastAcceptLat = null; lastAcceptLng = null; lastAcceptMs = 0L; synchronized(buf) { buf.clear() } } catch (_: Exception) {}
                     }
+                    // [HL-5] 세션 시작 → 코어 영속 Machine 리셋(단일 실행자). native_recorder off면 내부 패스.
+                    val appCtx = applicationContext
+                    coreExec.execute { try { appendLine(appCtx, "LIVE(AOS) ${RideCommit.liveStart(appCtx)}") } catch (_: Throwable) {} }
                     ServiceCompat.startForeground(
                         this,
                         NOTIFICATION_ID,
@@ -137,21 +144,59 @@ class RideNativeProbeService : Service(), LocationListener {
 
     private fun stopUpdates() { try { lm?.removeUpdates(this) } catch (_: Exception) {} }
 
+    /** 🚨 [HL-5 입력게이트] Dart `_validatePosition`(+stale 캐시가드·mock) 동일 기준. 거부사유 문자열 / 통과 null.
+     *   ① 정확도>50m  ② mock  ③ stale>10s  ④ 보고속도>120km/h  ⑤ 직전 채택점 대비 거리·시간속도>120km/h */
+    private fun gateReject(loc: Location): String? {
+        if (loc.hasAccuracy() && loc.accuracy > 50f) return "low_acc ${loc.accuracy.toInt()}m"
+        try { if (loc.isFromMockProvider) return "mock" } catch (_: Throwable) {}
+        val ageMs = System.currentTimeMillis() - loc.time
+        if (ageMs > 10000) return "stale ${ageMs / 1000}s"
+        if (loc.hasSpeed() && loc.speed * 3.6f > 120f) return "spd ${(loc.speed * 3.6f).toInt()}"
+        val plat = lastAcceptLat; val plng = lastAcceptLng
+        if (plat != null && plng != null && lastAcceptMs > 0) {
+            val dt = (loc.time - lastAcceptMs) / 1000.0
+            if (dt > 0.5 && dt < 30) {
+                val out = FloatArray(1)
+                Location.distanceBetween(plat, plng, loc.latitude, loc.longitude, out)
+                if ((out[0] / dt) * 3.6 > 120) return "jump ${((out[0] / dt) * 3.6).toInt()}"
+            }
+        }
+        return null
+    }
+
     override fun onLocationChanged(loc: Location) {
         append(String.format(Locale.US, "FIX %.6f %.6f alt=%.1f spd=%.1f acc=%.1f",
             loc.latitude, loc.longitude, loc.altitude, loc.speed, loc.accuracy))
+        // 🚨 [HL-5 입력게이트] Dart _validatePosition과 '동일 기준'으로 거른 뒤에만 코어에 투입.
+        //   코어로 가는 점엔 accuracy가 없어 코어가 정확도 필터를 못 함 → 반드시 여기서 거른다.
+        //   (거부한 점은 FIX 브레드크럼엔 남기되 버퍼/머신엔 넣지 않아 궤적 오염 차단 = Dart와 동일)
+        val reject = gateReject(loc)
+        if (reject != null) { append("SKIP $reject"); lastFix = loc; return }
+        lastAcceptLat = loc.latitude; lastAcceptLng = loc.longitude; lastAcceptMs = loc.time
         // [HL-4d] 구조화 버퍼에도 적재(코어 judge 입력). t=디바이스 epoch ms.
-        try {
-            buf.add(JSONObject().apply {
-                put("lat", loc.latitude)
-                put("lng", loc.longitude)
-                put("t", loc.time.toDouble())
-                if (loc.hasAltitude()) put("alt", loc.altitude)
-            })
-        } catch (_: Exception) {}
+        val pt = JSONObject().apply {
+            put("lat", loc.latitude)
+            put("lng", loc.longitude)
+            put("t", loc.time.toDouble())
+            if (loc.hasAltitude()) put("alt", loc.altitude)
+        }
+        try { buf.add(pt) } catch (_: Exception) {}
         lastFix = loc
-        // [HL-5 온라인] 매 fix마다(스로틀) 누적버퍼를 judge → 새로 끝난 활주 즉시 커밋(Dart 라이브와 동일 거동).
-        maybeLiveJudge()
+        // [HL-5] Dart와 동일: 영속 Machine에 '점 1개' 투입 → 자연 종료된 활주만 즉시 커밋(단일 실행자 직렬).
+        val appCtx = applicationContext
+        coreExec.execute {
+            try {
+                val msg = RideCommit.liveFeed(appCtx, pt)
+                if (!msg.startsWith("live: 0") && !msg.startsWith("live SKIP")) appendLine(appCtx, "LIVE(AOS) $msg")
+                // [HL-6] 커밋이 일어났으면(서버 응답으로 오늘수 갱신됨) FG 알림을 서버값으로 갱신.
+                if (msg.contains("sent=")) {
+                    try {
+                        getSystemService(NotificationManager::class.java)
+                            ?.notify(NOTIFICATION_ID, buildNotification(RideCommit.snowballWhiteCount(), RideCommit.snowballGoldCount()))
+                    } catch (_: Throwable) {}
+                }
+            } catch (e: Throwable) { appendLine(appCtx, "LIVE(AOS) feed EXC ${e.message}") }
+        }
         // [HL-5 라이브위치] 현재위치(is_riding/slope_id)를 주기 전송(단독기록 전환 시에만).
         maybeLiveSend()
         // [HL-5 눈송이] 반경 안 눈송이 수집(단독기록 전환 시에만, 쿨다운은 네이티브·최종판정은 서버).
@@ -189,10 +234,11 @@ class RideNativeProbeService : Service(), LocationListener {
         lastLiveMs = now
         val fix = lastFix
         if (fix == null) { postingLive.set(false); return }
-        val pts = snapshotBuf()
+        // [HL-5] 라이브 상태는 영속 Machine이 매 fix(liveFeed)마다 갱신한 값을 쓴다(별도 재judge로
+        //   코어 동시접근하지 않도록 — 코어는 coreExec 단일 스레드 전용).
         Thread {
             try {
-                val live = RideCommit.liveState(ctx, pts)
+                val live = RideCommit.lastLiveState()
                 val riding = live?.optBoolean("is_riding", false) ?: false
                 val sid = if (live != null && !live.isNull("slope_id")) live.optInt("slope_id", -1) else -1
                 RideCommit.sendLivePosition(ctx, fix.latitude, fix.longitude,
@@ -202,42 +248,16 @@ class RideNativeProbeService : Service(), LocationListener {
         }.start()
     }
 
-    private fun snapshotBuf(): JSONArray {
-        val pts = JSONArray()
-        synchronized(buf) { for (o in buf) pts.put(o) }
-        return pts
-    }
-
-    /** [HL-5 온라인] 라이브 중 per-run 커밋 — 버퍼를 '비우지 않고' 스냅샷해 judge.
-     *  sent-set이 이미 쏜 활주를 걸러 새 활주만 커밋. 최소 2초 간격·동시실행 1개. */
-    private fun maybeLiveJudge() {
-        val now = System.currentTimeMillis()
-        if (now - lastJudgeMs < LIVE_JUDGE_MIN_GAP_MS) return
-        if (!judging.compareAndSet(false, true)) return
-        lastJudgeMs = now
-        val pts = snapshotBuf()
-        if (pts.length() < 2) { judging.set(false); return }
-        val ctx = applicationContext
-        Thread {
-            try {
-                val msg = RideCommit.judgeAndCommit(ctx, pts)
-                if (!msg.startsWith("judge: ") && !msg.startsWith("judge SKIP")) appendLine(ctx, "LIVE(AOS) $msg")
-            } catch (e: Throwable) { appendLine(ctx, "LIVE(AOS) EXC ${e.message}") }
-            finally { judging.set(false) }
-        }.start()
-    }
-
-    /** 라이브오프(세션 종료) — 누적버퍼 전체를 마지막으로 judge(미전송 활주 정산) 후 버퍼 비움. */
+    /** 라이브오프(세션 종료) — 코어 flush로 마지막 run 닫고 커밋(단일 실행자). */
     private fun flushBufferAndCommit() {
-        val pts = snapshotBuf()
         synchronized(buf) { buf.clear() }
-        if (pts.length() < 2) return
         val ctx = applicationContext
-        Thread {
-            val msg = try { RideCommit.judgeAndCommit(ctx, pts) }
-                      catch (e: Throwable) { "judgeAndCommit EXC: ${e.javaClass.simpleName}: ${e.message}" }
+        val tMs = (lastFix?.time ?: System.currentTimeMillis()).toDouble()
+        coreExec.execute {
+            val msg = try { RideCommit.liveFinish(ctx, tMs) }
+                      catch (e: Throwable) { "liveFinish EXC: ${e.javaClass.simpleName}: ${e.message}" }
             appendLine(ctx, "COMMIT(AOS,final) $msg")
-        }.start()
+        }
     }
 
     override fun onProviderEnabled(provider: String) {}
@@ -251,8 +271,8 @@ class RideNativeProbeService : Service(), LocationListener {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "네이티브 기록 프로브", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "백그라운드 위치 생존 검증(개발용)"
+            val ch = NotificationChannel(CHANNEL_ID, "라이브 기록", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "라이딩 중 백그라운드 위치 기록"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
@@ -265,14 +285,24 @@ class RideNativeProbeService : Service(), LocationListener {
             this, 0, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        // [HL-5 눈송이] 네이티브 단독기록 때 수집 눈송이 수를 알림에 표시(0개면 기본 문구).
-        val text = if (snowWhite > 0) {
+        // [HL-6 서버진실] 네이티브 단독기록 때 Dart가 못 도는 헤드리스에서도 FG 알림(=안드로이드 LA)이
+        //   서버 DB 확정 '오늘 라이딩 수'와 최근 슬로프를 그대로 보여준다 → 서버 = 알림 = 네이티브 통일.
+        val today = RideCommit.serverToday()
+        val slope = RideCommit.serverSlope()
+        val rideStr = if (today >= 0) "오늘 ${today}런" + (if (slope.isNotEmpty()) " · $slope" else "") else null
+        val snowStr = if (snowWhite > 0) {
             val g = if (snowGold > 0) " (황금 $snowGold)" else ""
-            "눈송이 ${snowWhite}개 수집$g"
-        } else "백그라운드 위치 생존 테스트 중"
+            "눈송이 ${snowWhite}개$g"
+        } else null
+        val text = when {
+            rideStr != null && snowStr != null -> "$rideStr · $snowStr"
+            rideStr != null -> rideStr
+            snowStr != null -> snowStr
+            else -> "라이딩을 기록하고 있어요"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.launcher_icon)
-            .setContentTitle("네이티브 기록 프로브 (검증용)")
+            .setContentTitle("스노우라이브 라이브")
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(pi)
@@ -284,6 +314,7 @@ class RideNativeProbeService : Service(), LocationListener {
     override fun onDestroy() {
         isRunning = false
         stopUpdates()
+        try { coreExec.shutdown() } catch (_: Throwable) {}
         super.onDestroy()
     }
 }

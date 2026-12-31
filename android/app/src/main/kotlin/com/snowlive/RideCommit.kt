@@ -54,6 +54,31 @@ object RideCommit {
     @Volatile private var _snowballGoldCount = 0    // 세션 황금 수집
     fun snowballWhiteCount(): Int = _snowballWhiteCount
     fun snowballGoldCount(): Int = _snowballGoldCount
+    // [HL-5] 영속 Machine이 매 liveFeed마다 돌려준 '지금' 라이딩 상태(is_riding/slope_id).
+    //   라이브위치 전송(maybeLiveSend)이 이 값을 읽는다(코어 재judge 없이 = 동시접근 방지).
+    @Volatile private var _lastLive: JSONObject? = null
+    fun lastLiveState(): JSONObject? = _lastLive
+    // [HL-6 서버진실] 커밋 응답에서 받은 '오늘 라이딩 수'(서버 DB 확정값)와 최근 슬로프명.
+    //   서버=LA=네이티브 통일의 단일 진실원. 커밋마다 갱신 → FG알림/Dart가 이 값을 따른다.
+    @Volatile private var _serverToday: Int = -1
+    @Volatile private var _serverSlope: String = ""
+    @Volatile private var _sessionCommits: Int = 0   // 이번 라이브 세션 성공 커밋 활주 수
+    fun serverToday(): Int = _serverToday
+    fun serverSlope(): String = _serverSlope
+    fun sessionCommits(): Int = _sessionCommits
+    /** [HL-6] 포어 복귀 시 Dart가 읽는 '지금 네이티브 라이브 상태' 스냅샷(JSON). */
+    fun liveSnapshotForDart(): JSONObject {
+        val live = _lastLive
+        val riding = live?.optBoolean("is_riding", false) ?: false
+        val sid = if (live != null && !live.isNull("slope_id")) live.optInt("slope_id", -1) else -1
+        return JSONObject().apply {
+            put("is_riding", riding)
+            put("slope_id", sid)
+            put("slope_name", _serverSlope)
+            put("today_ride_count", _serverToday)   // -1 = 아직 커밋/응답 없음
+            put("session_ride_count", _sessionCommits)
+        }
+    }
 
     /** 라이브온(세션 시작) 때 호출 — 지난 세션 흔적 제거. */
     fun resetLiveSession() {
@@ -62,6 +87,9 @@ object RideCommit {
         _snowballWhiteCount = 0
         _snowballGoldCount = 0
         _snowballSessionKey = System.currentTimeMillis().toString()
+        _serverToday = -1
+        _serverSlope = ""
+        _sessionCommits = 0
     }
     private fun runKey(c: JSONObject): String =
         "${c.optInt("slope_id", -1)}|${c.optString("started_at", "")}"
@@ -207,14 +235,23 @@ object RideCommit {
         val base = baseUrl(st)
         var sent = 0; var queued = 0; var dropped = 0
         var anyOk = false
+        var lastData: JSONObject? = null
         for (i in 0 until commits.length()) {
             val session = commits.optJSONObject(i) ?: continue
-            val (oc, _) = sendSessions(base, userId, deviceId, singleton(session))
+            val (oc, data) = sendSessions(base, userId, deviceId, singleton(session))
             when (oc) {
-                Outcome.OK -> { sent++; anyOk = true }
+                Outcome.OK -> { sent++; anyOk = true; if (data != null) lastData = data }
                 Outcome.REJECTED -> dropped++
                 Outcome.TRANSIENT -> { enqueue(ctx, session); queued++ }
             }
+        }
+        // [HL-6 서버진실] 커밋 응답의 today_ride_count·latest_slope_fullname → 서버=LA=네이티브 통일.
+        lastData?.let { d ->
+            val today = if (d.isNull("today_ride_count")) -1 else d.optInt("today_ride_count", -1)
+            val slope = d.optString("latest_slope_fullname", "") ?: ""
+            if (today >= 0) _serverToday = today
+            if (slope.isNotEmpty()) _serverSlope = slope
+            _sessionCommits += sent
         }
         // 이번에 하나라도 성공 = 네트워크 생존 → 밀린 큐도 비운다.
         if (anyOk) {
@@ -281,7 +318,56 @@ object RideCommit {
      * ⚠️ QuickJS 는 호출 스레드에 묶이므로 반드시 이 워커 스레드에서 load+judge+commit을 한 번에.
      * points = [{lat,lng,t(ms),alt}] (JSONArray).
      */
-    fun judgeAndCommit(ctx: Context, points: JSONArray): String {
+    // ── [HL-5] 라이브 상태형 기록 — Dart와 '동일 메커니즘'(영속 Machine에 점 1개씩) ──────
+    //   liveStart(세션시작) → 매 fix liveFeed(점1개) → liveFinish(라이브오프).
+    //   judgeAndCommit(전체버퍼 재judge)를 대체한다. ⚠️ 코어 컨텍스트가 상태를 들고 있으므로
+    //   호출부(FG 서비스)가 '단일 스레드'로 순서대로 호출해야 한다(loadFile은 컨텍스트를 새로
+    //   만들어 머신을 날리므로 liveStart에서만 로드).
+
+    /** 세션 시작 — 코어 로드(필요시) + 영속 Machine 리셋. shared_state의 slopes/config 사용. */
+    fun liveStart(ctx: Context): String {
+        val st = readState(ctx) ?: return "live SKIP: no shared_state"
+        if (!st.optBoolean("native_recorder", false)) return "live SKIP: native_recorder off"
+        val slopes = st.optJSONArray("slopes") ?: JSONArray()
+        if (slopes.length() == 0) return "live SKIP: no slopes"
+        val config = st.optJSONObject("config") ?: JSONObject()
+        return try {
+            val cf = coreFile(ctx)
+            val ok = if (cf.exists()) RideCoreJS.loadFile(cf.absolutePath) else false
+            if (!ok) return "live FAIL core load: ${RideCoreJS.lastError}"
+            _sentRuns.clear(); _lastLive = null
+            if (RideCoreJS.liveReset(slopes.toString(), config.toString())) "live start ok"
+            else "live FAIL reset: ${RideCoreJS.lastError}"
+        } catch (e: Throwable) { "liveStart EXC: ${e.message}" }
+    }
+
+    /** 점 1개 투입 → 이번 점으로 자연 종료된 활주만 즉시 커밋(Dart onCommit과 동일). */
+    fun liveFeed(ctx: Context, point: JSONObject): String {
+        val st = readState(ctx) ?: return "live SKIP: no shared_state"
+        if (!st.optBoolean("native_recorder", false)) return "live SKIP: native_recorder off"
+        return try {
+            val out = RideCoreJS.liveStep(point.toString()) ?: return "live step FAIL: ${RideCoreJS.lastError}"
+            val outObj = JSONObject(out)
+            _lastLive = outObj.optJSONObject("live")   // 라이브위치용 '지금' 상태 갱신
+            val commits = outObj.optJSONArray("commits") ?: JSONArray()
+            if (commits.length() == 0) return "live: 0"
+            "live new=${commits.length()} → ${commitCommits(ctx, commits)}"
+        } catch (e: Throwable) { "liveFeed EXC: ${e.message}" }
+    }
+
+    /** 라이브오프 — flush로 마지막 run 닫고 남은 커밋 전송 후 머신 폐기. */
+    fun liveFinish(ctx: Context, tMs: Double): String {
+        val st = readState(ctx) ?: return "live SKIP: no shared_state"
+        if (!st.optBoolean("native_recorder", false)) return "live SKIP: native_recorder off"
+        return try {
+            val out = RideCoreJS.liveEnd(tMs) ?: return "live end FAIL: ${RideCoreJS.lastError}"
+            val commits = JSONObject(out).optJSONArray("commits") ?: JSONArray()
+            if (commits.length() == 0) return "live end: 0"
+            "live end new=${commits.length()} → ${commitCommits(ctx, commits)}"
+        } catch (e: Throwable) { "liveFinish EXC: ${e.message}" }
+    }
+
+    fun judgeAndCommit(ctx: Context, points: JSONArray, live: Boolean = false): String {
         val st = readState(ctx) ?: return "judge SKIP: no shared_state"
         if (!st.optBoolean("native_recorder", false)) return "judge SKIP: native_recorder off"
         if (points.length() < 2) return "judge SKIP: points=${points.length()}"
@@ -292,8 +378,11 @@ object RideCommit {
             val cf = coreFile(ctx)
             val ok = if (cf.exists()) RideCoreJS.loadFile(cf.absolutePath) else false
             if (!ok) return "judge FAIL core load: ${RideCoreJS.lastError}"
+            // live=true(라이브 중 반복 judge): 코어가 진행 중 활주를 flush(강제종료)하지 않도록 지시.
+            //   → 자연 종료된 활주만 커밋. live=false(라이브오프)에선 flush로 마지막 run까지 닫는다.
             val input = JSONObject().apply {
                 put("slopes", slopes); put("config", config); put("points", points)
+                if (live) put("live", true)
             }
             val out = RideCoreJS.judgeJson(input.toString())
                 ?: return "judge FAIL: ${RideCoreJS.lastError}"

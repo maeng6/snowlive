@@ -130,6 +130,15 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
   int _sessionRideCount = 0;          // 현재 세션 라이딩 횟수
   String _lastSlopeName = '';          // 마지막 라이딩 슬로프명
   DateTime? _lastRideAt;               // 마지막 라이딩 시간
+  // 🎯 LA '오늘 라이딩 수' 서버-진실값. 커밋/라이브로그 응답(today_ride_count)으로 갱신.
+  //   어느 기록기(Dart 병렬/네이티브 단독/섀도우)든 이 값으로 LA를 맞춰, 기록기 플래그에
+  //   따라 LA 카운트가 어긋나던 문제의 단일 진실원. null이면 기존 폴백(dailyTotalCount).
+  int? _serverTodayRideCount;
+  // 세션(현재 라이브) 시작 시점의 서버 오늘 카운트 — 세션 카운트도 서버값에서 파생해
+  //   기록기 플래그 무관하게 맞춘다(session = max(0, 서버오늘 - 베이스라인)).
+  int? _sessionBaselineTodayCount;
+  // [HL-6] 포어 복귀 시 네이티브 기록기 라이브 상태를 채택했는가(OS킬 생존 후 라이딩중 즉시표시).
+  bool _isAdoptedNativeLive = false;
 
   // GPS 튐 탐지용 변수 (정확도/속도 필터링)
   Position? _lastValidationPosition;
@@ -390,6 +399,37 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     try {
       final userId = _userViewModel.user.user_id;
       if (userId == null) return;
+
+      // 0) 🟢 [HL-6] 네이티브 기록기 채택 — OS가 Flutter 엔진을 메모리킬했어도 네이티브 FG 기록기는
+      //    살아서 라이딩을 기록·커밋 중일 수 있다. 포어 복귀 즉시 그 상태를 받아 '라이딩중'으로 띄운다.
+      //    (서버 within_boundary 는 헤드리스에선 안 켜질 수 있어 그걸 기다리지 않고 네이티브를 직접 신뢰)
+      try {
+        final nativeRunning = await RideNativeProbe.running();
+        if (nativeRunning) {
+          final ns = await RideNativeProbe.liveState();
+          // 버튼/표시 즉시 라이브로 — 홈 UI는 within_boundary 로 판정하므로 로컬을 라이브로 세운다.
+          _userViewModel.user.within_boundary = true;
+          _userViewModel.update();
+          _isAdoptedNativeLive = true;
+          // 오늘 라이딩 수 = 서버 DB 확정값(네이티브 커밋 응답에서 수신한 today_ride_count)으로 통일.
+          //   → 서버 = LA(네이티브가 갱신) = 홈 모두 동일. 네이티브가 아직 커밋 전이면(-1) 홈 fetch로 대체.
+          final nt = (ns?['today_ride_count'] is int)
+              ? ns!['today_ride_count'] as int
+              : int.tryParse('${ns?['today_ride_count']}') ?? -1;
+          if (nt >= 0) {
+            _serverTodayRideCount = nt;
+            _sessionBaselineTodayCount ??= nt;
+          }
+          final sn = ns?['slope_name'];
+          if (sn is String && sn.isNotEmpty) _lastSlopeName = sn;
+          // 홈 '오늘의 라이딩' 통계도 서버값으로 새로고침(= 네이티브가 올린 DB 그대로).
+          await fetchResortHome(userId);
+          _dlog('🟢 [resume 네이티브채택] running=true today=$nt slope=$sn → 라이딩중 표시');
+          return; // 네이티브가 기록 소유 → Dart 루프/서버플래그 경로는 타지 않는다(이중기록 방지).
+        }
+      } catch (e) {
+        _dlog('⚠️ [resume 네이티브채택] 조회 실패: $e');
+      }
 
       // 1) 서버 기준 라이브 상태를 로컬에 최신화 → UI(within_boundary 기반) 즉시 반영.
       await _userViewModel.updateUserModel_api(userId);
@@ -769,6 +809,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       final response = await _rankingAPI.createErrorLogBulk(logsToSend);
       if (response.success) {
         _dlog('📤 로그 일괄 전송 완료: ${logsToSend.length}건');
+        // 🎯 LA 오늘 라이딩 수 서버-진실 반영(기록기 플래그 무관 단일 진실원).
+        _applyServerTodayCount(response.data);
         // 🟦 폴리곤 버전 상승 감지 → 라이브 세션 유지한 채 슬로프 핫스왑
         // (어드민 폴리곤 수정이 하루종일 라이브온 기기에도 다음 활주부터 반영)
         try {
@@ -975,8 +1017,21 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
     // iOS와 Android 모두 지원
     if (_liveActivityId == null) return;
 
-    final int today = todayRideCount ?? (resortHomeModel?.dailyTotalCount ?? 0);
-    final int session = sessionRideCount ?? _sessionRideCount;
+    // 오늘 라이딩 수: 서버-진실값(_serverTodayRideCount) 우선 → 명시인자 → 홈 폴백.
+    //   기록기(Dart/네이티브/섀도우) 무관하게 서버 확정값에 맞춘다.
+    final int today = todayRideCount
+        ?? _serverTodayRideCount
+        ?? (resortHomeModel?.dailyTotalCount ?? 0);
+    // 세션 수: 서버 오늘값 - 라이브 시작 시점 베이스라인(둘 다 있을 때). 없으면 기존 클라 카운터.
+    int session;
+    if (sessionRideCount != null) {
+      session = sessionRideCount;
+    } else if (_serverTodayRideCount != null && _sessionBaselineTodayCount != null) {
+      session = _serverTodayRideCount! - _sessionBaselineTodayCount!;
+      if (session < 0) session = 0;
+    } else {
+      session = _sessionRideCount;
+    }
     final String last = lastSlopeName ?? _lastSlopeName;
     final DateTime? rideAt = lastRideAt ?? _lastRideAt;
     final int liveFriends = _getLiveFriendCount();
@@ -1005,6 +1060,22 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
       snowballCount: _snowballCountForLA(),
       goldSnowballCount: _goldSnowballCountForLA(),
     );
+  }
+
+  /// 🎯 서버 응답(커밋/라이브로그)의 today_ride_count를 LA 오늘 라이딩 수로 반영.
+  ///   어느 기록기든 이 단일 진실원으로 LA를 맞춘다. 라이브 중이면 즉시 LA 갱신.
+  ///   세션 베이스라인이 아직 없으면(라이브 시작 직후 첫 응답) 지금 값을 베이스라인으로.
+  void _applyServerTodayCount(dynamic resp) {
+    try {
+      if (resp is! Map) return;
+      final raw = resp['today_ride_count'];
+      if (raw == null) return;                 // 서버가 안 실었으면(배치 다중유저 등) 무시
+      final v = (raw is int) ? raw : int.tryParse('$raw');
+      if (v == null || v < 0) return;
+      _serverTodayRideCount = v;
+      _sessionBaselineTodayCount ??= v;        // 세션 시작 기준점(라이브온 리셋에서 null화)
+      if (_liveActivityId != null) _updateLiveActivity();
+    } catch (_) {}
   }
 
   /// 라이브액티비티에 눈송이를 표시할지 판정.
@@ -2504,6 +2575,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
               final reason = resp?['rejected_reason'] ?? resp?['message'] ?? '알수없음';
               _dlog('[POLY] ⚠️ 커밋됐으나 저장 0건(거부/중복/글리치) — 사유: $reason / resp=$resp');
             }
+            // 🎯 커밋 응답의 today_ride_count(서버 확정값)를 즉시 LA에 반영(기록기 무관 단일 진실원).
+            _applyServerTodayCount(resp);
             // 서버 dailyTotalCount 갱신 후 라이브 액티비티 반영(백그라운드 가드는 _updateLiveActivity 내부)
             fetchResortHome(uid).then((_) => _updateLiveActivity());
           } catch (e) {
@@ -2583,6 +2656,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
 
         // ✅ 세션 변수 초기화
         _sessionRideCount = 0;
+        _serverTodayRideCount = null;        // 라이브오프 → 서버-진실 카운트/베이스라인 리셋
+        _sessionBaselineTodayCount = null;
         _lastSlopeName = '';
         _lastRideAt = null;
         _snowballCooldownUntil.clear(); _snowballEarnedCount = 0; _goldSnowballEarnedCount = 0;
@@ -2717,6 +2792,8 @@ class ResortHomeViewModel extends GetxController with WidgetsBindingObserver {
         _liveOnStartedAt = DateTime.now();
         // 세션 변수 초기화
         _sessionRideCount = 0;
+        _serverTodayRideCount = null;        // 새 세션 → 다음 서버 응답에서 베이스라인 재설정
+        _sessionBaselineTodayCount = null;
         _lastSlopeName = '';
         _lastRideAt = null;
         _previousValidPosition = null; // GPS 보간용 이전 위치 초기화

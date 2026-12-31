@@ -57,10 +57,28 @@ class SeasonPassViewModelWeb extends GetxController {
     await loadHistory();
   }
 
+  // uid 확보 재시도 가드(동시 다발 방지). 인앱 웹뷰는 커스텀토큰 로그인이 비동기라
+  // onInit/인증워커가 돌 때 아직 user_id가 없을 수 있다 → 생길 때까지 폴링해 다시 조회한다.
+  bool _awaitingUid = false;
+
   Future<void> loadStatus() async {
-    final uid = _uid;
-    // uid가 아직 없으면(자동로그인 복원 중) 판별하지 않는다 → statusResolved는 false 유지.
-    if (uid == null) return;
+    var uid = _uid;
+    // uid가 아직 없으면(자동로그인·커스텀토큰 로그인 복원 중) 생길 때까지 바운드 폴링.
+    //   Firebase 인증'됨'과 UserViewModel.user_id 로드 사이 틈에 호출돼도 결국 조회된다.
+    //   (인증상태 워커 재조회만으로는 그 틈을 못 메워 '미결제'로 굳던 버그 수정.)
+    if (uid == null) {
+      if (_awaitingUid) return;      // 이미 폴링 중이면 중복 시작 안 함
+      _awaitingUid = true;
+      try {
+        for (int i = 0; i < 40 && uid == null; i++) {   // 최대 ~20초
+          await Future.delayed(const Duration(milliseconds: 500));
+          uid = _uid;
+        }
+      } finally {
+        _awaitingUid = false;
+      }
+      if (uid == null) return;       // 끝내 비로그인(게스트) → 결제/둘러보기 화면
+    }
     isLoading.value = true;
     try {
       final res = await _api.fetchStatus(userId: uid);

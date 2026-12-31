@@ -94,6 +94,40 @@ object RideCoreJS {
         }
     }
 
+    // ── [HL-5] 라이브 상태형 API — Dart와 동일 메커니즘(영속 Machine에 점 1개씩) ──────
+    //   ⚠️ 상태(JS 전역 _live)를 가지므로 liveReset/liveStep/liveEnd 는 반드시 '같은 스레드'에서
+    //      순서대로 호출해야 한다(QuickJS 컨텍스트 스레드 바인딩). 호출부(FG 서비스)가 단일
+    //      실행자로 직렬화한다. @Synchronized 는 보조 가드.
+    @Synchronized
+    fun liveReset(slopesJson: String, configJson: String): Boolean {
+        val c = ctx
+        if (!loaded || c == null) { lastError = "core not loaded"; return false }
+        return try {
+            c.evaluate("RideCore.liveReset({slopes:$slopesJson, config:$configJson})")
+            true
+        } catch (e: Throwable) { lastError = e.message ?: e.toString(); false }
+    }
+
+    /** 점 1개 투입 → 이번 점으로 '자연 종료된' 활주만 {commits,live} JSON. 없으면 commits:[]. */
+    @Synchronized
+    fun liveStep(pointJson: String): String? {
+        val c = ctx
+        if (!loaded || c == null) { lastError = "core not loaded"; return null }
+        return try {
+            c.evaluate("JSON.stringify(RideCore.liveStep($pointJson))")?.toString()
+        } catch (e: Throwable) { lastError = e.message ?: e.toString(); null }
+    }
+
+    /** 라이브오프 — flush로 마지막 run 닫고 남은 커밋 반환 후 머신 폐기. */
+    @Synchronized
+    fun liveEnd(tMs: Double): String? {
+        val c = ctx
+        if (!loaded || c == null) { lastError = "core not loaded"; return null }
+        return try {
+            c.evaluate("JSON.stringify(RideCore.liveEnd($tMs))")?.toString()
+        } catch (e: Throwable) { lastError = e.message ?: e.toString(); null }
+    }
+
     /** [디바이스 self-test] 합성 하강 1개 → 커밋 1건이면 OK. 기기에서만 확인 가능. */
     fun selfTest(): String {
         val area = JSONObject().put("coordinates", JSONArray().put(

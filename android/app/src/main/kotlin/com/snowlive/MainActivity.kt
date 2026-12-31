@@ -352,6 +352,13 @@ class MainActivity: FlutterActivity() {
                         result.success(msg)
                     }
                     "rideCommitQueueCount" -> result.success(RideCommit.queueCount(applicationContext))
+                    // [HL-6] 포어 복귀 시 Dart가 '네이티브 지금 라이딩중?/오늘수' 를 질의 → 즉시 UI 반영.
+                    "nativeLiveState" -> {
+                        val snap = RideCommit.liveSnapshotForDart().apply {
+                            put("running", RideNativeProbeService.isServiceRunning())
+                        }
+                        result.success(snap.toString())
+                    }
                     else -> result.notImplemented()
                 }
             }

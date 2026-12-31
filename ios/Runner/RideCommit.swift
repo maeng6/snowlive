@@ -18,6 +18,30 @@ final class RideCommit {
     //   누적버퍼를 매 fix마다 다시 judge해도 끝난 활주만 커밋되게 걸러낸다.
     private var sentRuns = Set<String>()
     private let sentLock = NSLock()
+    // [HL-5] 영속 Machine이 매 liveFeed마다 돌려준 '지금' 라이딩 상태(라이브위치 전송용).
+    private var _lastLive: [String: Any]? = nil
+    func lastLiveState() -> [String: Any]? { return _lastLive }
+    // [HL-6 서버진실] 커밋 응답에서 받은 '오늘 라이딩 수'(서버 DB 확정값)와 최근 슬로프명.
+    //   서버=LA=네이티브 통일의 단일 진실원. 커밋할 때마다 갱신 → LA/홈이 이 값을 따른다.
+    private let truthLock = NSLock()
+    private var _serverToday: Int = -1
+    private var _serverSlope: String = ""
+    private var _sessionCommits: Int = 0   // 이번 라이브 세션에서 성공 커밋한 활주 수
+    /// [HL-6] 포어 복귀 시 Dart가 읽는 '지금 네이티브 라이브 상태' 스냅샷.
+    ///   running은 프로브가 판단(여기선 라이딩상태/서버수치만). Dart가 이걸로 라이딩중 UI·오늘수 동기화.
+    func liveSnapshotForDart() -> [String: Any] {
+        truthLock.lock(); let today = _serverToday; let slope = _serverSlope; let sess = _sessionCommits; truthLock.unlock()
+        let live = _lastLive
+        let riding = (live?["is_riding"] as? Bool) ?? false
+        let sid = (live?["slope_id"] as? NSNumber)?.intValue ?? -1
+        return [
+            "is_riding": riding,
+            "slope_id": sid,
+            "slope_name": slope,
+            "today_ride_count": today,     // -1 = 아직 커밋/응답 없음
+            "session_ride_count": sess,
+        ]
+    }
     // [HL-5 눈송이] id별 쿨다운(획득시각까지 ms) + 세션키 + 세션 수집 카운트(LA 표시용).
     private var snowballCooldown = [Int: Double]()
     private var snowballSessionKey = ""
@@ -29,6 +53,7 @@ final class RideCommit {
         snowLock.lock(); snowballCooldown.removeAll()
         snowballWhiteCount = 0; snowballGoldCount = 0
         snowballSessionKey = String(Int64(Date().timeIntervalSince1970 * 1000)); snowLock.unlock()
+        truthLock.lock(); _serverToday = -1; _serverSlope = ""; _sessionCommits = 0; truthLock.unlock()
     }
 
     private let laSnapFile = "ride_la_snapshot.json"
@@ -67,6 +92,18 @@ final class RideCommit {
                 goldSnowballCount: gold)
             Task { await activity.update(using: state) }
         }
+    }
+    /// [HL-6 서버진실] 커밋 응답의 오늘수·최근슬로프를 LA 스냅샷에 머지 후 LA를 갱신.
+    ///   스냅샷/ activity 없으면 조용히 스킵(헤드리스에서 LA가 아직 없을 수 있음 — 안전).
+    private func applyServerTruthToLA() {
+        truthLock.lock(); let today = _serverToday; let slope = _serverSlope; let sess = _sessionCommits; truthLock.unlock()
+        var snap = readLaSnapshot() ?? [:]
+        if today >= 0 { snap["today_ride_count"] = today }
+        if !slope.isEmpty { snap["last_slope_name"] = slope }
+        snap["session_ride_count"] = sess
+        if let d = try? JSONSerialization.data(withJSONObject: snap),
+           let s = String(data: d, encoding: .utf8) { _ = saveLaSnapshot(s) }
+        updateLiveActivitySnowball()   // 스냅샷(갱신된 오늘수/슬로프) + 네이티브 눈송이로 LA 푸시
     }
     private func runKey(_ c: [String: Any]) -> String {
         let sid = (c["slope_id"] as? NSNumber)?.intValue ?? -1
@@ -208,13 +245,26 @@ final class RideCommit {
         let deviceId = (st?["device_id"] as? String)?.isEmpty == false ? (st?["device_id"] as? String) : nil
         let base = baseURL(st)
         var sent = 0, queued = 0, dropped = 0, anyOk = false
+        var lastData: [String: Any]? = nil
         for session in commits {
-            let (oc, _) = sendSessions(base, userId, deviceId, [session])
+            let (oc, data) = sendSessions(base, userId, deviceId, [session])
             switch oc {
-            case .ok: sent += 1; anyOk = true
+            case .ok: sent += 1; anyOk = true; if data != nil { lastData = data }
             case .rejected: dropped += 1
             case .transient: enqueue(session); queued += 1
             }
+        }
+        // [HL-6 서버진실] 커밋 응답의 today_ride_count·latest_slope_fullname → LA/네이티브상태 단일 진실원.
+        //   서버 DB에 확정된 값을 그대로 LA에 반영 → 서버=LA=네이티브 통일(헤드리스에서도).
+        if let d = lastData {
+            let today = (d["today_ride_count"] as? NSNumber)?.intValue ?? -1
+            let slope = (d["latest_slope_fullname"] as? String) ?? ""
+            truthLock.lock()
+            if today >= 0 { _serverToday = today }
+            if !slope.isEmpty { _serverSlope = slope }
+            _sessionCommits += sent
+            truthLock.unlock()
+            applyServerTruthToLA()
         }
         if anyOk { _ = drainQueue() }
         return "commit sent=\(sent) queued=\(queued) dropped=\(dropped)"
@@ -266,13 +316,54 @@ final class RideCommit {
         return dir.appendingPathComponent("ride_core/core.js").path
     }
 
+    // MARK: [HL-5] 라이브 상태형 기록 — Dart와 '동일 메커니즘'(영속 Machine에 점 1개씩)
+    //   liveStart(세션시작) → 매 fix liveFeed(점1개) → liveFinish(라이브오프).
+    //   ⚠️ 코어 컨텍스트가 상태를 들고 있으므로 호출부(프로브)가 단일 serial 큐로 순서대로 호출.
+    //   loadFile은 컨텍스트를 새로 만들어 머신을 날리므로 liveStart에서만 로드.
+
+    @discardableResult
+    func liveStart() -> String {
+        guard let st = readState() else { return "live SKIP: no shared_state" }
+        if (st["native_recorder"] as? Bool) != true { return "live SKIP: native_recorder off" }
+        let slopes = (st["slopes"] as? [Any]) ?? []
+        if slopes.isEmpty { return "live SKIP: no slopes" }
+        let config = (st["config"] as? [String: Any]) ?? [:]
+        if !RideCoreJS.shared.loadFile(path: coreJsPath()) {
+            return "live FAIL core load: \(RideCoreJS.shared.lastError)"
+        }
+        sentLock.lock(); sentRuns.removeAll(); sentLock.unlock()
+        _lastLive = nil
+        return RideCoreJS.shared.liveReset(slopes: slopes, config: config) ? "live start ok" : "live FAIL reset"
+    }
+
+    /// 점 1개 투입 → 자연 종료된 활주만 즉시 커밋(Dart onCommit과 동일).
+    @discardableResult
+    func liveFeed(_ point: [String: Any]) -> String {
+        guard let st = readState() else { return "live SKIP: no shared_state" }
+        if (st["native_recorder"] as? Bool) != true { return "live SKIP: native_recorder off" }
+        guard let out = RideCoreJS.shared.liveStep(point) else { return "live step FAIL: \(RideCoreJS.shared.lastError)" }
+        _lastLive = out["live"] as? [String: Any]
+        guard let commits = out["commits"] as? [[String: Any]], !commits.isEmpty else { return "live: 0" }
+        return "live new=\(commits.count) → \(commitCommits(commits))"
+    }
+
+    /// 라이브오프 — flush로 마지막 run 닫고 남은 커밋 전송 후 머신 폐기.
+    @discardableResult
+    func liveFinish(_ tMs: Double) -> String {
+        guard let st = readState() else { return "live SKIP: no shared_state" }
+        if (st["native_recorder"] as? Bool) != true { return "live SKIP: native_recorder off" }
+        guard let out = RideCoreJS.shared.liveEnd(tMs) else { return "live end FAIL: \(RideCoreJS.shared.lastError)" }
+        guard let commits = out["commits"] as? [[String: Any]], !commits.isEmpty else { return "live end: 0" }
+        return "live end new=\(commits.count) → \(commitCommits(commits))"
+    }
+
     /// [HL-4d] 네이티브 기록 '발사' — 버퍼 좌표를 코어로 판별해 commit-ride로 올린다.
     /// 프로브(CLLocationManager)가 라이브오프 때 쌓아둔 점을 넘긴다.
     /// ⚠️ 이중커밋 방지: 공유상태 native_recorder=true 일 때만 실제 발사(기본 false → 조용히 패스).
     /// ⚠️ 네트워크(세마포어) 포함 → 백그라운드 큐에서 호출.
     /// points = [{lat,lng,t(ms),alt}].
     @discardableResult
-    func judgeAndCommit(points: [[String: Any]]) -> String {
+    func judgeAndCommit(points: [[String: Any]], live: Bool = false) -> String {
         guard let st = readState() else { return "judge SKIP: no shared_state" }
         if (st["native_recorder"] as? Bool) != true { return "judge SKIP: native_recorder off" }
         guard points.count >= 2 else { return "judge SKIP: points=\(points.count)" }
@@ -284,7 +375,11 @@ final class RideCommit {
                 return "judge FAIL core load: \(RideCoreJS.shared.lastError)"
             }
         }
-        guard let out = RideCoreJS.shared.judge(["slopes": slopes, "config": config, "points": points]) else {
+        // live=true(라이브 중 반복 judge): 코어가 진행 중 활주를 flush(강제종료)하지 않도록 → 자연 종료된
+        //   활주만 커밋(부분조각 커밋 방지). live=false(라이브오프)에선 flush로 마지막 run까지 닫는다.
+        var input: [String: Any] = ["slopes": slopes, "config": config, "points": points]
+        if live { input["live"] = true }
+        guard let out = RideCoreJS.shared.judge(input) else {
             return "judge FAIL: \(RideCoreJS.shared.lastError)"
         }
         guard let commits = out["commits"] as? [[String: Any]], !commits.isEmpty else {

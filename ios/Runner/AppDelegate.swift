@@ -175,6 +175,12 @@ import MetricKit  // iOS 백그라운드 종료사유 측정(안드로이드 get
         result(msg)
       case "rideCommitQueueCount":
         result(RideCommit.shared.queueCount())
+      case "nativeLiveState":
+        // [HL-6] 포어 복귀 시 Dart가 '네이티브 지금 라이딩중?/오늘수' 를 질의 → 즉시 UI 반영.
+        var snap = RideCommit.shared.liveSnapshotForDart()
+        snap["running"] = RideNativeProbe.shared.running
+        if let d = try? JSONSerialization.data(withJSONObject: snap),
+           let s = String(data: d, encoding: .utf8) { result(s) } else { result("{}") }
       default: result(FlutterMethodNotImplemented)
       }
     }

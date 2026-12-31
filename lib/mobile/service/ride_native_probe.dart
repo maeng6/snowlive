@@ -33,6 +33,20 @@ class RideNativeProbe {
 
   static Future<bool> running() async => (await _safe<bool>('probeRunning')) ?? false;
 
+  /// [HL-6] 네이티브 '지금 라이브 상태' 질의 — 포어 복귀 시 Dart가 라이딩중 UI·오늘수를 즉시 동기화.
+  ///   반환: {running, is_riding, slope_id, slope_name, today_ride_count(-1=미확정), session_ride_count}.
+  ///   채널 미구현/오류면 null.
+  static Future<Map<String, dynamic>?> liveState() async {
+    try {
+      final s = await _ch.invokeMethod<String>('nativeLiveState');
+      if (s == null || s.isEmpty) return null;
+      final m = jsonDecode(s);
+      return m is Map ? Map<String, dynamic>.from(m) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 누적된 생존 로그 전체(텍스트). FIX[BG]/FIX[FG]/START/RESUME/STOP 줄이 시간순으로 쌓인다.
   static Future<String> read() async {
     final s = await _safe<String>('readProbe');

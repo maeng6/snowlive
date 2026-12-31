@@ -29,7 +29,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.0.2'; // 세션판별 코어. 변경 시 0.0.1→0.0.2…로 올림(서버에서 수정·배포).
+  var VERSION = '0.0.3'; // 세션판별 코어. 변경 시 0.0.1→0.0.2…로 올림(서버에서 수정·배포).
   var EARTH_R = 6371000.0;
   var DEG = Math.PI / 180;
 
@@ -571,7 +571,10 @@
     }
     var lastT = pts.length ? pts[pts.length - 1].t : 0;
     var live = m.liveState();   // flush 전 '지금' 상태(라이브위치용) — commits 판정엔 영향 없음
-    m.flush(lastT);
+    // [HL-5] input.live=true(라이브 중 반복 judge)면 flush(진행 중 활주 강제종료)를 하지 않는다.
+    //   → commits[]엔 '자연 종료된(슬로프 이탈) 활주'만 담겨, 진행 중 run이 부분조각으로
+    //     커밋되는 사고를 막는다. 라이브오프(세션종료)에서만 live 없이 호출해 마지막 run을 닫는다.
+    if (!input.live) m.flush(lastT);
     return { version: VERSION, commits: m.commits, logs: m.logs, live: live };
   }
 
@@ -584,12 +587,44 @@
   // Dart DateTime.toUtc().toIso8601String() 와 바이트 일치(밀리초 .mmm 유지).
   function isoUtc(ms) { return new Date(ms).toISOString(); }
 
+  // ── [HL-5] 라이브 상태형 API (Dart와 '동일 메커니즘') ───────────────────────
+  // Dart(polygon_session_machine.dart)처럼 **영속 Machine 1개**에 점을 하나씩 onPoint 하고,
+  // run이 자연 종료(슬로프 이탈)될 때 commits[]에 쌓인 '새로 끝난 활주'만 드레인해 돌려준다.
+  // 네이티브(QuickJS/JSCore)가 매 fix마다 liveStep을 호출 → 전체버퍼 재judge·강제flush 없이
+  // Dart와 똑같이 per-run 커밋. liveEnd(라이브오프)에서만 flush로 마지막 run을 닫는다.
+  var _live = null;      // { m: Machine, drained: int }
+  function liveReset(input) {
+    _live = { m: new Machine(input.slopes || [], input.config || {}), drained: 0 };
+    return { version: VERSION, ok: true };
+  }
+  function _liveDrain() {
+    var m = _live.m;
+    var fresh = m.commits.slice(_live.drained);
+    _live.drained = m.commits.length;
+    return { version: VERSION, commits: fresh, live: m.liveState() };
+  }
+  function liveStep(p) {
+    if (!_live) return { version: VERSION, commits: [], live: null };
+    _live.m.onPoint(p.lat, p.lng, p.t, (p.alt == null ? null : p.alt));
+    return _liveDrain();   // 이번 점으로 '자연 종료'된 활주만(없으면 빈 배열)
+  }
+  function liveEnd(t) {
+    if (!_live) return { version: VERSION, commits: [], live: null };
+    _live.m.flush(t);
+    var out = _liveDrain();
+    _live = null;
+    return out;
+  }
+
   var api = {
     VERSION: VERSION,
     DEFAULT_CONFIG: DEFAULT_CONFIG,
     Machine: Machine,
     SlopePoly: SlopePoly,
     judge: judge,
+    liveReset: liveReset,
+    liveStep: liveStep,
+    liveEnd: liveEnd,
     metersBetween: metersBetween
   };
 
