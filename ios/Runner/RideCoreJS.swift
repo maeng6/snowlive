@@ -69,8 +69,13 @@ final class RideCoreJS {
     //   ⚠️ JSContext는 스레드 바인딩 → liveReset/liveStep/liveEnd는 같은 serial 큐에서만 호출.
     func liveReset(slopes: [Any], config: [String: Any]) -> Bool {
         guard loaded, let rc = ctx.objectForKeyedSubscript("RideCore") else { lastError = "core not loaded"; return false }
-        rc.invokeMethod("liveReset", withArguments: [["slopes": slopes, "config": config]])
-        return true
+        lastError = ""
+        // 코어에 liveReset이 없으면(구버전) invokeMethod가 예외 → exceptionHandler가 lastError 세팅.
+        //   무조건 true 반환하던 과거 버그(="live start ok" 거짓보고) 수정 → 실제 성공만 true.
+        let res = rc.invokeMethod("liveReset", withArguments: [["slopes": slopes, "config": config]])
+        if !lastError.isEmpty { return false }
+        if let r = res, !r.isUndefined, r.objectForKeyedSubscript("ok")?.toBool() == true { return true }
+        return lastError.isEmpty  // ok 키가 없어도 예외 없으면 성공으로 간주(하위호환)
     }
     /// 점 1개 투입 → {commits, live}. 이번 점으로 자연 종료된 활주만.
     func liveStep(_ point: [String: Any]) -> [String: Any]? {

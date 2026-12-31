@@ -66,24 +66,36 @@ class RideCoreSource {
       }
     }
 
-    // 2) 기존 캐시(last-good) 사용
+    // 2) 🟢 번들 우선 — 이 앱빌드와 함께 검증·배포된 번들 코어가 '클라 기본'이다. 디스크 캐시가
+    //    비었거나 / live API(liveStep)가 없거나 / 번들과 버전이 다르면 **번들로 덮어쓴다**.
+    //    (과거: 캐시가 있으면 무조건 캐시를 써서 구버전 0.0.2 캐시가 번들/서버 0.0.3을 영원히
+    //     막던 함정 → 네이티브가 liveReset/liveStep 못 찾아 커밋 0. 이 블록이 근본 수정.)
+    //    서버가 '더 새 버전'을 줄 때만 위 1)에서 서버본으로 교체된다.
+    try {
+      final bundled = await rootBundle.loadString(_bundledAsset);
+      final bver = _extractVersion(bundled);
+      String cacheContent = '';
+      try {
+        if (await jsFile.exists()) cacheContent = await jsFile.readAsString();
+      } catch (_) {}
+      final cacheHasLive = cacheContent.contains('liveStep');
+      final staleOrMissing = cacheContent.isEmpty ||
+          !cacheHasLive ||
+          _extractVersion(cacheContent) != bver;
+      if (staleOrMissing) {
+        await jsFile.writeAsString(bundled, flush: true);
+        await verFile.writeAsString(bver, flush: true);
+        return RideCoreResolved(bver, jsFile.path, 'bundled');
+      }
+    } catch (_) {}
+
+    // 3) 캐시(번들과 동일 버전·live API 보유) 그대로 사용
     try {
       if (await jsFile.exists() && cachedVer.isNotEmpty) {
         return RideCoreResolved(cachedVer, jsFile.path, 'cache');
       }
     } catch (_) {}
-
-    // 3) 번들 fallback → 캐시에 심어 네이티브가 항상 읽게
-    try {
-      final bundled = await rootBundle.loadString(_bundledAsset);
-      await jsFile.writeAsString(bundled, flush: true);
-      final bver = _extractVersion(bundled);
-      await verFile.writeAsString(bver, flush: true);
-      return RideCoreResolved(bver, jsFile.path, 'bundled');
-    } catch (_) {
-      // 번들 로드까지 실패하면(이론상 없음) 빈 결과 — 네이티브는 기록 보류(크래시 금지)
-      return RideCoreResolved('', jsFile.path, 'none');
-    }
+    return RideCoreResolved('', jsFile.path, 'none');
   }
 
   static String _extractVersion(String js) {
