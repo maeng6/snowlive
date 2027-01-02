@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
+import 'package:com.snowlive/core/widget/ride/ride_save_profile.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_track_painter.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
@@ -23,6 +24,8 @@ Future<RideVideoResult> exportRideVideo({
 }) async {
   try {
     final total = fps * durationSec;
+    final header = await RideSaveHeader.load();
+    var outH = size;
     final dir = await getTemporaryDirectory();
     final rawPath = '${dir.path}/ride_${detail.ridingTrackId}.rgba';
     final raw = File(rawPath);
@@ -30,20 +33,22 @@ Future<RideVideoResult> exportRideVideo({
 
     for (int i = 0; i < total; i++) {
       final p = (i + 1) / total;
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      RideTrackPainter(
+      final img = await composeRideSaveImage(
+        width: size,
+        bodyHeight: size,
+        k: size / 375,
+        header: header,
+        paintBody: (canvas) => RideTrackPainter(
         detail: detail,
         progress: p,
         showMovingMarker: true,
         showGpsPoints: false, // 영상 궤적엔 점 미표시
         smooth: true, // 5배 보간으로 부드럽게
-      ).paint(canvas, Size(size.toDouble(), size.toDouble()));
-      final picture = recorder.endRecording();
-      final img = await picture.toImage(size, size);
+        ).paint(canvas, Size(size.toDouble(), size.toDouble())),
+      );
+      outH = img.height;
       final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
       img.dispose();
-      picture.dispose();
       if (bd != null) sink.add(bd.buffer.asUint8List());
     }
     await sink.flush();
@@ -51,7 +56,7 @@ Future<RideVideoResult> exportRideVideo({
 
     final outPath = '${dir.path}/snowlive_track_${detail.ridingTrackId}.mp4';
     final cmd =
-        '-y -f rawvideo -pixel_format rgba -video_size ${size}x$size -framerate $fps '
+        '-y -f rawvideo -pixel_format rgba -video_size ${size}x$outH -framerate $fps '
         '-i "$rawPath" -c:v libx264 -b:v 6M -pix_fmt yuv420p "$outPath"';
     final session = await FFmpegKit.execute(cmd);
     final rc = await session.getReturnCode();

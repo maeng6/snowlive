@@ -10,6 +10,8 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:com.snowlive/core/viewmodel/vm_user.dart';
+import 'package:get/get.dart';
 import 'package:image/image.dart' as img;
 import 'package:web/web.dart' as web;
 
@@ -61,6 +63,21 @@ external set _snSaveTitleJs(JSAny? v);
 void setCaptureSaveTitle(String title) {
   try {
     _snSaveTitleJs = title.isEmpty ? null : title.toJS;
+  } catch (_) {}
+}
+
+@JS('snowlivePrepareSaveProfile')
+external JSPromise<JSAny?> _prepareSaveProfile(String name, String url);
+
+/// 저장본 왼쪽 위에 찍을 내 프로필(사진·닉네임)을 미리 받아 둔다. 로그인 정보가 없으면 비운다.
+/// 화면을 열 때 한 번, 저장 직전에 한 번 부른다(같은 프로필이면 받아 둔 것을 그대로 쓴다).
+Future<void> prepareCaptureSaveProfile() async {
+  try {
+    final user = Get.find<UserViewModel>().user;
+    final name = '${user.display_name ?? ''}'.trim();
+    final thumb = '${user.profile_image_url_user_thumb ?? ''}';
+    final url = thumb.isNotEmpty ? thumb : '${user.profile_image_url_user ?? ''}';
+    await _prepareSaveProfile(name, url).toDart;
   } catch (_) {}
 }
 

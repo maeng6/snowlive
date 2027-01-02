@@ -123,6 +123,8 @@ class _DataLabMultiRouteFullViewWebState
   @override
   void initState() {
     super.initState();
+    // 저장본에 찍을 내 프로필 사진을 미리 받아 둔다(저장 누른 뒤 기다림을 줄인다).
+    prepareCaptureSaveProfile();
     final p = Get.parameters;
     _from = DateTime.tryParse(p['from'] ?? '');
     _to = DateTime.tryParse(p['to'] ?? '');
@@ -697,9 +699,13 @@ class _DataLabMultiRouteFullViewWebState
       // 지표 위 '스키장 · 슬로프'(경로 보기와 같은 자리). 안 넣으면 직전에 본
       // 경로 보기의 제목이 남아 찍힌다.
       setCaptureSaveTitle(_titleText);
+      await prepareCaptureSaveProfile();
       if (video) {
         final bytes = await captureMultiRouteGif(_lines,
-            showTurns: false, showRadius: false, metricLines: metricLines);
+            showTurns: false,
+              showRadius: false,
+              metricLines: metricLines,
+              title: _titleText);
         await saveWebBytesToDevice(
             bytes: bytes,
             filename: 'snowlive_routes_$stamp.gif',
@@ -712,7 +718,10 @@ class _DataLabMultiRouteFullViewWebState
           bytes = await captureRouteMapPng();
         } catch (_) {
           bytes = await captureMultiRoutePng(_lines,
-              showTurns: false, showRadius: false, metricLines: metricLines);
+              showTurns: false,
+              showRadius: false,
+              metricLines: metricLines,
+              title: _titleText);
         }
         if (!mounted) return;
         final fn = 'snowlive_routes_$stamp.png';

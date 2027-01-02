@@ -5,6 +5,7 @@ import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
 import 'package:com.snowlive/core/widget/ride/ride_image_save.dart';
+import 'package:com.snowlive/core/widget/ride/ride_save_profile.dart';
 import 'package:com.snowlive/core/widget/ride/ride_video_export.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_charts_painter.dart';
 import 'package:com.snowlive/core/widget/ride/w_ride_route_3d_view.dart';
@@ -142,7 +143,16 @@ class _RideDetailViewState extends State<RideDetailView>
       final boundary = _captureKey.currentContext?.findRenderObject()
           as RenderRepaintBoundary?;
       if (boundary == null) return;
-      final image = await boundary.toImage(pixelRatio: 2.5);
+      const k = 2.5;
+      final track = await boundary.toImage(pixelRatio: k);
+      final image = await composeRideSaveImage(
+        width: track.width,
+        bodyHeight: track.height,
+        k: k,
+        header: await RideSaveHeader.load(),
+        paintBody: (c) => c.drawImage(track, Offset.zero, Paint()),
+      );
+      track.dispose();
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) return;
       final png = bytes.buffer.asUint8List();

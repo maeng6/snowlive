@@ -15,6 +15,7 @@ import 'package:pointer_interceptor/pointer_interceptor.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_terrain3d.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_metrics_web.dart';
 import 'package:com.snowlive/web/view/seasonpass/w_dataLab_style_web.dart';
+import 'package:com.snowlive/core/widget/ride/ride_save_profile.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/kakao_ride_map.dart';
@@ -229,36 +230,37 @@ class _DataLabRouteCanvasState extends State<DataLabRouteCanvas>
             ListenableBuilder(
               listenable: cc,
               builder: (_, __) {
-                if (!cc.active) return const SizedBox.shrink();
+                final header = cc.header;
+                if (!cc.active || header == null) {
+                  return const SizedBox.shrink();
+                }
+                // 검은 배경이라 칩 바탕이 안 보이므로 지표는 글자만 둔다.
+                final left = cc.metricsLeft;
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    // 제목 + 지표 — 여백은 지도 · 지형 3D 저장본과 같은 위 30 · 좌우 20.
-                    // 검은 배경이라 칩 바탕이 안 보이므로 글자만 제목 왼쪽 끝에 맞춘다.
-                    if (widget.saveMetrics.isNotEmpty ||
-                        widget.saveTitle.isNotEmpty)
+                    CustomPaint(painter: RideSaveHeaderPainter(header)),
+                    Positioned(
+                      right: RideSaveHeader.side,
+                      top: 50,
+                      child: DataLabMetricOverlay(
+                        record: widget.detail.record,
+                        metrics: const {},
+                        title: widget.saveTitle,
+                      ),
+                    ),
+                    if (widget.saveMetrics.isNotEmpty)
                       Positioned(
-                        left: 20,
-                        top: 30,
+                        left: left ? RideSaveHeader.side : null,
+                        right: left ? null : RideSaveHeader.side,
+                        top: left ? (header.hasProfile ? 60 : 20) : 86,
                         child: DataLabMetricOverlay(
                           record: widget.detail.record,
                           metrics: widget.saveMetrics,
-                          alignEnd: false,
-                          title: widget.saveTitle,
-                          titleGap: 20,
+                          alignEnd: !left,
                           plain: true,
                         ),
                       ),
-                    // 스노우라이브 로고 — 오른쪽 위, 제목과 세로 가운데(남색 배경이라 흰 로고).
-                    const Positioned(
-                      right: 20,
-                      top:
-                          30 +
-                          (kDataLabMetricTitleH -
-                                  kDataLabBrandLogoMobileW * 33 / 292) /
-                              2,
-                      child: DataLabBrandLogo(width: kDataLabBrandLogoMobileW),
-                    ),
                   ],
                 );
               },

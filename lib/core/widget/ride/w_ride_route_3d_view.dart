@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:com.snowlive/core/widget/ride/ride_save_profile.dart';
 import 'package:com.snowlive/core/data/snowliveDesignStyle.dart';
 import 'package:com.snowlive/core/model/m_rideDetail.dart';
 import 'package:com.snowlive/core/widget/ride/ride_playback_bar.dart';
@@ -24,7 +25,23 @@ class RideRouteCaptureController extends ChangeNotifier {
   bool get active => _active;
   double get progress => _progress;
 
+  /// 저장본 윗줄(프로필·로고). null이면 저장용 글자를 아직 그리지 않는다(지표 자리를 재는 중).
+  RideSaveHeader? get header => _header;
+  RideSaveHeader? _header;
+
+  /// 지표를 왼쪽(프로필 아래)에 둘지. 기본은 오른쪽(로고·슬로프명 아래).
+  bool get metricsLeft => _metricsLeft;
+  bool _metricsLeft = false;
+
+  void showLabels(RideSaveHeader header, {required bool metricsLeft}) {
+    _header = header;
+    _metricsLeft = metricsLeft;
+    notifyListeners();
+  }
+
   void begin() {
+    _header = null;
+    _metricsLeft = false;
     _active = true;
     notifyListeners();
   }

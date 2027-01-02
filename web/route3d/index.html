@@ -1116,38 +1116,88 @@ function drawHud(){
   } else {
     window._snTimeRect = null;
   }
-  // 저장(캡처) 중에만 화면과 같은 자리로 — 지표 칩(왼쪽 위) + 로고(오른쪽 위).
+  // 저장(캡처) 중에만 — 맵 스타일 저장본과 같은 배치: 왼쪽 위 프로필, 오른쪽 위 로고·슬로프명·지표.
   // 앱(모바일 인앱)에선 뷰어가 로고를 안 그리므로(noLogo) 캡처엔 여기서 로고를 넣어야 한다.
   if (_recCap){
-    if ((_saveMetrics && _saveMetrics.length) || _saveTitle) drawSaveMetrics(c, W);
-    if (noLogo && logoInk){   // 모바일 화면과 같은 폭 132, 제목 줄과 세로 가운데
+    if (SHOW_TERRAIN) drawSaveShade(c, W);
+    drawSaveProfile(c, W);
+    if (noLogo && logoInk){   // 폭 132, 프로필과 세로 가운데
       const lw = 132, lh = lw * LOGO_H / LOGO_W;
-      c.drawImage(logoInk, W - SAVE_SIDE - lw, SAVE_TOP + (SAVE_TITLE_H - lh)/2, lw, lh);
+      c.drawImage(logoInk, W - SAVE_SIDE - lw, SAVE_MID - lh/2, lw, lh);
     }
+    if ((_saveMetrics && _saveMetrics.length) || _saveTitle) drawSaveMetrics(c, W, cy - r - 3);
   }
 }
-// 저장본 여백(위 30 · 좌우 20)과 모양 — 글자·칩은 모바일 화면(DataLabMetricOverlay)과 같다.
-const SAVE_TOP = 30, SAVE_SIDE = 20, SAVE_TITLE_H = 20;
-function drawSaveMetrics(c, W){
-  const fs=12, padH=10, chipH=29, gap=4, m=SAVE_SIDE, ig=8;
-  c.textBaseline='middle'; let y=SAVE_TOP;
-  // 스키장 · 슬로프명 — 로고와 같은 색: 밝은 눈밭이면 검정(그림자 없음), 지형이 없으면 흰색.
-  if (_saveTitle){
-    c.textBaseline='alphabetic'; c.textAlign='left';
-    if (!SHOW_TERRAIN){ c.shadowColor='rgba(0,0,0,0.5)'; c.shadowBlur=4; c.shadowOffsetY=1; }
-    c.font=`700 16px ${HUD_FONT}`; c.fillStyle=SHOW_TERRAIN ? '#111111' : '#fff';
-    const tm=c.measureText(_saveTitle);
-    c.fillText(_saveTitle, m, y + SAVE_TITLE_H/2 + (tm.actualBoundingBoxAscent - tm.actualBoundingBoxDescent)/2);
-    c.shadowColor='transparent'; c.shadowBlur=0; c.shadowOffsetY=0;
-    c.textBaseline='middle';
-    y += SAVE_TITLE_H + 20;
+// 저장본 좌우 여백 20 · 프로필·로고 줄의 세로 가운데 32. 글자·칩 모양은 맵 스타일 저장본(index.html)과 같다.
+const SAVE_SIDE = 20, SAVE_MID = 32;
+// 위쪽 음영 — 눈밭(#B5BBC5)과 하늘(#C5CCD7)에 묻히는 옅은 회청색.
+function drawSaveShade(c, W){
+  const h = 170, g = c.createLinearGradient(0, 0, 0, h);
+  for (const [o, a] of [[0,.92],[.33,.8],[.5,.62],[.66,.38],[.83,.15],[1,0]]) g.addColorStop(o, `rgba(206,213,224,${a})`);
+  c.fillStyle = g; c.fillRect(0, 0, W, h);
+}
+// 글자를 줄 가운데에 맞추는 기준선. 글자마다 높이가 달라 흔들리지 않게 '가'로 잰다.
+function midBase(c, y){ const m = c.measureText('가'); return y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent)/2; }
+function saveShadow(c, on){ c.shadowColor = on ? 'rgba(0,0,0,0.5)' : 'transparent'; c.shadowBlur = on ? 4 : 0; c.shadowOffsetY = on ? 1 : 0; }
+// 프로필은 부모 페이지가 저장 직전에 받아 둔 것(snowlivePrepareSaveProfile)을 그대로 쓴다.
+function saveProfile(){ try{ const p = parent._snSaveProfile; return p && p.name ? p : null; }catch(_){ return null; } }
+function drawSaveProfile(c, W){
+  const pf = saveProfile(); if (!pf) return;
+  const im = pf.img, r = 12, cx = SAVE_SIDE + r, cy = SAVE_MID; let x = SAVE_SIDE;
+  c.save();
+  if (im && im.naturalWidth){
+    c.beginPath(); c.arc(cx, cy, r + 1, 0, Math.PI*2); c.fillStyle = '#fff'; c.fill();
+    c.save(); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI*2); c.clip();
+    const s = Math.min(im.naturalWidth, im.naturalHeight); c.imageSmoothingQuality = 'high';
+    c.drawImage(im, (im.naturalWidth - s)/2, (im.naturalHeight - s)/2, s, s, cx - r, cy - r, r*2, r*2);
+    c.restore(); x = 53;
   }
+  c.font = `700 18px ${HUD_FONT}`; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  // 로고(오른쪽 20 + 폭 132) 앞 12까지만 쓰고, 넘치면 …으로 줄인다.
+  const maxW = W - (SAVE_SIDE + 132 + 12) - x, chars = Array.from(pf.name); let t = pf.name;
+  while (chars.length > 1 && c.measureText(t).width > maxW){ chars.pop(); t = chars.join('').trim() + '…'; }
+  saveShadow(c, !SHOW_TERRAIN); c.fillStyle = SHOW_TERRAIN ? '#111111' : '#fff';
+  c.fillText(t, x, midBase(c, cy)); c.restore();
+}
+// 로고 아래 오른쪽 정렬로 슬로프명(위 50·줄 20), 지표 칩(위 86부터). 칩이 속도계(윗변 gaugeTop)까지
+// 내려오거나 경로를 가리면 지표만 왼쪽 프로필 아래로 옮긴다. 영상 도중 자리가 바뀌지 않게 첫 프레임에서 한 번만 정한다.
+let _saveLeft = null;
+const _sv = new THREE.Vector3();
+function pickSaveSide(metrics, W, yR, yL, gaugeTop){
+  const n = metrics.length, H = innerHeight, colH = n*33 - 4, CHIP_W = 128;   // 가장 넓은 칩(최고속도) 폭
+  if (!n) return false;
+  if (yR + colH > gaugeTop - 12) return true;
+  if (FOLLOW) return false;   // 추적 카메라는 라이더가 늘 가운데 아래에 있다
+  let nR = 0, nL = 0;
+  for (const p of r3){
+    _sv.copy(p).project(camera); if (_sv.z > 1) continue;
+    const x = (_sv.x + 1)/2*W, y = (1 - _sv.y)/2*H;
+    // 라이더는 발밑 점에서 위로 30쯤 올라온다 → 칩 아래로 그만큼 여유를 둔다.
+    if (x > W - SAVE_SIDE - CHIP_W - 8 && y > yR - 6 && y < yR + colH + 34) nR++;
+    if (x < SAVE_SIDE + CHIP_W + 8 && y > yL - 6 && y < yL + colH + 34) nL++;
+  }
+  return nR > 0 && nL < nR;
+}
+function drawSaveMetrics(c, W, gaugeTop){
+  const fs=12, padH=10, chipH=29, gap=4, right=W-SAVE_SIDE, ig=8;
+  // 밝은 눈밭이면 검정(그림자 없음), 지형이 없으면 흰색.
+  if (_saveTitle){
+    c.font=`700 16px ${HUD_FONT}`; c.textBaseline='alphabetic'; c.textAlign='right';
+    saveShadow(c, !SHOW_TERRAIN); c.fillStyle=SHOW_TERRAIN ? '#111111' : '#fff';
+    c.fillText(_saveTitle, right, midBase(c, 60)); saveShadow(c, false);
+    c.textAlign='left';   // 속도계 글자가 왼쪽 기준으로 그려지므로 되돌린다
+  }
+  c.textBaseline='middle';
   const metrics = _saveMetrics || [];
+  let y=_saveTitle ? 86 : 60;
+  const yL = saveProfile() ? 60 : 20;
+  if (_saveLeft === null) _saveLeft = pickSaveSide(metrics, W, y, yL, gaugeTop);
+  const onLeft = _saveLeft; if (onLeft) y = yL;
   for (let i=0;i<metrics.length;i++){
     const label=(metrics[i][0]||''), value=(metrics[i][1]||'');
     c.font=`400 ${fs}px ${HUD_FONT}`; const lw0=c.measureText(label).width;
     c.font=`700 ${fs}px ${HUD_FONT}`; const vw=c.measureText(value).width;
-    const chipW=padH*2+lw0+ig+vw, r=8, x=m;
+    const chipW=padH*2+lw0+ig+vw, r=8, x=onLeft ? SAVE_SIDE : right-chipW;
     c.fillStyle='rgba(0,0,0,0.72)';
     c.beginPath();
     c.moveTo(x+r,y); c.arcTo(x+chipW,y,x+chipW,y+chipH,r); c.arcTo(x+chipW,y+chipH,x,y+chipH,r);
@@ -1376,7 +1426,7 @@ addEventListener('message', (e) => {
   if (e.data.type !== 'route3d-record') return;
   if (_recOn) return;
   _recCancel = false;
-  _recCap = true; hudKey = '';   // 캡처 동안 HUD에 지표 칩 표시
+  _recCap = true; _saveLeft = null; hudKey = '';   // 캡처 동안 HUD에 지표 칩 표시
   _recHiRes(true);   // 저장본만 고해상도로 렌더(흐릿함 해결) — 완료/취소/실패 시 되돌린다
   // 재생 길이(ms) = 라이딩 총시간 ÷ 배속(화면 재생과 동일).
   const _durMs = Math.max(1500, (T || 8000) / (playSpeed || 1));

@@ -577,6 +577,13 @@
   function _snMapTypeKey(){ var k=''; try{ k=localStorage.getItem('sn_map_type')||''; }catch(_){}
     return (k==='ROADMAP'||k==='SKYVIEW'||k==='HYBRID') ? k : 'HYBRID'; }
   function _snMapType(){ return kakao.maps.MapTypeId[_snMapTypeKey()]; }
+  // 위쪽 음영 색 단계 — 화면과 저장본이 같이 쓴다. 일반 지도는 지도와 같은 밝은 하늘색, 위성·하이브리드는 어두운 색.
+  function _snShadeStops(){
+    var road=_snMapTypeKey()==='ROADMAP', rgb=road?'220,233,241':'31,35,32', k=road?1:0.7;
+    var a=road ? [[0,1],[.33,.95],[.5,.76],[.66,.475],[.83,.19],[1,0]]
+               : [[0,1],[.33,.87],[.5,.696],[.66,.435],[.83,.174],[1,0]];
+    return a.map(function(s){ return [s[0],'rgba('+rgb+','+(s[1]*k).toFixed(3)+')']; });
+  }
   function _snAddBgControl(el, rects, top, pill, external, panelBottom){
     try{
       el.style.position = 'relative';
@@ -639,7 +646,14 @@
       // 모서리는 바깥 카드(22)와 같은 동심 곡선: 카드 안쪽 여백 10 → 세그 12, 세그 안쪽 3 → 칸 9.
       seg.style.cssText='display:flex;gap:4px;padding:3px;border-radius:12px;background:rgba(10,26,58,.08)';
       var types=[['ROADMAP','일반'],['SKYVIEW','위성'],['HYBRID','하이브리드']], segBtns=[];
-      function paintSeg(){ var cur=_snMapTypeKey(); segBtns.forEach(function(b){ var on=b.__k===cur;
+      // 경로 보기 위쪽 음영. 전체 화면은 버튼 줄 아래 제목·로고 줄(지도 위에서 68~88)까지 진하게 덮도록 230,
+      // PC 팝업은 버튼 줄 없이 제목이 맨 위(30~50)라 경로를 덜 가리게 120. 지도를 끌어도 제자리에 있게 지도 요소에 붙이고, 터치는 통과시킨다.
+      var shade=null, o4=el.querySelector('.sn-top-shade'); if(o4) o4.remove();
+      if(external){ shade=document.createElement('div'); shade.className='sn-top-shade';
+        shade.style.cssText='position:absolute;left:0;right:0;top:0;height:'+(el.clientWidth>=window.innerWidth-2?230:120)+'px;z-index:5;pointer-events:none'; el.appendChild(shade); }
+      function paintShade(){ if(shade) shade.style.background='linear-gradient(to bottom,'+
+        _snShadeStops().map(function(s){ return s[1]+' '+(s[0]*100)+'%'; }).join(',')+')'; }
+      function paintSeg(){ paintShade(); var cur=_snMapTypeKey(); segBtns.forEach(function(b){ var on=b.__k===cur;
         b.style.background=on?'#111111':'transparent'; b.style.color=on?'#fff':'#949494'; }); }   // 미선택 = gray500
       types.forEach(function(t){ var b=document.createElement('div'); b.__k=t[0]; b.textContent=t[1];
         b.style.cssText='flex:1;text-align:center;padding:7px 0;border-radius:9px;font:600 13px Pretendard,sans-serif;cursor:pointer;user-select:none';
@@ -1031,6 +1045,27 @@
   // 반환: {paintOverlays(g,W,H,toPx,lw,markerFrac), lineSpecs, axes}
   // 저장 이미지용 로고를 페이지가 열릴 때 미리 받아 둔다(캡쳐 순간 처음 받으면 첫 저장에서 빠진다).
   try{ if(!window._snLogoImg){ var _li0=new Image(); _li0.src='/assets/assets/imgs/logos/snowliveLogo_main_white.png'; window._snLogoImg=_li0; } }catch(_){}
+  // 저장본 왼쪽 위에 찍을 프로필(사진·닉네임)을 준비한다. 사진은 CORS로 받아야 캔버스를 PNG로 뽑을 수 있고,
+  // 사진이 없거나 못 받으면 기본 프로필을 쓴다. 캡쳐가 멈추지 않게 최대 2.5초만 기다린다.
+  window.snowlivePrepareSaveProfile = function(name, url){
+    var key=(name||'')+'|'+(url||''), cur=window._snSaveProfile;
+    if(cur && cur.key===key) return cur.ready;
+    var pf={ key:key, name:(name||''), img:null, ready:null };
+    window._snSaveProfile=pf;
+    if(!pf.name){ pf.ready=Promise.resolve(); return pf.ready; }
+    function load(src, cors){ return new Promise(function(ok){
+      var im=new Image(); if(cors) im.crossOrigin='anonymous';
+      im.onload=function(){ ok(im); }; im.onerror=function(){ ok(null); }; im.src=src; }); }
+    var job=load('/assets/assets/imgs/profile/img_profile_default_circle.png', false).then(function(d){
+      if(!pf.img) pf.img=d; });
+    if(url){
+      // 화면이 CORS 없이 받아 둔 캐시를 다시 쓰면 막히므로 주소를 다르게 해서 새로 받는다.
+      var src=/^https?:/.test(url) ? url+(url.indexOf('?')<0?'?':'&')+'sncap=1' : url;
+      job=Promise.all([job, load(src, true).then(function(im){ if(im) pf.img=im; })]);
+    }
+    pf.ready=Promise.race([job, new Promise(function(ok){ setTimeout(ok,2500); })]).then(function(){});
+    return pf.ready;
+  };
   window._snowRouteOverlay = function(ctx){
     var lineSpecs=[], axes=[];
     // 화면과 **똑같은** 선 굵기/테두리로 저장한다. 캡쳐는 라이브 지도와 같은 projection·확대단계로
@@ -1062,19 +1097,48 @@
     function paintLogo(g, W, H, lw){
       var im=window._snLogoImg; if(!im||!im.complete||!im.naturalWidth) return;
       lw=lw||1;
-      // 오른쪽 위, 폭은 모바일 화면과 같은 132. 저장본엔 버튼 줄이 없어 여백은 위 30 · 좌우 20이고,
-      // 왼쪽 제목 줄(높이 20)과 세로 가운데를 맞춘다. 캔버스는 화면 px를 lw(=Q)배로 키우므로 ×lw 한다.
-      var w=132*lw, h=w*im.naturalHeight/im.naturalWidth, right=20*lw, top=30*lw+(20*lw-h)/2;
+      // 오른쪽 위, 폭은 모바일 화면과 같은 132 · 오른쪽 여백 20. 왼쪽 프로필(20~44)과 세로 가운데를 맞춘다.
+      // 캔버스는 화면 px를 lw(=Q)배로 키우므로 ×lw 한다.
+      var w=132*lw, h=w*im.naturalHeight/im.naturalWidth, right=20*lw, top=32*lw-h/2;
       var x=W-right-w, y=top;
-      // 밝은 일반 지도(ROADMAP)면 흰 로고가 묻힌다 → 검정으로 칠해 그림자 없이 얹는다.
+      // 밝은 일반 지도(ROADMAP)면 흰 로고가 묻힌다 → 검정으로 칠해 얹는다.
       if(_snMapTypeKey()==='ROADMAP'){
         try{ var oc=document.createElement('canvas'); oc.width=Math.ceil(w); oc.height=Math.ceil(h);
           var og=oc.getContext('2d'); og.drawImage(im,0,0,w,h); og.globalCompositeOperation='source-in';
           og.fillStyle='#111111'; og.fillRect(0,0,oc.width,oc.height);
           g.drawImage(oc, x, y, w, h); return; }catch(_){}
       }
-      g.save(); g.shadowColor='rgba(0,0,0,.35)'; g.shadowBlur=6*lw; g.shadowOffsetY=2*lw;
-      g.drawImage(im, x, y, w, h); g.restore();
+      g.drawImage(im, x, y, w, h);
+    }
+    // 위쪽 음영 — 지도 위·경로 아래에 깔아 프로필·로고·슬로프명이 지도 글자와 섞이지 않게 한다.
+    function paintTopShade(g, W, lw){
+      var h=(_snMapTypeKey()==='ROADMAP'?190:180)*lw;
+      var gr=g.createLinearGradient(0,0,0,h);
+      _snShadeStops().forEach(function(s){ gr.addColorStop(s[0],s[1]); });
+      g.save(); g.fillStyle=gr; g.fillRect(0,0,W,h); g.restore();
+    }
+    // 글자를 줄 가운데(cy)에 맞추는 기준선. 글자마다 높이가 달라 흔들리지 않게 '가'로 잰다.
+    function _midBase(g, cy){ var m=g.measureText('가');
+      return cy+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2; }
+    // 프로필 사진(24 · 흰 테두리 1) + 닉네임(18 bold) — 왼쪽 위 20.
+    function paintProfile(g, W, lw){
+      var pf=window._snSaveProfile; if(!pf || !pf.name) return;
+      var road=_snMapTypeKey()==='ROADMAP', r=12*lw, cx=32*lw, cy=32*lw, im=pf.img, x=20*lw;
+      g.save();
+      if(!road){ g.shadowColor='rgba(0,0,0,0.45)'; g.shadowBlur=4*lw; g.shadowOffsetY=1*lw; }
+      if(im && im.naturalWidth){
+        g.beginPath(); g.arc(cx,cy,r+lw,0,Math.PI*2); g.fillStyle='#fff'; g.fill();
+        g.save(); g.shadowColor='transparent'; g.beginPath(); g.arc(cx,cy,r,0,Math.PI*2); g.clip();
+        var iw=im.naturalWidth, ih=im.naturalHeight, side=Math.min(iw,ih);
+        g.imageSmoothingQuality='high';
+        g.drawImage(im,(iw-side)/2,(ih-side)/2,side,side,cx-r,cy-r,r*2,r*2); g.restore();
+        x=53*lw;
+      }
+      g.font='700 '+(18*lw)+'px Pretendard,sans-serif'; g.textAlign='left'; g.textBaseline='alphabetic';
+      // 로고(오른쪽 20 + 폭 132) 앞 12까지만 쓰고, 넘치면 …으로 줄인다.
+      var maxW=W-(20+132+12)*lw-x, chars=Array.from(pf.name), t=pf.name;
+      while(chars.length>1 && g.measureText(t).width>maxW){ chars.pop(); t=chars.join('').trim()+'…'; }
+      g.fillStyle=road?'#000':'#fff'; g.fillText(t, x, _midBase(g,cy)); g.restore();
     }
     // 화면에 실제로 올라간 점·반경선·숫자(지도 그릴 때 map에 기록)를 그대로 따라 그린다 —
     // 저장본이 보이는 화면과 똑같이 나오게(점 색·크기, 숫자 자리, 반경선 색까지).
@@ -1143,9 +1207,10 @@
       _circ(g, {x:a.x+(b.x-a.x)*f, y:a.y+(b.y-a.y)*f}, 9, lw, '#FF2E2E', 1, '#fff', true);
     }
     function paintOverlays(g, W, H, toPx, lw, markerFrac){
-      var headPts=[];
+      var headPts=[], routePts=[];   // routePts = 지표 칩이 피해야 할 자리(경로·반경 숫자)
       var wo=_snWhiteOpacity();
       if(wo>0){ g.fillStyle='rgba(255,255,255,'+wo+')'; g.fillRect(0,0,W,H); }
+      paintTopShade(g, W, lw);
       function stroke(pts, w, color, alpha, dashed){
         if(pts.length<2) return; g.save(); g.lineJoin='round'; g.lineCap='round';
         g.globalAlpha=alpha; g.strokeStyle=color; g.lineWidth=w*lw;
@@ -1169,6 +1234,7 @@
             var raw=run.map(function(i){ return co[i]; });
             var sm=_snCrSmooth(raw,12).map(function(p){ return toPx(p[0],p[1]); });
             if(li===0) headPts=headPts.concat(sm); // 재생 마커용 첫 궤적 경로
+            routePts=routePts.concat(sm);
             // 화면과 똑같이: 안쪽 테두리(바깥 짙은색) 위에 본선. 검정 외곽선 없음.
             if(ls.casing){
               stroke(sm, ls.wOuter, ls.colorOuter, 1, false);
@@ -1202,42 +1268,58 @@
         }
       });
       if(scr) paintScreenMarks(g, toPx, lw, stroke);
+      paintProfile(g, W, lw);
       paintLogo(g, W, H, lw);
-      paintMetrics(g, W, H, lw);
+      if(scr) (M.__snLabels||[]).forEach(function(o){
+        if(!o.el || o.el.style.display!=='block' || !o.pick) return;
+        var p=_P(toPx,o.ll); routePts.push({x:p.x+o.pick.x*lw, y:p.y+o.pick.y*lw}); });
+      paintMetrics(g, W, H, lw, routePts);
       // 영상(재생) 마커 — 화면처럼 맨 위.
       if(markerFrac!=null) paintMarker(g, toPx, lw, markerFrac);
     }
-    // 켜둔 지표 칩(라벨+값)을 왼쪽 위에 — 모양은 모바일 화면 오버레이(DataLabMetricOverlay)와 같고,
-    // 자리만 저장본 여백(위 30 · 좌우 20)을 쓴다. 제목 16 bold(줄 20) · 제목~칩 20 · 칩 높이 29 · 칩 간격 4,
-    // 칩 = 검정 0.72 · 라운드 8 · 패딩 가로10/세로6 · 라벨 12 regular(흰 70%) + 간격 8 + 값 12 bold(흰).
+    // 로고 아래 오른쪽 정렬로 스키장·슬로프명, 그 아래 켜둔 지표 칩(라벨+값)을 쌓는다.
+    // 슬로프명 16 bold(줄 20, 위 50) · 칩은 위 86부터. 칩 높이 29 · 간격 4,
+    // 칩 = 검정 0.72 · 라운드 8 · 패딩 가로 10 · 라벨 12 regular(흰 70%) + 간격 8 + 값 12 bold(흰).
+    // 칩이 경로와 겹치면 왼쪽 프로필 아래로 옮기고, 양쪽 다 겹치면 덜 겹치는 쪽에 둔다.
     // 캔버스는 화면 px를 lw(=Q)배로 키우므로 모든 치수에 ×lw.
-    function paintMetrics(g, W, H, lw){
+    function paintMetrics(g, W, H, lw, routePts){
       var lines = window._snSaveMetrics || [];
       var title = window._snSaveTitle || '';
       if((!lines.length) && !title) return;
-      var fs=12*lw, padH=10*lw, padV=6*lw, gap=4*lw, left=20*lw, top=30*lw, ig=8*lw, rad=8*lw;
-      g.save(); g.textBaseline='middle';
-      var y=top;
-      // 스키장 · 슬로프명 — 색은 로고와 같은 규칙: 밝은 일반 지도면 검정(그림자 없음), 아니면 흰색.
+      var fs=12*lw, padH=10*lw, gap=4*lw, right=W-20*lw, ig=8*lw, rad=8*lw;
+      var y=(title?86:60)*lw;
+      g.save();
+      // 밝은 일반 지도면 검정(그림자 없음), 아니면 흰색.
       if(title){
         var dark=_snMapTypeKey()==='ROADMAP';
         g.font='700 '+(16*lw)+'px Pretendard,sans-serif';
-        g.textAlign='left'; g.textBaseline='alphabetic';
+        g.textAlign='right'; g.textBaseline='alphabetic';
         if(!dark){ g.shadowColor='rgba(0,0,0,0.5)'; g.shadowBlur=4*lw; g.shadowOffsetY=1*lw; }
-        var tm=g.measureText(title);
-        g.fillStyle=dark?'#111111':'#fff';
-        g.fillText(title, left, y+10*lw+(tm.actualBoundingBoxAscent-tm.actualBoundingBoxDescent)/2);
+        g.fillStyle=dark?'#000':'#fff';
+        g.fillText(title, right, _midBase(g,60*lw));
         g.shadowColor='transparent'; g.shadowBlur=0; g.shadowOffsetY=0;
-        g.textBaseline='middle';
-        y += 20*lw + 20*lw;
       }
-      for(var i=0;i<lines.length;i++){
-        var label=(lines[i][0]||''), value=(lines[i][1]||'');
+      g.textBaseline='middle';
+      var chipH=29*lw;
+      var chips=lines.map(function(l){
+        var label=(l[0]||''), value=(l[1]||'');
         g.font='400 '+fs+'px Pretendard,sans-serif'; var lw0=g.measureText(label).width;
         g.font='700 '+fs+'px Pretendard,sans-serif'; var vw=value?g.measureText(value).width:0;
-        var chipW=padH*2+lw0+(value?ig+vw:0), chipH=29*lw;
+        return { label:label, value:value, lw0:lw0, w:padH*2+lw0+(value?ig+vw:0) };
+      });
+      var pf=window._snSaveProfile, yL=((pf&&pf.name)?60:20)*lw, m=6*lw;
+      function hits(onLeft, y0){ var n=0;
+        (routePts||[]).forEach(function(p){ var i=Math.floor((p.y-y0+m)/(chipH+gap)), c;
+          for(var k=Math.max(0,i-1);k<=i && k<chips.length;k++){ c=chips[k];
+            var cy=y0+k*(chipH+gap), cx=onLeft?20*lw:right-c.w;
+            if(p.x>=cx-m && p.x<=cx+c.w+m && p.y>=cy-m && p.y<=cy+chipH+m){ n++; break; } } });
+        return n; }
+      var nR=hits(false,y), onLeft=nR>0 && hits(true,yL)<nR;
+      if(onLeft) y=yL;
+      for(var i=0;i<chips.length;i++){
+        var label=chips[i].label, value=chips[i].value, lw0=chips[i].lw0, chipW=chips[i].w;
         g.fillStyle='rgba(0,0,0,0.72)';
-        var x=left;
+        var x=onLeft ? 20*lw : right-chipW;
         g.beginPath();
         g.moveTo(x+rad,y); g.arcTo(x+chipW,y,x+chipW,y+chipH,rad); g.arcTo(x+chipW,y+chipH,x,y+chipH,rad);
         g.arcTo(x,y+chipH,x,y,rad); g.arcTo(x,y,x+chipW,y,rad); g.closePath(); g.fill();
@@ -1254,7 +1336,10 @@
   };
 
   // 화면 카카오맵 엘리먼트에서 위성 타일 <img>/background-image 위치를 수집한다.
+  // 지도 종류를 바꾸면 이전 지도 타일이 새 지도 밑에 깔린 채 남는다. DOM 순서로 그리면 밑에 깔린 지도가
+  // 위로 올라오므로, 화면에 쌓인 순서(조상들의 z-index)대로 정렬해서 돌려준다.
   window._snowRouteTiles = function(el, crect){
+    function zOf(n){ var k=[]; for(;n&&n!==el;n=n.parentElement){ k.unshift(parseInt(getComputedStyle(n).zIndex,10)||0); } return k; }
     var TILE_RE=/daumcdn\.net|kakaocdn\.net/;
     var imgs = el.getElementsByTagName('img'), tiles=[];
     for(var i=0;i<imgs.length;i++){
@@ -1262,7 +1347,7 @@
       if(!TILE_RE.test(s)) continue;
       var r=im.getBoundingClientRect();
       if(r.width<1 || r.height<1) continue;
-      tiles.push({ src:s, x:r.left-crect.left, y:r.top-crect.top, w:r.width, h:r.height });
+      tiles.push({ src:s, x:r.left-crect.left, y:r.top-crect.top, w:r.width, h:r.height, z:zOf(im) });
     }
     var allNodes=el.getElementsByTagName('*');
     for(var n=0;n<allNodes.length;n++){
@@ -1273,8 +1358,9 @@
       var mm=bg.match(/url\(["']?([^"')]+)["']?\)/); if(!mm) continue;
       var rb=nd.getBoundingClientRect();
       if(rb.width<1 || rb.height<1) continue;
-      tiles.push({ src:mm[1], x:rb.left-crect.left, y:rb.top-crect.top, w:rb.width, h:rb.height });
+      tiles.push({ src:mm[1], x:rb.left-crect.left, y:rb.top-crect.top, w:rb.width, h:rb.height, z:zOf(nd) });
     }
+    tiles.sort(function(a,b){ for(var i=0;i<Math.min(a.z.length,b.z.length);i++){ if(a.z[i]!==b.z[i]) return a.z[i]-b.z[i]; } return 0; });
     return tiles;
   };
 
